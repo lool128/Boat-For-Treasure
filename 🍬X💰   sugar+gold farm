@@ -1,0 +1,1997 @@
+local Body = [==[
+-- ╔══════════════════════════════════════════════════════════╗
+-- ║               🌙  x 🍬 x 💰                         ║
+-- ╚══════════════════════════════════════════════════════════╝
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local QueueTeleport = queue_on_teleport
+    or queueonteleport
+    or (syn and syn.queue_on_teleport)
+
+assert(type(QueueTeleport) == "function", "Teleport queue is unavailable.")
+assert(type(firetouchinterest) == "function", "Touch simulation is unavailable.")
+
+local Players           = game:GetService("Players")
+local TeleportService   = game:GetService("TeleportService")
+local UserInputService  = game:GetService("UserInputService")
+
+repeat
+    task.wait()
+until Players.LocalPlayer
+
+local LocalPlayer = Players.LocalPlayer
+local Player      = LocalPlayer
+
+
+-- ════════════════════════════════════════════════════
+-- AYARLAR (sunucu değişince de korunur)
+-- ════════════════════════════════════════════════════
+local ConfigFile = "HouseFarmConfig.json"
+local Config = { Farm = true, Stay = false, NoRender = false, Goodl = "off", AutoRejoin = true, OpenedHouses = 0, MoneyGain = 0, AutoFpsHop = true, FastHop = false }
+
+pcall(function()
+    if isfile and isfile(ConfigFile) then
+        local Data = game:GetService("HttpService"):JSONDecode(readfile(ConfigFile))
+        if type(Data) == "table" then
+            if type(Data.Farm) == "boolean" then Config.Farm = Data.Farm end
+            if type(Data.Stay) == "boolean" then Config.Stay = Data.Stay end
+            if type(Data.NoRender) == "boolean" then Config.NoRender = Data.NoRender end
+            if Data.Goodl == "gold" or Data.Goodl == "block" or Data.Goodl == "off" then Config.Goodl = Data.Goodl end
+            if type(Data.AutoRejoin) == "boolean" then Config.AutoRejoin = Data.AutoRejoin end
+            if type(Data.OpenedHouses) == "number" then Config.OpenedHouses = Data.OpenedHouses end
+            if type(Data.MoneyGain) == "number" then Config.MoneyGain = Data.MoneyGain end
+            if type(Data.AutoFpsHop) == "boolean" then Config.AutoFpsHop = Data.AutoFpsHop end
+            if type(Data.FastHop) == "boolean" then Config.FastHop = Data.FastHop end
+        end
+    end
+end)
+
+local function SaveConfig()
+    pcall(function()
+        writefile(ConfigFile, game:GetService("HttpService"):JSONEncode(Config))
+    end)
+end
+
+
+local Queued = false
+local function QueueSelf()
+    if not Queued then
+        Queued = true
+        pcall(QueueTeleport, ("local Body = %q\n%s"):format(Body, Body))
+    end
+end
+
+local GuiParent = (gethui and gethui()) or game:GetService("CoreGui")
+
+pcall(function()
+    for _, Name in ipairs({ "LunaBotV41", "HouseFarmGui" }) do
+        local Old = GuiParent:FindFirstChild(Name)
+        if Old then Old:Destroy() end
+    end
+end)
+
+-- ════════════════════════════════════════════════════
+-- RENK PALETİ
+-- ════════════════════════════════════════════════════
+local TweenService = game:GetService("TweenService")
+
+local C = {
+    BG        = Color3.fromRGB(8,   8,  18),
+    BG2       = Color3.fromRGB(16,  16, 34),
+    BG3       = Color3.fromRGB(26,  26, 54),
+    BG4       = Color3.fromRGB(34,  34, 70),
+    TITLE_BAR = Color3.fromRGB(20,  16, 44),
+    PURPLE    = Color3.fromRGB(167, 139, 250),
+    PURPLE_DK = Color3.fromRGB(88,  40, 170),
+    PURPLE_LT = Color3.fromRGB(205, 188, 255),
+    PINK      = Color3.fromRGB(244, 114, 182),
+    GREEN     = Color3.fromRGB(52,  211, 110),
+    GREEN_DK  = Color3.fromRGB(14,  58,  34),
+    RED       = Color3.fromRGB(240, 96,  96),
+    RED_DK    = Color3.fromRGB(44,  14,  18),
+    ORANGE    = Color3.fromRGB(251, 146, 60),
+    TEXT      = Color3.fromRGB(220, 220, 245),
+    MUTED     = Color3.fromRGB(112, 112, 160),
+    WHITE     = Color3.fromRGB(255, 255, 255),
+    GOLD      = Color3.fromRGB(250, 200, 80),
+    BLUE      = Color3.fromRGB(96,  165, 250),
+}
+
+local CENTER = Enum.TextXAlignment.Center
+
+-- ════════════════════════════════════════════════════
+-- YARDIMCI FONKSİYONLAR
+-- ════════════════════════════════════════════════════
+local function tween(obj, props, t)
+    pcall(function()
+        TweenService:Create(
+            obj,
+            TweenInfo.new(t or 0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+            props
+        ):Play()
+    end)
+end
+
+local function corner(parent, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius or 8)
+    c.Parent = parent
+    return c
+end
+
+local function stroke(parent, color, thickness)
+    local s = Instance.new("UIStroke")
+    s.Name      = "Stroke"
+    s.Color     = color or Color3.fromRGB(50, 50, 80)
+    s.Thickness = thickness or 1
+    s.Parent    = parent
+    return s
+end
+
+local function padding(parent, px, py)
+    local p  = Instance.new("UIPadding")
+    local ux = UDim.new(0, px)
+    local uy = UDim.new(0, py or px)
+    p.PaddingLeft   = ux
+    p.PaddingRight  = ux
+    p.PaddingTop    = uy
+    p.PaddingBottom = uy
+    p.Parent = parent
+    return p
+end
+
+
+local function gradient(parent, c0, c1, rotation)
+    local g = Instance.new("UIGradient")
+    g.Color    = ColorSequence.new(c0, c1)
+    g.Rotation = rotation or 0
+    g.Parent   = parent
+    return g
+end
+
+local function label(parent, props)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.Font           = props.font  or Enum.Font.Gotham
+    l.TextSize       = props.size  or 12
+    l.TextColor3     = props.color or C.TEXT
+    l.Text           = props.text  or ""
+    l.TextXAlignment = props.align or Enum.TextXAlignment.Left
+    l.TextTruncate   = props.wrap and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+    l.TextWrapped    = props.wrap  or false
+    l.Size           = props.sz    or UDim2.new(1, 0, 0, 16)
+    l.Position       = props.pos   or UDim2.new(0, 0, 0, 0)
+    l.Parent         = parent
+    return l
+end
+
+local function button(parent, props)
+    local b = Instance.new("TextButton")
+    b.BackgroundColor3 = props.bg    or C.BG3
+    b.BorderSizePixel  = 0
+    b.Text             = props.text  or ""
+    b.TextColor3       = props.color or C.PURPLE
+    b.Font             = props.font  or Enum.Font.GothamBold
+    b.TextSize         = props.size  or 12
+    b.AutoButtonColor  = false
+    b.Size             = props.sz    or UDim2.new(1, 0, 0, 32)
+    b.Position         = props.pos   or UDim2.new(0, 0, 0, 0)
+    b.Parent           = parent
+    corner(b, props.radius or 8)
+    local hoverBg  = props.hoverBg or C.PURPLE_DK
+    local normalBg = props.bg      or C.BG3
+    b.MouseEnter:Connect(function() tween(b, { BackgroundColor3 = hoverBg  }, 0.12) end)
+    b.MouseLeave:Connect(function() tween(b, { BackgroundColor3 = normalBg }, 0.12) end)
+    return b
+end
+
+local function badge(parent, txt, bg, fg, xOff, yOff, width)
+    local f = Instance.new("Frame")
+    f.Size             = UDim2.new(0, width or 56, 0, 18)
+    f.Position         = UDim2.new(1, xOff or -64, 0, yOff or 6)
+    f.BackgroundColor3 = bg or C.BG3
+    f.BorderSizePixel  = 0
+    f.Parent           = parent
+    corner(f, 9)
+    stroke(f, (fg or C.TEXT):Lerp(C.BG, 0.7), 1)
+    local l = Instance.new("TextLabel")
+    l.Size             = UDim2.new(1, 0, 1, 0)
+    l.BackgroundTransparency = 1
+    l.Text             = txt
+    l.TextColor3       = fg or C.TEXT
+    l.Font             = Enum.Font.GothamSemibold
+    l.TextSize         = 10
+    l.Parent           = f
+    return f, l
+end
+
+
+local function statusColor(Text)
+    if string.find(Text, "hata", 1, true)
+        or string.find(Text, "koptu", 1, true)
+        or string.find(Text, "bulunamadı", 1, true) then
+        return C.RED
+    end
+    if string.find(Text, "kapalı", 1, true) then
+        return C.MUTED
+    end
+    if string.find(Text, "bekl", 1, true) or string.find(Text, "aran", 1, true) then
+        return C.ORANGE
+    end
+    return C.GREEN
+end
+
+local function escapeRich(Text)
+    Text = Text:gsub("&", "&amp;")
+    Text = Text:gsub("<", "&lt;")
+    Text = Text:gsub(">", "&gt;")
+    return Text
+end
+
+
+-- Ortalanmış bilgi kartı: üstte ortada ince çizgi, başlık ortada, durum (● + yazı) ortada
+local function infoCard(parent, title, accent, initialText)
+    local card = Instance.new("Frame")
+    card.Size             = UDim2.new(1, -6, 0, 64)
+    card.Position         = UDim2.new(0, 3, 0, 0)
+    card.BackgroundColor3 = C.WHITE
+    card.BorderSizePixel  = 0
+    card.Parent           = parent
+    corner(card, 10)
+    stroke(card, accent:Lerp(C.BG, 0.7), 1)
+    gradient(card, C.BG3, C.BG2, 0)
+
+    local bar = Instance.new("Frame")
+    bar.Size             = UDim2.new(0, 36, 0, 3)
+    bar.Position         = UDim2.new(0.5, -18, 0, 7)
+    bar.BackgroundColor3 = accent
+    bar.BorderSizePixel  = 0
+    bar.Parent           = card
+    corner(bar, 2)
+
+    label(card, {
+        text  = title,
+        font  = Enum.Font.GothamBold,
+        size  = 14,
+        color = accent,
+        align = CENTER,
+        sz    = UDim2.new(1, -24, 0, 20),
+        pos   = UDim2.new(0, 12, 0, 14),
+    })
+
+    local lbl = label(card, {
+        text  = "",
+        size  = 11,
+        color = C.TEXT,
+        align = CENTER,
+        sz    = UDim2.new(1, -24, 0, 16),
+        pos   = UDim2.new(0, 12, 0, 38),
+    })
+    lbl.RichText = true
+
+    local function set(Text, IsError)
+        local Col = IsError and C.RED or statusColor(Text)
+        lbl.Text = ('<font color="#%s">●</font>  %s'):format(Col:ToHex(), escapeRich(Text))
+    end
+    set(initialText or "")
+
+    return card, set
+end
+
+-- ════════════════════════════════════════════════════
+-- ANA GUI
+-- ════════════════════════════════════════════════════
+local PANEL_W, PANEL_H = 340, 534
+
+local sg = Instance.new("ScreenGui")
+sg.Name           = "LunaBotV41"
+sg.ResetOnSpawn   = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.Parent         = GuiParent
+
+local Viewport = (workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720)
+
+-- MOBİL: küçük ekranlarda paneli otomatik küçült
+local BaseScale = math.clamp(math.min((Viewport.X - 16) / PANEL_W, (Viewport.Y - 16) / PANEL_H), 0.55, 1)
+
+local panel = Instance.new("Frame")
+panel.Name             = "Panel"
+panel.Size             = UDim2.new(0, PANEL_W, 0, PANEL_H)
+panel.Position         = UDim2.fromScale(
+    (Viewport.X - PANEL_W * BaseScale) / 2 / Viewport.X,
+    (Viewport.Y - PANEL_H * BaseScale) / 2 / Viewport.Y
+)
+panel.BackgroundColor3 = C.WHITE
+panel.BorderSizePixel  = 0
+panel.ClipsDescendants = true
+panel.Parent           = sg
+corner(panel, 14)
+gradient(panel, Color3.fromRGB(18, 14, 38), Color3.fromRGB(8, 8, 18), 90)
+gradient(stroke(panel, C.WHITE, 1.5), C.PURPLE_DK, Color3.fromRGB(30, 64, 140), 45)
+
+local panelScale = Instance.new("UIScale")
+panelScale.Scale  = BaseScale
+panelScale.Parent = panel
+
+local function setPanelVisible(visible)
+    if visible then
+        panelScale.Scale = BaseScale * 0.9
+        panel.Visible = true
+        tween(panelScale, { Scale = BaseScale }, 0.22)
+    else
+        panel.Visible = false
+    end
+end
+
+-- ── BAŞLIK ÇUBUĞU ──────────────────────────────────
+local titleBar = Instance.new("Frame")
+titleBar.Size             = UDim2.new(1, 0, 0, 46)
+titleBar.BackgroundColor3 = C.WHITE
+titleBar.BorderSizePixel  = 0
+titleBar.Parent           = panel
+corner(titleBar, 14)
+gradient(titleBar, Color3.fromRGB(52, 28, 108), Color3.fromRGB(20, 16, 44), 0)
+
+-- Alt köşeleri düzleştiren şerit
+local titleFix = Instance.new("Frame")
+titleFix.Size             = UDim2.new(1, 0, 0, 14)
+titleFix.Position         = UDim2.new(0, 0, 1, -14)
+titleFix.BackgroundColor3 = C.WHITE
+titleFix.BorderSizePixel  = 0
+titleFix.Parent           = titleBar
+gradient(titleFix, Color3.fromRGB(52, 28, 108), Color3.fromRGB(20, 16, 44), 0)
+
+-- Renkli ince çizgi
+local accentLine = Instance.new("Frame")
+accentLine.Size             = UDim2.new(1, 0, 0, 2)
+accentLine.Position         = UDim2.new(0, 0, 0, 46)
+accentLine.BackgroundColor3 = C.WHITE
+accentLine.BorderSizePixel  = 0
+accentLine.Parent           = panel
+do
+    local g = Instance.new("UIGradient")
+    g.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0,   C.PURPLE),
+        ColorSequenceKeypoint.new(0.5, C.PINK),
+        ColorSequenceKeypoint.new(1,   C.BLUE),
+    })
+    g.Parent = accentLine
+end
+
+-- Başlık tam ortada; iki yanda eşit genişlikte boşluk (küçült solda, kapat sağda)
+label(titleBar, {
+    text  = "🌙x🍬x💰",
+    font  = Enum.Font.GothamBold,
+    size  = 17,
+    color = C.WHITE,
+    align = CENTER,
+    sz    = UDim2.new(1, -104, 1, 0),
+    pos   = UDim2.new(0, 52, 0, 0),
+})
+
+-- Kapat (🌙 butonu veya Sağ Shift ile tekrar açılır)
+local closeBtn = button(titleBar, {
+    text    = "X",
+    bg      = Color3.fromRGB(64, 20, 28),
+    color   = C.RED,
+    hoverBg = Color3.fromRGB(120, 30, 40),
+    sz      = UDim2.new(0, 32, 0, 32),
+    pos     = UDim2.new(1, -42, 0.5, -16),
+    size    = 13,
+    radius  = 16,
+})
+-- Çift tetiklenmeyi engelleyen aç/kapa (mobilde dokunuş bazen iki kez gelir)
+local lastToggle = 0
+local function TogglePanel()
+    if os.clock() - lastToggle < 0.25 then
+        return
+    end
+    lastToggle = os.clock()
+    setPanelVisible(not panel.Visible)
+end
+
+closeBtn.MouseButton1Click:Connect(TogglePanel)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
+        setPanelVisible(not panel.Visible)
+    end
+end)
+
+-- Küçült (solda, kapat butonunun aynası)
+local minimizeBtn = button(titleBar, {
+    text    = "—",
+    bg      = C.BG3,
+    color   = C.PURPLE_LT,
+    hoverBg = C.BG4,
+    sz      = UDim2.new(0, 32, 0, 32),
+    pos     = UDim2.new(0, 10, 0.5, -16),
+    size    = 13,
+    radius  = 16,
+})
+
+
+-- Sürükleme (fare + dokunmatik). Hedef her zaman ekranın içinde kalır.
+-- Bırakma olayı InputEnded ile yakalanır, 8 pikselden az hareket "dokunuş" sayılır.
+local function makeDraggable(handle, target, onTap)
+    local active, isMouse, startInput, startPos, startTL, moved = false, false, nil, nil, nil, false
+
+    local function place(x, y)
+        local V = sg.AbsoluteSize
+        if V.X <= 0 or V.Y <= 0 then
+            return
+        end
+        local S = target.AbsoluteSize
+        local H = math.min(S.Y, 48 * (target == panel and panelScale.Scale or 1))
+        x = math.clamp(x, 0, math.max(0, V.X - S.X))
+        y = math.clamp(y, 0, math.max(0, V.Y - H))
+        target.Position = UDim2.fromScale(x / V.X, y / V.Y)
+    end
+
+    handle.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            active     = true
+            moved      = false
+            startInput = i
+            isMouse    = i.UserInputType == Enum.UserInputType.MouseButton1
+            startPos   = i.Position
+            startTL    = target.AbsolutePosition
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(i)
+        if not active then
+            return
+        end
+
+        if isMouse then
+            if i.UserInputType ~= Enum.UserInputType.MouseMovement then
+                return
+            end
+            if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+                active = false
+                return
+            end
+        elseif i ~= startInput then
+            return
+        end
+
+        local d = i.Position - startPos
+        if not moved and d.Magnitude < 8 then
+            return
+        end
+        moved = true
+        place(startTL.X + d.X, startTL.Y + d.Y)
+    end)
+
+    UserInputService.InputEnded:Connect(function(i)
+        if not active then
+            return
+        end
+        if (isMouse and i.UserInputType == Enum.UserInputType.MouseButton1)
+            or (not isMouse and i == startInput) then
+            active = false
+            if not moved and onTap then
+                onTap()
+            end
+        end
+    end)
+
+    -- Mevcut konumu ekran sınırlarına geri çeker
+    return function()
+        local p = target.AbsolutePosition
+        place(p.X, p.Y)
+    end
+end
+
+local ReclampPanel = makeDraggable(titleBar, panel)
+
+-- ── SEKME ÇUBUĞU ────────────────────────────────────
+local tabBar = Instance.new("Frame")
+tabBar.Size             = UDim2.new(1, -12, 0, 34)
+tabBar.Position         = UDim2.new(0, 6, 0, 56)
+tabBar.BackgroundColor3 = C.BG2
+tabBar.BorderSizePixel  = 0
+tabBar.Parent           = panel
+corner(tabBar, 9)
+stroke(tabBar, Color3.fromRGB(34, 30, 70), 1)
+
+local tabLayout = Instance.new("UIListLayout")
+tabLayout.FillDirection       = Enum.FillDirection.Horizontal
+tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+tabLayout.Padding             = UDim.new(0, 3)
+tabLayout.VerticalAlignment   = Enum.VerticalAlignment.Center
+tabLayout.Parent              = tabBar
+padding(tabBar, 4)
+
+local TAB_NAMES = { "Eventler", "Şeker", "GOODL" }
+local TAB_ICONS = { "🎯", "🍬", "💰" }
+local tabBtns   = {}
+local tabPages  = {}
+local ActiveTab = 0
+
+local pageContainer = Instance.new("Frame")
+pageContainer.Size                   = UDim2.new(1, -12, 1, -128)
+pageContainer.Position               = UDim2.new(0, 6, 0, 96)
+pageContainer.BackgroundTransparency = 1
+pageContainer.ClipsDescendants       = true
+pageContainer.Parent                 = panel
+
+local function switchTab(idx)
+    ActiveTab = idx
+    for i, btn in ipairs(tabBtns) do
+        if i == idx then
+            tween(btn, {
+                BackgroundTransparency = 0,
+                BackgroundColor3       = C.PURPLE_DK,
+                TextColor3             = C.WHITE,
+            }, 0.18)
+        else
+            tween(btn, {
+                BackgroundTransparency = 1,
+                TextColor3             = C.MUTED,
+            }, 0.18)
+        end
+    end
+    for i, page in ipairs(tabPages) do
+        page.Visible = (i == idx)
+    end
+end
+
+for i, name in ipairs(TAB_NAMES) do
+    local tb = Instance.new("TextButton")
+    -- 3 eşit sekme: 3 * (1/3 - 2px) + 2 * 3px boşluk = tam genişlik
+    tb.Size                   = UDim2.new(1 / 3, -2, 1, 0)
+    tb.BackgroundColor3       = C.PURPLE_DK
+    tb.BackgroundTransparency = 1
+    tb.BorderSizePixel        = 0
+    tb.Text                   = TAB_ICONS[i] .. " " .. name
+    tb.TextColor3             = C.MUTED
+    tb.Font                   = Enum.Font.GothamBold
+    tb.TextSize               = 11
+    tb.AutoButtonColor        = false
+    tb.Parent                 = tabBar
+    corner(tb, 7)
+    tb.MouseButton1Click:Connect(function() switchTab(i) end)
+    tb.MouseEnter:Connect(function()
+        if ActiveTab ~= i then tween(tb, { TextColor3 = C.PURPLE_LT }, 0.12) end
+    end)
+    tb.MouseLeave:Connect(function()
+        if ActiveTab ~= i then tween(tb, { TextColor3 = C.MUTED }, 0.12) end
+    end)
+    tabBtns[i] = tb
+
+    local page = Instance.new("Frame")
+    page.Size                   = UDim2.new(1, 0, 1, 0)
+    page.BackgroundTransparency = 1
+    page.Visible                = (i == 2)
+    page.Parent                 = pageContainer
+    tabPages[i] = page
+end
+
+-- Durum çubuğu (ortalı)
+local statusLbl = label(panel, {
+    text  = "",
+    color = C.GREEN,
+    size  = 11,
+    align = CENTER,
+    sz    = UDim2.new(1, -24, 0, 18),
+    pos   = UDim2.new(0, 12, 1, -24),
+})
+
+local function setStatus(msg, isError)
+    statusLbl.Text       = msg
+    statusLbl.TextColor3 = isError and C.RED or C.GREEN
+    task.delay(5, function()
+        if statusLbl.Text == msg then statusLbl.Text = "" end
+    end)
+end
+
+local minimized = false
+local lastMin = 0
+minimizeBtn.MouseButton1Click:Connect(function()
+    if os.clock() - lastMin < 0.25 then
+        return
+    end
+    lastMin = os.clock()
+    minimized = not minimized
+    minimizeBtn.Text = minimized and "□" or "—"
+    -- Küçükken alttaki durum yazısı başlığın üstüne biniyordu, o yüzden içerik gizlenir
+    tabBar.Visible        = not minimized
+    pageContainer.Visible = not minimized
+    statusLbl.Visible     = not minimized
+    -- ClipsDescendants köşe yuvarlamasını kesmez; küçükken düz şerit ve çizgi
+    -- panelin alt köşelerinden taşıp kare görünüyordu. Küçülünce ikisini gizle,
+    -- yükseklik de tam başlık çubuğu kadar olsun (başlık zaten 14 px yuvarlak).
+    if minimized then
+        tween(panel, { Size = UDim2.new(0, PANEL_W, 0, 46) }, 0.2)
+        task.delay(0.2, function()
+            if minimized then
+                titleFix.Visible   = false
+                accentLine.Visible = false
+            end
+        end)
+    else
+        titleFix.Visible   = true
+        accentLine.Visible = true
+        tween(panel, { Size = UDim2.new(0, PANEL_W, 0, PANEL_H) }, 0.2)
+    end
+    -- Büyüyünce panel ekran dışına taşmasın
+    task.delay(0.25, ReclampPanel)
+end)
+
+setPanelVisible(true)
+
+-- ── YÜZEN AÇ/KAPA BUTONU (mobil için; sürüklenebilir) ──
+local fab = Instance.new("TextButton")
+fab.Name                   = "Toggle"
+fab.Size                   = UDim2.new(0, 46, 0, 46)
+fab.Position               = UDim2.new(0, 10, 0.5, -23)
+fab.BackgroundColor3       = C.PURPLE_DK
+fab.BackgroundTransparency = 0.15
+fab.BorderSizePixel        = 0
+fab.Text                   = "🌙"
+fab.TextSize               = 22
+fab.Font                   = Enum.Font.GothamBold
+fab.TextColor3             = C.WHITE
+fab.AutoButtonColor        = false
+fab.ZIndex                 = 10
+fab.Parent                 = sg
+corner(fab, 23)
+stroke(fab, C.PURPLE, 1.5)
+
+-- Kısa dokunuş paneli açıp kapatır, sürükleme butonu taşır
+makeDraggable(fab, fab, TogglePanel)
+
+-- ════════════════════════════════════════════════════
+-- TAB 1: EVENTLER
+-- ════════════════════════════════════════════════════
+local eventPage = tabPages[1]
+
+local eventScroll = Instance.new("ScrollingFrame")
+eventScroll.Size                   = UDim2.new(1, 0, 1, 0)
+eventScroll.BackgroundTransparency = 1
+eventScroll.BorderSizePixel        = 0
+eventScroll.ScrollBarThickness     = 0   -- kaydırma çubuğu kartları sağa/sola kaydırmasın
+eventScroll.CanvasSize             = UDim2.new(0, 0, 0, 0)
+eventScroll.AutomaticCanvasSize    = Enum.AutomaticSize.Y
+eventScroll.Parent                 = eventPage
+
+local eventLayout = Instance.new("UIListLayout")
+eventLayout.Padding             = UDim.new(0, 8)
+eventLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+eventLayout.Parent              = eventScroll
+padding(eventScroll, 3)
+
+local EVENT_LIST = {
+    {
+        isim    = "🔐 The Secret Place",
+        placeId = 1930665568,
+        renk    = Color3.fromRGB(40, 20, 70),
+        aciklama = "Gizli etkinlik alanı",
+    },
+    {
+        isim    = "🥚 Paskalya Event",
+        placeId = 1930863474,
+        renk    = Color3.fromRGB(60, 45, 10),
+        aciklama = "Paskalya yumurtası avı",
+    },
+    {
+        isim    = "❄ Winter Place",
+        placeId = 1930866268,
+        renk    = Color3.fromRGB(10, 40, 70),
+        aciklama = "Kış temalı özel alan",
+    },
+}
+
+-- Event kartları (her şey ortalı: çizgi, isim, açıklama, Git butonu)
+for _, ev in ipairs(EVENT_LIST) do
+    local accent = ev.renk:Lerp(C.PURPLE, 0.55)
+
+    local kart = Instance.new("TextButton")
+    kart.Size             = UDim2.new(1, 0, 0, 88)
+    kart.BackgroundColor3 = C.WHITE
+    kart.BorderSizePixel  = 0
+    kart.Text             = ""
+    kart.AutoButtonColor  = false
+    kart.Parent           = eventScroll
+    corner(kart, 10)
+    local kartStroke = stroke(kart, Color3.fromRGB(34, 30, 70), 1)
+    gradient(kart, ev.renk:Lerp(C.BG2, 0.25), C.BG2, 0)
+
+    -- Üstte ortalı renkli çizgi
+    local serit = Instance.new("Frame")
+    serit.Size             = UDim2.new(0, 36, 0, 3)
+    serit.Position         = UDim2.new(0.5, -18, 0, 7)
+    serit.BackgroundColor3 = accent
+    serit.BorderSizePixel  = 0
+    serit.Parent           = kart
+    corner(serit, 2)
+
+    label(kart, {
+        text  = ev.isim,
+        font  = Enum.Font.GothamBold,
+        size  = 13,
+        color = C.TEXT,
+        align = CENTER,
+        sz    = UDim2.new(1, -24, 0, 20),
+        pos   = UDim2.new(0, 12, 0, 14),
+    })
+    label(kart, {
+        text  = ev.aciklama,
+        size  = 10,
+        color = C.PURPLE_LT,
+        align = CENTER,
+        sz    = UDim2.new(1, -24, 0, 14),
+        pos   = UDim2.new(0, 12, 0, 34),
+    })
+
+    local gitBtn = button(kart, {
+        text    = "→ Git",
+        bg      = accent:Lerp(C.BG, 0.45),
+        color   = C.WHITE,
+        hoverBg = C.PURPLE_DK,
+        sz      = UDim2.new(0, 74, 0, 26),
+        pos     = UDim2.new(0.5, -37, 0, 54),
+        size    = 11,
+        radius  = 8,
+    })
+
+    local capEv = ev
+    gitBtn.MouseButton1Click:Connect(function()
+        setStatus("🚀 " .. capEv.isim .. " → gidiliyor...")
+        task.wait(0.3)
+        QueueSelf()
+        local ok, err = pcall(function()
+            TeleportService:Teleport(capEv.placeId, LocalPlayer)
+        end)
+        if not ok then setStatus("❌ Teleport hatası: " .. tostring(err), true) end
+    end)
+
+    kart.MouseEnter:Connect(function() tween(kartStroke, { Color = accent }, 0.15) end)
+    kart.MouseLeave:Connect(function() tween(kartStroke, { Color = Color3.fromRGB(34, 30, 70) }, 0.15) end)
+end
+
+-- ════════════════════════════════════════════════════
+-- TAB 5: ŞEKER FARMI
+-- ════════════════════════════════════════════════════
+local farmPage = tabPages[2]
+
+local _, SetFarmStatus = infoCard(farmPage, "🍬 Şeker Farmı", C.GOLD, "başlatılıyor...")
+
+-- Simetrik anahtar satırı:
+-- [ AÇIK/KAPALI ]   ortada yazı   [ anahtar ]   (iki yan aynı genişlikte)
+local function toggleButton(parent, y)
+    local b = Instance.new("TextButton")
+    b.Size             = UDim2.new(1, -6, 0, 38)
+    b.Position         = UDim2.new(0, 3, 0, y)
+    b.BorderSizePixel  = 0
+    b.BackgroundColor3 = C.BG2
+    b.Text             = ""
+    b.AutoButtonColor  = false
+    b.Parent           = parent
+    corner(b, 10)
+    stroke(b, Color3.fromRGB(40, 36, 80), 1)
+
+    -- Sol: durum yazısı (sağdaki anahtarın aynası)
+    local state = Instance.new("TextLabel")
+    state.Name                   = "State"
+    state.BackgroundTransparency = 1
+    state.Size                   = UDim2.new(0, 40, 1, 0)
+    state.Position               = UDim2.new(0, 14, 0, 0)
+    state.Font                   = Enum.Font.GothamBold
+    state.TextSize               = 9
+    state.TextColor3             = C.MUTED
+    state.TextTruncate           = Enum.TextTruncate.None
+    state.TextXAlignment         = Enum.TextXAlignment.Center
+    state.Text                   = "KAPALI"
+    state.Parent                 = b
+
+    -- Orta: ana yazı
+    local lbl = label(b, {
+        text  = "",
+        font  = Enum.Font.GothamSemibold,
+        size  = 12,
+        color = C.TEXT,
+        align = CENTER,
+        sz    = UDim2.new(1, -136, 1, 0),
+        pos   = UDim2.new(0, 68, 0, 0),
+    })
+    lbl.Name = "Lbl"
+
+    -- Sağ: anahtar
+    local track = Instance.new("Frame")
+    track.Name             = "Track"
+    track.Size             = UDim2.new(0, 40, 0, 20)
+    track.Position         = UDim2.new(1, -54, 0.5, -10)
+    track.BackgroundColor3 = Color3.fromRGB(52, 52, 92)
+    track.BorderSizePixel  = 0
+    track.Parent           = b
+    corner(track, 10)
+
+    local knob = Instance.new("Frame")
+    knob.Name             = "Knob"
+    knob.Size             = UDim2.new(0, 14, 0, 14)
+    knob.Position         = UDim2.new(0, 3, 0.5, -7)
+    knob.BackgroundColor3 = C.WHITE
+    knob.BorderSizePixel  = 0
+    knob.Parent           = track
+    corner(knob, 7)
+
+    b.MouseEnter:Connect(function()
+        if not b:GetAttribute("On") then tween(b, { BackgroundColor3 = C.BG3 }, 0.12) end
+    end)
+    b.MouseLeave:Connect(function()
+        if not b:GetAttribute("On") then tween(b, { BackgroundColor3 = C.BG2 }, 0.12) end
+    end)
+
+    return b
+end
+
+-- Kart 0-64, ardından her satır 38 px + 6 px boşluk
+local FarmButton   = toggleButton(farmPage, 72)
+local StayButton   = toggleButton(farmPage, 116)
+local RenderButton = toggleButton(farmPage, 160)
+local RejoinButton = toggleButton(farmPage, 204)
+local FpsButton    = toggleButton(farmPage, 248)
+local FastButton   = toggleButton(farmPage, 292)
+
+local function ApplyRender()
+    pcall(function()
+        game:GetService("RunService"):Set3dRenderingEnabled(not Config.NoRender)
+    end)
+end
+
+local function SetToggle(Button, Text, IsOn)
+    Button:SetAttribute("On", IsOn)
+
+    local Lbl    = Button:FindFirstChild("Lbl")
+    local State  = Button:FindFirstChild("State")
+    local Track  = Button:FindFirstChild("Track")
+    local Border = Button:FindFirstChild("Stroke")
+
+    if Lbl then
+        Lbl.Text = Text
+        tween(Lbl, { TextColor3 = IsOn and C.WHITE or C.TEXT }, 0.18)
+    end
+    if State then
+        State.Text = IsOn and "AÇIK" or "KAPALI"
+        tween(State, { TextColor3 = IsOn and C.GREEN or C.MUTED }, 0.18)
+    end
+    if Track then
+        tween(Track, { BackgroundColor3 = IsOn and C.GREEN or Color3.fromRGB(52, 52, 92) }, 0.18)
+        local Knob = Track:FindFirstChild("Knob")
+        if Knob then
+            tween(Knob, { Position = IsOn and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7) }, 0.18)
+        end
+    end
+    if Border then
+        tween(Border, { Color = IsOn and C.GREEN or Color3.fromRGB(40, 36, 80) }, 0.18)
+    end
+    tween(Button, { BackgroundColor3 = IsOn and C.GREEN_DK or C.BG2 }, 0.18)
+end
+
+local function Refresh()
+    SetToggle(FarmButton,   "🍬 Farm", Config.Farm)
+    SetToggle(StayButton,   "📌 Bu serverda kal", Config.Stay)
+    SetToggle(RenderButton, "3D çizimi kapat", Config.NoRender)
+    SetToggle(RejoinButton, "🔁 Kick sonrası tekrar gir", Config.AutoRejoin)
+    SetToggle(FpsButton,    "📉 FPS düşünce atla", Config.AutoFpsHop)
+    SetToggle(FastButton,   "⚡ Hızlı mod (0.5 sn)", Config.FastHop)
+end
+
+FarmButton.MouseButton1Click:Connect(function()
+    Config.Farm = not Config.Farm
+    SaveConfig()
+    Refresh()
+
+    -- Farm kapatılınca karakteri resetle
+    if not Config.Farm then
+        pcall(function()
+            local Character = Player.Character
+            local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+            if Humanoid then
+                Humanoid.Health = 0
+            end
+        end)
+    end
+end)
+
+StayButton.MouseButton1Click:Connect(function()
+    Config.Stay = not Config.Stay
+    SaveConfig()
+    Refresh()
+end)
+
+RenderButton.MouseButton1Click:Connect(function()
+    Config.NoRender = not Config.NoRender
+    SaveConfig()
+    ApplyRender()
+    Refresh()
+end)
+
+RejoinButton.MouseButton1Click:Connect(function()
+    Config.AutoRejoin = not Config.AutoRejoin
+    SaveConfig()
+    Refresh()
+end)
+
+FpsButton.MouseButton1Click:Connect(function()
+    Config.AutoFpsHop = not Config.AutoFpsHop
+    SaveConfig()
+    Refresh()
+end)
+
+FastButton.MouseButton1Click:Connect(function()
+    Config.FastHop = not Config.FastHop
+    SaveConfig()
+    Refresh()
+end)
+
+-- ── İSTATİSTİK: açılan ev (sunucu atlayınca da korunur) ──
+local function Fmt(n)
+    local s = tostring(math.floor(n + 0.5))
+    local sign = ""
+    if s:sub(1, 1) == "-" then
+        sign = "-"
+        s = s:sub(2)
+    end
+    s = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+    if s:sub(1, 1) == "," then
+        s = s:sub(2)
+    end
+    return sign .. s
+end
+
+local function statCard(parent, pos, size, title, accent)
+    local card = Instance.new("Frame")
+    card.Size             = size
+    card.Position         = pos
+    card.BackgroundColor3 = C.WHITE
+    card.BorderSizePixel  = 0
+    card.Parent           = parent
+    corner(card, 10)
+    stroke(card, accent:Lerp(C.BG, 0.7), 1)
+    gradient(card, C.BG3, C.BG2, 0)
+
+    local t = label(card, {
+        text  = title,
+        font  = Enum.Font.GothamBold,
+        size  = 9,
+        color = C.MUTED,
+        align = CENTER,
+        sz    = UDim2.new(1, -8, 0, 12),
+        pos   = UDim2.new(0, 4, 0, 4),
+    })
+    local v = label(card, {
+        text  = "0",
+        font  = Enum.Font.GothamBold,
+        size  = 15,
+        color = accent,
+        align = CENTER,
+        sz    = UDim2.new(1, -8, 0, 18),
+        pos   = UDim2.new(0, 4, 0, 17),
+    })
+    return t, v
+end
+
+local _, HouseValue = statCard(farmPage, UDim2.new(0, 3, 0, 336), UDim2.new(1, -6, 0, 38), "🏠 AÇILAN EV", C.PURPLE_LT)
+
+local StatsDirty = false
+
+local function UpdateStats()
+    HouseValue.Text = Fmt(Config.OpenedHouses)
+end
+
+-- Ayarlar dosyasına sık sık yazmamak için değişiklikler 3 sn'de bir kaydedilir
+task.spawn(function()
+    while true do
+        task.wait(3)
+        if StatsDirty then
+            StatsDirty = false
+            SaveConfig()
+        end
+    end
+end)
+
+UpdateStats()
+
+-- ── FPS İZLEME (ekranda gösterilmez) ──
+-- FPS belli süre üst üste düşük kalırsa ("FPS düşünce atla" açıksa) farm sunucu değiştirir.
+local FpsMin        = 20   -- bu değerin altı "düşük" sayılır
+local FpsLowSeconds = 8    -- bu kadar sn üst üste düşük kalırsa atla
+local FpsGrace      = 25   -- sunucuya girince ilk bu kadar sn FPS'e bakma (yükleme anı)
+
+local FpsHopRequested = false
+local FpsGraceUntil   = os.clock() + FpsGrace
+
+do
+    local RunService = game:GetService("RunService")
+    local Frames, LastTick, LowFor = 0, os.clock(), 0
+
+    RunService.Heartbeat:Connect(function()
+        Frames += 1
+    end)
+
+    task.spawn(function()
+        while true do
+            task.wait(0.5)
+            local Now = os.clock()
+            local Fps = Frames / math.max(Now - LastTick, 0.001)
+            Frames, LastTick = 0, Now
+
+            if not Config.AutoFpsHop or not Config.Farm or Config.Stay then
+                FpsHopRequested = false
+                LowFor = 0
+            elseif Now < FpsGraceUntil then
+                LowFor = 0
+            elseif Fps < FpsMin then
+                LowFor += 0.5
+                if LowFor >= FpsLowSeconds and not FpsHopRequested then
+                    FpsHopRequested = true
+                    LowFor = 0
+                    warn(("[FPS] %d FPS, %d sn düşük kaldı, sunucu değiştiriliyor"):format(math.floor(Fps), FpsLowSeconds))
+                    SetFarmStatus("FPS düşük, sunucu değiştiriliyor...")
+                end
+            else
+                LowFor = 0
+            end
+        end
+    end)
+end
+
+label(farmPage, {
+    text  = "Kal açıkken sunucu atlamaz, aynı yerde sürekli toplar. Farm kapatılınca karakter resetlenir.",
+    size  = 10,
+    color = C.MUTED,
+    align = CENTER,
+    sz    = UDim2.new(1, -6, 0, 26),
+    pos   = UDim2.new(0, 3, 0, 378),
+    wrap  = true,
+})
+
+Refresh()
+ApplyRender()
+
+-- ════════════════════════════════════════════════════
+-- TAB 3: GOODL AUTOFARM
+-- ════════════════════════════════════════════════════
+local goodlPage = tabPages[3]
+
+local Goodl = {
+    Mode            = nil,   -- nil, "gold" veya "block"
+    Token           = 0,     -- her başlatma/durdurmada artar, eski döngüleri öldürür
+    Loading         = false,
+    Conn            = nil,
+    Refs            = nil,
+    AutoClaim       = true,
+    ClaimChest      = false,
+    StartStage      = 2,
+    ChestClaimStage = 2,
+    ChestClaimDelay = 1,
+}
+
+local _, SetGoodlStatus = infoCard(goodlPage, "💰 GOODL Autofarm", C.GOLD, "kapalı")
+
+local GoldOnlyButton  = toggleButton(goodlPage, 72)
+local GoldBlockButton = toggleButton(goodlPage, 116)
+
+local function RefreshGoodl()
+    SetToggle(GoldOnlyButton,  "💰 Sadece Gold", Goodl.Mode == "gold")
+    SetToggle(GoldBlockButton, "🧱 Gold + Blok",  Goodl.Mode == "block")
+end
+RefreshGoodl()
+
+-- ── GOLD SAYACI: GOODL farm çalışırken artan gold toplanır, sunucu atlayınca da korunur ──
+-- Gold değeri otomatik bulunamazsa değerin adını yaz, ör. "Gold"
+local GoldStatName = nil
+
+local GoldTitle, GoldValue = statCard(goodlPage, UDim2.new(0, 3, 0, 162), UDim2.new(1, -6, 0, 38), "💰 TOPLANAN GOLD", C.GOLD)
+
+local GoldStat, GoldLast = nil, nil
+
+local function UpdateGold()
+    GoldValue.Text = GoldStat and ("+" .. Fmt(Config.MoneyGain)) or "?"
+end
+
+local function FindGoldStat()
+    local function isNum(v)
+        return v:IsA("IntValue") or v:IsA("NumberValue")
+    end
+
+    if GoldStatName then
+        for _, v in ipairs(LocalPlayer:GetDescendants()) do
+            if v.Name == GoldStatName and isNum(v) then
+                return v
+            end
+        end
+        return nil
+    end
+
+    local Leader = LocalPlayer:FindFirstChild("leaderstats")
+    local Pools = {}
+    if Leader then
+        table.insert(Pools, Leader:GetChildren())
+    end
+    table.insert(Pools, LocalPlayer:GetDescendants())
+
+    -- "gold" öncelikli, sonra diğer para isimleri
+    local Keys = { "gold", "money", "cash", "coin", "para", "candy", "eker", "gem" }
+    for _, Pool in ipairs(Pools) do
+        for _, Key in ipairs(Keys) do
+            for _, v in ipairs(Pool) do
+                if isNum(v) and string.find(string.lower(v.Name), Key, 1, true) then
+                    return v
+                end
+            end
+        end
+    end
+
+    if Leader then
+        for _, v in ipairs(Leader:GetChildren()) do
+            if isNum(v) then
+                return v
+            end
+        end
+    end
+    return nil
+end
+
+task.spawn(function()
+    -- Değerin yüklenmesini bekle (en fazla 30 sn)
+    for _ = 1, 60 do
+        GoldStat = FindGoldStat()
+        if GoldStat then
+            break
+        end
+        task.wait(0.5)
+    end
+
+    if not GoldStat then
+        GoldTitle.Text = "💰 GOLD DEĞERİ BULUNAMADI"
+        UpdateGold()
+        return
+    end
+
+    GoldTitle.Text = "💰 TOPLANAN " .. string.upper(GoldStat.Name)
+    GoldLast = GoldStat.Value
+    GoldStat.Changed:Connect(function(New)
+        if type(New) ~= "number" then
+            return
+        end
+        -- sadece GOODL farm açıkken artan gold sayılır
+        if GoldLast and New > GoldLast and Goodl.Mode ~= nil then
+            Config.MoneyGain += New - GoldLast
+            StatsDirty = true
+        end
+        GoldLast = New
+        UpdateGold()
+    end)
+    UpdateGold()
+end)
+
+label(goodlPage, {
+    text  = "Aynı butona tekrar basınca kapanır. Mod değiştirmek için diğer butona bas. Sadece BoatStages haritasında çalışır.",
+    size  = 10,
+    color = C.MUTED,
+    align = CENTER,
+    sz    = UDim2.new(1, -6, 0, 44),
+    pos   = UDim2.new(0, 3, 0, 208),
+    wrap  = true,
+})
+
+-- Oyun nesnelerini bul (yoksa bu harita GOODL haritası değildir)
+local function WaitPath(Parent, Timeout, ...)
+    local Current = Parent
+    for _, Name in ipairs({ ... }) do
+        Current = Current and Current:WaitForChild(Name, Timeout)
+    end
+    return Current
+end
+
+local function LoadGoodlRefs()
+    if Goodl.Refs then
+        return Goodl.Refs
+    end
+
+    local OtherData = WaitPath(LocalPlayer, 10, "OtherData")
+    local EndData   = OtherData and OtherData:WaitForChild("End", 10)
+    local Stages    = WaitPath(workspace, 10, "BoatStages", "NormalStages")
+    local Chest     = Stages and WaitPath(Stages, 10, "TheEnd", "GoldenChest", "Trigger")
+    local Claim     = WaitPath(workspace, 10, "ClaimRiverResultsGold")
+
+    if not (OtherData and EndData and Stages and Chest and Claim) then
+        return nil
+    end
+
+    Goodl.Refs = {
+        OtherData    = OtherData,
+        EndData      = EndData,
+        Stages       = Stages,
+        ChestTrigger = Chest,
+        ClaimRemote  = Claim,
+    }
+    return Goodl.Refs
+end
+
+local function GoodlAlive(Token, Hum)
+    return Goodl.Token == Token and Goodl.Mode ~= nil and Hum.Parent ~= nil and Hum.Health > 0
+end
+
+local function GoodlCollectStage(Refs, Token, Char, Hum, StageNumber)
+    local Stage     = Refs.Stages:FindFirstChild("CaveStage" .. StageNumber)
+    local Collect   = Stage and Stage:FindFirstChild("DarknessPart")
+    local StageData = Refs.OtherData:FindFirstChild("Stage" .. (StageNumber - 1))
+
+    if not (Collect and StageData) then
+        return
+    end
+
+    repeat
+        task.wait()
+
+        Char:PivotTo(Collect.CFrame * CFrame.new(0, 0, -20))
+
+        for _, BodyPart in ipairs(Char:GetChildren()) do
+            if BodyPart:IsA("BasePart") then
+                BodyPart.Velocity, BodyPart.RotVelocity = Vector3.zero, Vector3.zero
+            end
+        end
+    until StageData.Value ~= "" or not GoodlAlive(Token, Hum)
+end
+
+local function GoodlTouchChest(Refs, Token, Char, Hum)
+    task.spawn(function()
+        repeat
+            local Old = Refs.ChestTrigger.CFrame
+            Refs.ChestTrigger.CFrame = Char:GetPivot()
+            task.wait()
+            Refs.ChestTrigger.CFrame = Old
+        until Refs.EndData.Value ~= "" or not GoodlAlive(Token, Hum)
+    end)
+end
+
+local function GoodlFarm(Token)
+    local Refs = Goodl.Refs
+    local Char = LocalPlayer.Character
+    if not Refs or not Char then
+        return
+    end
+
+    local Hum = Char:WaitForChild("Humanoid", 10)
+    if not Hum or not Char:WaitForChild("HumanoidRootPart", 10) then
+        return
+    end
+
+    for StageNumber = Goodl.StartStage, 10 do
+        if not GoodlAlive(Token, Hum) then
+            return
+        end
+
+        SetGoodlStatus("stage " .. StageNumber .. " toplanıyor...")
+        GoodlCollectStage(Refs, Token, Char, Hum, StageNumber)
+
+        if not GoodlAlive(Token, Hum) then
+            return
+        end
+
+        if StageNumber ~= Goodl.ChestClaimStage then
+            if Goodl.AutoClaim then
+                Refs.ClaimRemote:FireServer()
+            end
+        elseif Goodl.ClaimChest then
+            task.spawn(function()
+                task.wait(Goodl.ChestClaimDelay)
+                if GoodlAlive(Token, Hum) then
+                    GoodlTouchChest(Refs, Token, Char, Hum)
+                end
+            end)
+        elseif Goodl.AutoClaim then
+            Refs.ClaimRemote:FireServer()
+        end
+    end
+
+    if Goodl.Token == Token then
+        SetGoodlStatus("tur bitti, sıfırlanıyor...")
+        Char:BreakJoints()
+    end
+end
+
+local function StopGoodl()
+    Goodl.Token += 1
+    Goodl.Mode = nil
+
+    if Goodl.Conn then
+        Goodl.Conn:Disconnect()
+        Goodl.Conn = nil
+    end
+
+    Config.Goodl = "off"
+    SaveConfig()
+    RefreshGoodl()
+    SetGoodlStatus("kapalı")
+
+    -- Kapatınca karakter mağarada kalmasın, resetle (Şeker farmındaki gibi)
+    pcall(function()
+        local Character = LocalPlayer.Character
+        local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+        if Humanoid then
+            Humanoid.Health = 0
+        end
+    end)
+end
+
+local function StartGoodl(Mode, IsRestore)
+    if Goodl.Loading then
+        return
+    end
+
+    -- aynı butona tekrar basınca kapat
+    if Goodl.Mode == Mode then
+        StopGoodl()
+        return
+    end
+
+    local WasRunning = Goodl.Mode ~= nil
+
+    if not WasRunning then
+        Goodl.Loading = true
+        SetGoodlStatus("oyun verisi aranıyor...")
+        local Refs = LoadGoodlRefs()
+        Goodl.Loading = false
+
+        if not Refs then
+            SetGoodlStatus("bu haritada GOODL verisi bulunamadı", true)
+            if not IsRestore then
+                Config.Goodl = "off"
+                SaveConfig()
+            end
+            RefreshGoodl()
+            return
+        end
+    end
+
+    Goodl.Mode       = Mode
+    Goodl.ClaimChest = (Mode == "block")  -- block: 2. stage'de sandık/blok alınır, gold: sadece gold
+    Config.Goodl     = Mode
+    SaveConfig()
+    RefreshGoodl()
+    SetGoodlStatus(Mode == "gold" and "çalışıyor (sadece gold)" or "çalışıyor (gold + blok)")
+
+    if not WasRunning then
+        Goodl.Token += 1
+        local Token = Goodl.Token
+        Goodl.Conn = LocalPlayer.CharacterAdded:Connect(function()
+            task.spawn(GoodlFarm, Token)
+        end)
+        task.spawn(GoodlFarm, Token)
+    end
+end
+
+GoldOnlyButton.MouseButton1Click:Connect(function()  StartGoodl("gold")  end)
+GoldBlockButton.MouseButton1Click:Connect(function() StartGoodl("block") end)
+
+
+switchTab(2)
+
+-- ════════════════════════════════════════════════════
+-- ANTI AFK (açık kaynak, standart VirtualUser yöntemi)
+-- ════════════════════════════════════════════════════
+do
+    local VirtualUser = game:GetService("VirtualUser")
+
+    Player.Idled:Connect(function()
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.new())
+        end)
+    end)
+end
+
+-- ════════════════════════════════════════════════════
+-- FARM MANTIĞI
+-- ════════════════════════════════════════════════════
+local Houses, HouseList, HouseCount = nil, {}, 0
+
+local function GetRoot()
+    while true do
+        local Character = Player.Character
+        local Hrp = Character and Character:FindFirstChild("HumanoidRootPart")
+
+        if Hrp and Hrp:IsDescendantOf(workspace) then
+            return Character, Hrp
+        end
+
+        task.wait(0.1)
+    end
+end
+
+local function CollectHouses()
+    -- Her turda ev listesini yeniden al
+    HouseList = Houses:GetChildren()
+    HouseCount = #HouseList
+    local Fired, Skipped = 0, 0
+
+    for _, House in ipairs(HouseList) do
+        if not Config.Farm or FpsHopRequested then
+            return
+        end
+
+        local Door = House:FindFirstChild("Door")
+        local TouchPart = Door and Door:FindFirstChild("DoorInnerTouch")
+
+        if not TouchPart or not TouchPart:IsA("BasePart") then
+            Skipped += 1
+            continue
+        end
+
+        if not TouchPart:FindFirstChild("TouchInterest") then
+            Skipped += 1
+            continue
+        end
+
+        Fired += 1
+        local Character, Hrp = GetRoot()
+
+        local Success, ErrorMessage = pcall(function()
+            if not TouchPart:IsDescendantOf(workspace) then
+                return
+            end
+
+            firetouchinterest(Hrp, TouchPart, 0)
+            task.wait(0.2)
+
+            if Player.Character == Character
+                and Hrp:IsDescendantOf(workspace)
+                and TouchPart:IsDescendantOf(workspace) then
+                firetouchinterest(Hrp, TouchPart, 1)
+            end
+        end)
+
+        if not Success then
+            warn(("[House Collector] %s: %s"):format(House.Name, tostring(ErrorMessage)))
+        else
+            Config.OpenedHouses += 1
+            StatsDirty = true
+            UpdateStats()
+        end
+    end
+
+    print(("[House Collector] Tur bitti: %d ev tetiklendi, %d ev atlandi (TouchInterest yok)"):format(Fired, Skipped))
+end
+
+-- ════════════════════════════════════════════════════
+-- HOP HATA SAYACI (üst üste başarısız ışınlanmada bekleme artar)
+-- Başarılı ışınlanmada script yeni sunucuda baştan başladığı için sayaç otomatik sıfırlanır.
+-- ════════════════════════════════════════════════════
+local HopFails = 0
+
+local function HopBackoff()
+    -- her hata +2 sn ekstra bekleme, en fazla 30 sn
+    return math.min(HopFails * 2, 30)
+end
+
+TeleportService.TeleportInitFailed:Connect(function(_, Result)
+    -- "zaten ışınlanıyor" hatası gerçek bir hata sayılmaz
+    if Result and Result.Name == "IsTeleporting" then
+        return
+    end
+
+    HopFails += 1
+    warn(("[Server Hop] Işınlanma hatası #%d (%s) - ekstra bekleme: %d sn"):format(
+        HopFails, tostring(Result), HopBackoff()))
+    SetFarmStatus(("ışınlanma hatası x%d, +%d sn bekleniyor"):format(HopFails, HopBackoff()))
+end)
+
+-- ════════════════════════════════════════════════════
+-- KICK / BAĞLANTI KOPMASI SONRASI OTOMATİK TEKRAR GİRİŞ
+-- (Işınlanma hataları hop sistemine aittir, burada işlenmez)
+-- ════════════════════════════════════════════════════
+do
+    local GuiService = game:GetService("GuiService")
+    local Rejoining = false
+
+    local function TryRejoin()
+        if Rejoining or not Config.AutoRejoin then
+            return
+        end
+        Rejoining = true
+
+        task.spawn(function()
+            task.wait(2)
+
+            for Attempt = 1, 15 do
+                if not Config.AutoRejoin then
+                    break
+                end
+
+                SetFarmStatus(("bağlantı koptu, tekrar giriliyor (%d)..."):format(Attempt))
+                QueueSelf()
+
+                pcall(function()
+                    TeleportService:Teleport(game.PlaceId, LocalPlayer)
+                end)
+
+                -- Hâlâ buradaysak ışınlanma olmadı, biraz bekleyip tekrar dene
+                task.wait(5 + math.min(Attempt * 2, 20))
+            end
+
+            Rejoining = false
+        end)
+    end
+
+    GuiService.ErrorMessageChanged:Connect(function()
+        local Message = GuiService:GetErrorMessage()
+        if not Message or Message == "" then
+            return
+        end
+
+        local Ok, Code = pcall(function()
+            return GuiService:GetErrorCode()
+        end)
+
+        -- Teleport hata kodları (768+) hop sistemine ait, onları atla
+        if Ok and Code and Code.Value >= Enum.ConnectionError.TeleportErrors.Value then
+            return
+        end
+
+        warn("[Auto Rejoin] Bağlantı hatası: " .. tostring(Message))
+        TryRejoin()
+    end)
+end
+
+-- Sunucu atlama kodu (orijinal) bir fonksiyonun icinde.
+-- Tek fark: hata pencereleri sadece ilk calismada siliniyor (ikinci calismada WaitForChild sonsuza kadar bekliyordu).
+local PromptsRemoved = false
+local function ServerHopRun()
+local API, HttpService, TeleportService, CoreGui = nil, game:GetService("HttpService"), game:GetService("TeleportService"), game:GetService("CoreGui");
+local RemoveErrorPrompts = not PromptsRemoved --prevents error messages from popping up.
+local IterationSpeed = 0.25 --speed in which next server is picked for teleport (the higher it is the slower the teleports but more likely to work).
+local ExcludefullServers = true --slightly beneficial if the game is high ccu or mid ccu, if not, set to false.
+local SaveTeleportAttempts = false --saves every teleports that are attempted in jobid to "Attempts.txt" file
+local API = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?limit=100"
+
+-- HttpGet calismazsa executor'in request fonksiyonunu dener; basarisizsa nil doner
+local function Get(Url)
+    local Ok, Res = pcall(function()
+        return game:HttpGet(Url)
+    end)
+    if Ok and type(Res) == "string" and Res ~= "" then
+        return Res
+    end
+
+    local Req = (syn and syn.request) or request or http_request or (http and http.request)
+    if Req then
+        local Ok2, R = pcall(Req, { Url = Url, Method = "GET" })
+        if Ok2 and R and type(R.Body) == "string" and R.Body ~= "" then
+            return R.Body
+        end
+    end
+
+    warn("[Server Hop] Sunucu listesi alinamadi (HttpGet engelli ya da rate limit): " .. tostring(Res))
+    task.wait(5)
+    return nil
+end
+
+local function EncodeToFile(JSONString)
+local success, JSONData = pcall(function()
+    return HttpService:JSONDecode(JSONString)
+end)
+if success and JSONData.data then
+    JSONData.gameId = game.PlaceId
+    local success, encoded = pcall(function()
+        return HttpService:JSONEncode(JSONData)
+    end)
+    if success then
+        writefile("Servers.JSON", encoded)
+    else
+        warn("Failed to encode JSON string.")
+        return nil
+    end
+else
+    warn("Failed to decode JSONData.")
+    return nil
+end
+return JSONData
+end
+
+local function NextCursor(ep)
+    return Get(API .. "&excludeFullGames=" .. tostring(ExcludefullServers) .. ((ep and "&cursor=" .. ep) or ""))
+end
+
+-- Farm kapatildiysa ya da "Bu serverda kal" acildiysa atlama hemen durur
+local function ShouldStop()
+    return not Config.Farm or Config.Stay
+end
+
+local function StartTeleport()
+    if ShouldStop() then
+        return
+    end
+    local JSONData = EncodeToFile(readfile("Servers.JSON"))
+    if not JSONData then
+        local Page = Get(API)
+        if not Page then
+            return
+        end
+        writefile("Servers.JSON", Page)
+        task.wait(2)
+        return StartTeleport()
+    end
+    for i = 0, 99 do
+        if ShouldStop() then
+            return
+        end
+        if #JSONData.data <= 1 then
+            EncodeToFile(NextCursor(JSONData.nextPageCursor))
+            TeleportService:Teleport(game.PlaceId, game.Players.LocalPlayer)
+        end
+        if JSONData.data[i] then
+            local JobId = JSONData.data[i].id
+            table.remove(JSONData.data, i)
+            local sucess, encoded = pcall(function()
+                return HttpService:JSONEncode(JSONData)
+            end)
+            writefile("Servers.JSON", encoded)
+            if SaveTeleportAttempts then
+                appendfile("Attempts.txt", JobId .. "\n")
+            end
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, JobId, game.Players.LocalPlayer)
+            task.wait(IterationSpeed + HopBackoff())
+        end
+    end
+end
+
+local function SetMainPage()
+    local MainPage = Get(API)
+    if not MainPage then
+        return
+    end
+    writefile("Servers.JSON", MainPage)
+    StartTeleport()
+end
+
+if RemoveErrorPrompts then
+    pcall(function()
+        local RGui = CoreGui:FindFirstChild("RobloxGui")
+        local Modules = RGui and RGui:FindFirstChild("Modules")
+        local ErrPrompt = Modules and Modules:FindFirstChild("ErrorPrompt")
+        if ErrPrompt then ErrPrompt:Destroy() end
+        local PromptGui = CoreGui:FindFirstChild("RobloxPromptGui")
+        if PromptGui then PromptGui:Destroy() end
+    end)
+end
+PromptsRemoved = true
+
+if isfile("Servers.JSON") then
+    local success, JSONData = pcall(function()
+        return HttpService:JSONDecode(readfile("Servers.JSON"))
+    end)
+    if success and JSONData then
+        if JSONData.gameId ~= game.PlaceId then
+            warn("Game mismatch from cache, remaking cache for --> " .. game.PlaceId)
+            return SetMainPage()
+        end
+        if JSONData.data and #JSONData.data >= 1 then
+            StartTeleport()
+        else
+            if success and JSONData.nextPageCursor then
+                EncodeToFile(NextCursor(JSONData.nextPageCursor))
+                StartTeleport()
+            else
+                SetMainPage() --no more pages left, start over
+            end
+        end
+    else
+        SetMainPage()
+    end
+else
+    SetMainPage()
+end
+end
+
+-- Butonlara tepki veren bekleme: ayar degisirse false doner
+local function WaitSeconds(Seconds)
+    local FarmAtStart, StayAtStart = Config.Farm, Config.Stay
+    local Elapsed = 0
+    while Elapsed < Seconds do
+        task.wait(0.25)
+        Elapsed += 0.25
+        if FpsHopRequested then
+            return true
+        end
+        if Config.Farm ~= FarmAtStart then
+            return false
+        end
+        if Config.Stay ~= StayAtStart then
+            -- "Kal" kapatildiysa beklemeyi bitir ve hemen atla, acildiysa atlama
+            return not Config.Stay
+        end
+    end
+    return true
+end
+
+task.spawn(function()
+    -- Houses klasörü yoksa (ör. event haritası) panel yine de çalışır
+    SetFarmStatus("Houses klasörü bekleniyor...")
+    Houses = workspace:WaitForChild("Houses")
+
+    while true do
+        if not Config.Farm then
+            SetFarmStatus("kapalı")
+            task.wait(0.25)
+            continue
+        end
+
+        SetFarmStatus("toplanıyor...")
+        CollectHouses()
+
+        if not Config.Farm then
+            continue
+        end
+
+        SetFarmStatus("bekliyor...")
+        -- Hızlı mod kapalı: 1.5 + ev * 0.2 | Hızlı mod açık: 0.5 + ev * 0.2
+        local BaseWait = Config.FastHop and 0.5 or 1.5
+        local Finished = WaitSeconds(BaseWait + HouseCount * 0.2)
+
+        if Finished and Config.Farm and not Config.Stay then
+            SetFarmStatus("sunucu aranıyor...")
+            SaveConfig()
+            QueueSelf()
+            FpsHopRequested = false
+            FpsGraceUntil   = os.clock() + FpsGrace
+
+            local Ok, HopError = pcall(ServerHopRun)
+            if not Ok then
+                warn("[Server Hop] Hata: " .. tostring(HopError))
+            end
+            task.wait(3 + HopBackoff())
+        end
+    end
+end)
+
+-- Önceki oturumda GOODL açıksa otomatik devam et
+if Config.Goodl == "gold" or Config.Goodl == "block" then
+    task.spawn(StartGoodl, Config.Goodl, true)
+end
+
+
+-- ════════════════════════════════════════════════════
+-- EXTRA (sadece Winter Place'te görünür ve çalışır)
+-- ════════════════════════════════════════════════════
+do
+    local WINTER_PLACE_ID = 1930866268
+
+    if game.PlaceId == WINTER_PLACE_ID then
+        -- 4. sekme: mevcut sekmeleri eşit daralt, Extra'yı ekle
+        local idx = #tabBtns + 1
+        local gap = 3 * (idx - 1) / idx
+        for _, b in ipairs(tabBtns) do
+            b.Size     = UDim2.new(1 / idx, -gap, 1, 0)
+            b.TextSize = 10
+        end
+
+        local tb = Instance.new("TextButton")
+        tb.Size                   = UDim2.new(1 / idx, -gap, 1, 0)
+        tb.BackgroundColor3       = C.PURPLE_DK
+        tb.BackgroundTransparency = 1
+        tb.BorderSizePixel        = 0
+        tb.Text                   = "⭐ Extra"
+        tb.TextColor3             = C.MUTED
+        tb.Font                   = Enum.Font.GothamBold
+        tb.TextSize               = 10
+        tb.AutoButtonColor        = false
+        tb.Parent                 = tabBar
+        corner(tb, 7)
+        tb.MouseButton1Click:Connect(function() switchTab(idx) end)
+        tb.MouseEnter:Connect(function()
+            if ActiveTab ~= idx then tween(tb, { TextColor3 = C.PURPLE_LT }, 0.12) end
+        end)
+        tb.MouseLeave:Connect(function()
+            if ActiveTab ~= idx then tween(tb, { TextColor3 = C.MUTED }, 0.12) end
+        end)
+        tabBtns[idx] = tb
+
+        local page = Instance.new("Frame")
+        page.Size                   = UDim2.new(1, 0, 1, 0)
+        page.BackgroundTransparency = 1
+        page.Visible                = false
+        page.Parent                 = pageContainer
+        tabPages[idx] = page
+
+        local scroll = Instance.new("ScrollingFrame")
+        scroll.Size                   = UDim2.new(1, 0, 1, 0)
+        scroll.BackgroundTransparency = 1
+        scroll.BorderSizePixel        = 0
+        scroll.ScrollBarThickness     = 0
+        scroll.CanvasSize             = UDim2.new(0, 0, 0, 0)
+        scroll.AutomaticCanvasSize    = Enum.AutomaticSize.Y
+        scroll.Parent                 = page
+
+        local lay = Instance.new("UIListLayout")
+        lay.Padding             = UDim.new(0, 8)
+        lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        lay.SortOrder           = Enum.SortOrder.LayoutOrder
+        lay.Parent              = scroll
+        padding(scroll, 3)
+
+        local order = 0
+        local function nextOrder()
+            order += 1
+            return order
+        end
+
+        local function OnlyWinter()
+            if game.PlaceId ~= WINTER_PLACE_ID then
+                setStatus("❌ Sadece Winter Place'te çalışır", true)
+                return false
+            end
+            return true
+        end
+
+        local function inputRow(title, default, onChange)
+            local row = Instance.new("Frame")
+            row.Size             = UDim2.new(1, -6, 0, 34)
+            row.BackgroundColor3 = C.BG2
+            row.BorderSizePixel  = 0
+            row.LayoutOrder      = nextOrder()
+            row.Parent           = scroll
+            corner(row, 10)
+            stroke(row, Color3.fromRGB(40, 36, 80), 1)
+
+            label(row, {
+                text  = title,
+                font  = Enum.Font.GothamSemibold,
+                size  = 12,
+                color = C.TEXT,
+                sz    = UDim2.new(0.55, -12, 1, 0),
+                pos   = UDim2.new(0, 12, 0, 0),
+            })
+
+            local box = Instance.new("TextBox")
+            box.Size              = UDim2.new(0.45, -12, 0, 24)
+            box.Position          = UDim2.new(0.55, 0, 0.5, -12)
+            box.BackgroundColor3  = C.BG3
+            box.BorderSizePixel   = 0
+            box.Text              = tostring(default)
+            box.PlaceholderText   = "0"
+            box.TextColor3        = C.TEXT
+            box.PlaceholderColor3 = C.MUTED
+            box.Font              = Enum.Font.Gotham
+            box.TextSize          = 12
+            box.ClearTextOnFocus  = false
+            box.Parent            = row
+            corner(box, 6)
+            box.FocusLost:Connect(function()
+                onChange(tonumber(box.Text) or 0)
+            end)
+        end
+
+        local function actionButton(text, bg, fn)
+            local b = button(scroll, {
+                text    = text,
+                bg      = bg,
+                color   = C.WHITE,
+                hoverBg = C.PURPLE_DK,
+                sz      = UDim2.new(1, -6, 0, 34),
+                size    = 12,
+                radius  = 10,
+            })
+            b.LayoutOrder = nextOrder()
+            b.MouseButton1Click:Connect(fn)
+            return b
+        end
+
+        local function sectionLabel(text)
+            local l = label(scroll, {
+                text  = text,
+                font  = Enum.Font.GothamBold,
+                size  = 11,
+                color = C.PURPLE_LT,
+                align = CENTER,
+                sz    = UDim2.new(1, -6, 0, 18),
+            })
+            l.LayoutOrder = nextOrder()
+        end
+
+        local card, SetExtraStatus = infoCard(scroll, "⭐ Extra (Winter Place)", C.GOLD, "hazır")
+        card.LayoutOrder = nextOrder()
+
+        -- Spring & Piston Bypasses
+        sectionLabel("Spring & Piston Bypasses")
+
+        local function GetBlocksAndRF()
+            local blocksRoot = workspace:FindFirstChild("Blocks")
+            local userBlocks = blocksRoot and blocksRoot:FindFirstChild(Player.Name)
+            if not userBlocks then
+                SetExtraStatus("blokların bulunamadı", true)
+                return nil
+            end
+            local propTool = (Player.Backpack and Player.Backpack:FindFirstChild("PropertiesTool"))
+                or (Player.Character and Player.Character:FindFirstChild("PropertiesTool"))
+            if not propTool or not propTool:FindFirstChild("SetPropertieRF") then
+                SetExtraStatus("PropertiesTool bulunamadı", true)
+                return nil
+            end
+            return userBlocks, propTool.SetPropertieRF
+        end
+
+        local springSettings = {
+            TargetLength = 0,
+            MaxLength = 0,
+            MinLength = 0,
+            Stiffness = 0,
+            Damping = 0,
+        }
+
+        inputRow("hedef uzunluk", 0, function(v) springSettings.TargetLength = v end)
+        inputRow("max uzunluk",    0, function(v) springSettings.MaxLength    = v end)
+        inputRow("Mini munuznluk",    0, function(v) springSettings.MinLength    = v end)
+        inputRow("sertlik",     0, function(v) springSettings.Stiffness    = v end)
+        inputRow("sönme",       0, function(v) springSettings.Damping      = v end)
+
+        actionButton("🌀 Spring ayarlarını uygula", C.PURPLE_DK, function()
+            if not OnlyWinter() then return end
+            local userBlocks, rf = GetBlocksAndRF()
+            if not userBlocks then return end
+
+            local count = 0
+            for _, part in ipairs(userBlocks:GetChildren()) do
+                if part.Name == "Spring" then
+                    count += 1
+                    task.spawn(function()
+                        pcall(function()
+                            rf:InvokeServer("Target length", { part }, springSettings.TargetLength)
+                            rf:InvokeServer("Max length",    { part }, springSettings.MaxLength)
+                            rf:InvokeServer("Min length",    { part }, springSettings.MinLength)
+                            rf:InvokeServer("Stiffness",     { part }, springSettings.Stiffness)
+                            rf:InvokeServer("Damping",       { part }, springSettings.Damping)
+                        end)
+                    end)
+                end
+            end
+            SetExtraStatus(count .. " spring güncellendi")
+        end)
+
+        local pistonSpeed, pistonLength = 0, 0
+
+        inputRow("Piston Speed",  0, function(v) pistonSpeed  = v end)
+        inputRow("Piston Length", 0, function(v) pistonLength = v end)
+
+        actionButton("🔧 Piston ayarlarını uygula", C.PURPLE_DK, function()
+            if not OnlyWinter() then return end
+            local userBlocks, rf = GetBlocksAndRF()
+            if not userBlocks then return end
+
+            local count = 0
+            for _, part in ipairs(userBlocks:GetChildren()) do
+                if part.Name == "Piston" then
+                    count += 1
+                    task.spawn(function()
+                        pcall(function()
+                            rf:InvokeServer("Piston speed",  { part }, pistonSpeed)
+                            rf:InvokeServer("Piston length", { part }, pistonLength)
+                        end)
+                    end)
+                end
+            end
+            SetExtraStatus(count .. " piston güncellendi")
+        end)
+    end
+end
+
+
+print("🌙x🍬x💰 yüklendi!")
+]==]
+
+local Run, CompileError = loadstring(
+    ("local Body = %q\n%s"):format(Body, Body)
+)
+
+assert(Run, CompileError)
+Run()
