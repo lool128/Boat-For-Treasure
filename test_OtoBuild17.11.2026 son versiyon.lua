@@ -1,9 +1,8 @@
 --[[
 ================================================================================
-  SPRB // OTO BUILD
+ // OTO BUILD
 --------------------------------------------------------------------------------
-  Arayüz, şekil oluşturucu ve tool mekanizması : SoPeRa2
-  Oto build + INF blok                        : Lexushub (değiştirilmeden)
+  Arayüz, şekil oluşturucu ve tool mekanizması 
 
   Tek değişiklik: tool eline alma. Lexushub aleti ele almadan Backpack'teki
   RF'yi kullanıyordu; artık SoPeRa2'nin yöntemi kullanılıyor (equipAllTools).
