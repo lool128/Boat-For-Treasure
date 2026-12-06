@@ -1,18 +1,10 @@
 --[[
 ================================================================================
- // OTO BUILD
+  Mr.Luk // OTO BUILD
 --------------------------------------------------------------------------------
-  Arayüz, şekil oluşturucu ve tool mekanizması 
-
-  Tek değişiklik: tool eline alma. Lexushub aleti ele almadan Backpack'teki
-  RF'yi kullanıyordu; artık SoPeRa2'nin yöntemi kullanılıyor (equipAllTools).
-  Pahalı olduğu için tembel çağrılır: alet zaten elimizdeyse bedava geçer.
-
-  Sekmeler : BUILD / SHAPE / SETTINGS
   Dosyalar : executor'ın ana workspace klasöründen okunur
-  SHAPE    : şekli dosyaya kaydetmez, doğrudan kurar
-
-  Bu dosya hiçbir ağ isteği yapmaz.
+  Ağ: sadece Resim yükleyicide link verilirse resmin kendisi indirilir;
+  hiçbir kod indirilmez.
 ================================================================================
 ]]
 
@@ -98,7 +90,7 @@ local Settings = {
     skyMigrated5000 = false,
     speedV2 = false,
     buildEngine = "sopera",
-    toolMode = "lexus",
+    toolMode = "motor",
     optGrid = true,
     optYield = true,
     optCount = true,
@@ -902,7 +894,10 @@ local function loadSettings()
 
     for k, v in pairs(data) do
         pcall(function()
-            if Settings[k] == nil then return end
+            if Settings[k] == nil then
+                if k == "lang74" and type(v) == "string" then Settings[k] = v end   -- SPRB 86: dil secimi
+                return
+            end
             if typeof(Settings[k]) == "Color3" then
                 if type(v) == "table" then
                     local r = tonumber(v.R or v.r or v[1]) or 0
@@ -2153,6 +2148,16 @@ local function gunzipString(data)
         return nil, tostring(err)
     end
     return bytesToString(outputBytes), nil
+end
+
+-- SPRB 76: zlib akisini acar (PNG icin), bayt tablosu doner
+SPRB_Inflate76 = function(z)
+    local out, n = {}, 0
+    local stream = gzBitstreamFromString(z:sub(3))
+    local st = gzMakeOutputState(function(b) n = n + 1 out[n] = b end)
+    repeat
+    until gzParseBlock(stream, st)
+    return out
 end
 
 local function decodeMaybeGzip(data)
@@ -3838,6 +3843,11 @@ local function convertAsuToPRS(asuData)
                     if block.ServoSpeed ~= nil then entry.ServoSpeed = block.ServoSpeed end
                     if block.BarLength ~= nil then entry.BarLength = block.BarLength end
                     if block.WheelTorque ~= nil then entry.WheelTorque = block.WheelTorque end
+                    -- SPRB 71: Gate turu ve diger ust alanlar (oyunun ayar istekleri icin)
+                    if block.GateType ~= nil then entry.GateType = block.GateType end
+                    if block.NotGate ~= nil then entry.NotGate = block.NotGate end
+                    if block.Invertible ~= nil then entry.Invertible = block.Invertible end
+                    if block.MotorTorque ~= nil then entry.MotorTorque = block.MotorTorque end
                     if block.Text then entry.Text = block.Text end
                     if type(block.BindTable) == "table" then
                         entry.BindTable = cloneJsonValue(block.BindTable)
@@ -4219,8 +4229,116 @@ local function convertMcLaren(rawData)
     return converted
 end
 
+-- SPRB 78: buyuk yapi dosyasini parca parca cozer (oyun donmasin). Hata olursa cagiran eski yonteme doner.
+-- Obje dizileri 1500'erli parcalar halinde HttpService:JSONDecode ile cozulur, aralarda bir kare beklenir.
+function SPRB_JsonChunked(s)
+    local HS = game:GetService("HttpService")
+    local find, sub, byte = string.find, string.sub, string.byte
+    local n = #s
+    local CH = 1500
+    local tY = os.clock()
+    SPRB_LoadPct = 0
+    local function yld(pos)
+        SPRB_LoadPct = math.floor(pos / n * 100)
+        if os.clock() - tY > 0.008 then task.wait() tY = os.clock() end
+    end
+    local function ws(p) return find(s, "[^ \t\r\n]", p) or (n + 1) end
+    local function strEnd(p)
+        local q = p + 1
+        while true do
+            local e = find(s, '["\\]', q)
+            if not e then error("bitmeyen yazi") end
+            if byte(s, e) == 92 then q = e + 2 else return e end
+        end
+    end
+    local function matchEnd(p)
+        local depth, q = 0, p
+        while true do
+            local e = find(s, '[{}%[%]"]', q)
+            if not e then error("bitmeyen kume") end
+            local c = byte(s, e)
+            if c == 34 then q = strEnd(e) + 1
+            else
+                if c == 123 or c == 91 then depth = depth + 1 else depth = depth - 1 end
+                if depth == 0 then return e end
+                q = e + 1
+            end
+        end
+    end
+    local decodeValue
+    local function decodeArray(p)
+        local q = ws(p + 1)
+        local c0 = byte(s, q)
+        if c0 == 93 then return {}, q + 1 end
+        if c0 ~= 123 then
+            local e = matchEnd(p)
+            return HS:JSONDecode(sub(s, p, e)), e + 1
+        end
+        local out, cnt, cStart = {}, 0, q
+        while true do
+            local e = matchEnd(q)
+            cnt = cnt + 1
+            local r = ws(e + 1)
+            local c = byte(s, r)
+            if c ~= 44 and c ~= 93 then error("beklenmeyen karakter") end
+            if cnt >= CH or c == 93 then
+                local part = HS:JSONDecode("[" .. sub(s, cStart, e) .. "]")
+                for i = 1, #part do out[#out + 1] = part[i] end
+                cnt = 0
+                yld(e)
+                if c == 93 then return out, r + 1 end
+                cStart = ws(r + 1)
+            end
+            q = ws(r + 1)
+            if byte(s, q) ~= 123 then error("dizide obje olmayan oge") end
+        end
+    end
+    local function decodeObject(p)
+        local out = {}
+        local q = ws(p + 1)
+        if byte(s, q) == 125 then return out, q + 1 end
+        while true do
+            if byte(s, q) ~= 34 then error("anahtar yok") end
+            local e = strEnd(q)
+            local key = sub(s, q + 1, e - 1)
+            if find(key, "\\", 1, true) then key = HS:JSONDecode("[" .. sub(s, q, e) .. "]")[1] end
+            q = ws(e + 1)
+            if byte(s, q) ~= 58 then error("iki nokta yok") end
+            local v
+            v, q = decodeValue(ws(q + 1))
+            out[key] = v
+            q = ws(q)
+            local c = byte(s, q)
+            if c == 125 then return out, q + 1 end
+            if c ~= 44 then error("virgul yok") end
+            q = ws(q + 1)
+        end
+    end
+    decodeValue = function(p)
+        local c = byte(s, p)
+        if c == 123 then return decodeObject(p)
+        elseif c == 91 then return decodeArray(p)
+        elseif c == 34 then
+            local e = strEnd(p)
+            return HS:JSONDecode("[" .. sub(s, p, e) .. "]")[1], e + 1
+        else
+            local e = find(s, "[,}%] \t\r\n]", p) or (n + 1)
+            return HS:JSONDecode("[" .. sub(s, p, e - 1) .. "]")[1], e
+        end
+    end
+    local v, q = decodeValue(ws(1))
+    if ws(q) <= n then error("fazla veri") end
+    SPRB_LoadPct = 100
+    return v
+end
+
 local function loadBuildFromFile(fileName)
     ensureFolder()
+    -- SPRB 67: onceki dosyanin cevirme/bicim satiri yeni dosyanin loguna karismasin
+    SPRB_LastConvert = nil
+    SPRB_LastBindFormat = nil
+    SPRB_LastBindRows = nil
+    SPRB_LastFileLen = nil   -- SPRB 77: dosya boyu ilk okumadan alinir (ikinci kez okunmaz)
     local json
     local searchPaths = {FOLDER_PREFIX, FOLDER_PATH .. "/", "", "Build/", "BABFT/", "BABFT/Build/", "LxBuildStorage/"}
     -- SPRB: listede gorunen dosyanin tam yolu (alt klasorler dahil)
@@ -4242,6 +4360,7 @@ local function loadBuildFromFile(fileName)
         if json then break end
     end
     if not json then return nil, nil end
+    SPRB_LastFileLen = #json
 
     json = json:match("^%s*(.-)%s*$") or json
     if json:byte(1) == 0xEF and json:byte(2) == 0xBB and json:byte(3) == 0xBF then
@@ -4321,7 +4440,20 @@ local function loadBuildFromFile(fileName)
         end
     end
 
-    local ok, dec = pcall(function() return HttpService:JSONDecode(json) end)
+    local ok, dec = false, nil
+    SPRB_LoadPct = nil
+    if #json > 150000 and SPRB_JsonChunked and coroutine.isyieldable() then
+        local t0c = os.clock()
+        ok, dec = pcall(SPRB_JsonChunked, json)
+        if not ok or type(dec) ~= "table" then
+            SPRB_LastChunk = "parca parca cozme olmadi (" .. tostring(dec) .. "), tek seferde cozuldu"
+            ok, dec = false, nil
+        else
+            SPRB_LastChunk = string.format("dosya parca parca cozuldu: %d bayt, %.1f sn", #json, os.clock() - t0c)
+        end
+    end
+    SPRB_LoadPct = nil
+    if not ok then ok, dec = pcall(function() return HttpService:JSONDecode(json) end) end
     if not ok or not dec then
         local compacted = json:gsub("\r\n", " "):gsub("\n", " "):gsub("\r", " "):gsub("%s+", " ")
         ok, dec = pcall(function() return HttpService:JSONDecode(compacted) end)
@@ -4451,7 +4583,7 @@ end
 local _buildFilesCache = nil
 local _buildFilesCacheTime = 0
 -- ======================================================================
---  SPRB: Lexushub duz bicimi -> SoPeRa2 bicimi
+--  SPRB: duz bicim -> SoPeRa2 bicimi
 -- ======================================================================
 local SPRB_LX_BASE = { ID = true, CFrame = true, Size = true, Color = true, Col = true,
     Transparency = true, Anchored = true, CanCollide = true, CastShadow = true, ShowShadow = true,
@@ -4459,7 +4591,7 @@ local SPRB_LX_BASE = { ID = true, CFrame = true, Size = true, Color = true, Col 
     NumberValues = true, BoolValues = true, ASUExtra = true,
     SecondaryPartPosition = true, SecondaryPartRotation = true }
 
--- Lexushub alan adi -> v1 (SoPeRa2'nin dogru isledigi) alan adi, blok turune gore
+-- duz bicim alan adi -> v1 (SoPeRa2'nin dogru isledigi) alan adi, blok turune gore
 local SPRB_LX_RENAME = {
     Piston = { Speed = "Speed", ExtendLength = "ExtendLength" },
     Motor = { MaxSpeed = "MaxSpeed", MotorTorque = "WheelTorque", ReverseSpin = "ReverseSpin" },
@@ -4470,7 +4602,7 @@ local SPRB_LX_RENAME = {
 local SPRB_LX_FOREIGN = { MotorTorque = true, Torque = true, Servospeed = true, ServoSpeed = true,
     ServoTorque = true, MaxSpeed = true, TargetAngle = true, ReverseRotation = true,
     Speed = true, ExtendLength = true, PistonOn = true, ReverseSpin = true }
--- Lexushub'in yon kurallari: hedef turu -> baglanacak Bind adlari
+-- motorun yon kurallari: hedef turu -> baglanacak Bind adlari
 local SPRB_LX_BINDS = {
     Piston = { "BindUp", "BindDown" },
     Motor = { "BindUp", "BindDown" }, FrontWheel = { "BindUp", "BindDown" }, BackWheel = { "BindUp", "BindDown" },
@@ -4507,7 +4639,7 @@ local function SPRB_LxDecodeCF(cf)
     return nil
 end
 
-function SPRB_IsLexusFlat(data)
+function SPRB_IsFlatFmt(data)
     if type(data) ~= "table" then return false end
     for _, list in pairs(data) do
         if type(list) == "table" then
@@ -4523,7 +4655,7 @@ function SPRB_IsLexusFlat(data)
     return false
 end
 
-function SPRB_ConvertLexusFlat(data)
+function SPRB_ConvertFlatFmt(data)
     local byId, stats = {}, { cf = 0, col = 0, set = 0, bind = 0 }
     for name, list in pairs(data) do
         if type(list) == "table" then
@@ -4613,10 +4745,10 @@ do
     local _sprbRawLoad = loadBuildFromFile
     loadBuildFromFile = function(fileName)
         local lb, lf = _sprbRawLoad(fileName)
-        if lb and lf ~= "Asu" and lf ~= "BH" and SPRB_IsLexusFlat(lb) then
-            local ok, st = pcall(SPRB_ConvertLexusFlat, lb)
+        if lb and lf ~= "Asu" and lf ~= "BH" and SPRB_IsFlatFmt(lb) then
+            local ok, st = pcall(SPRB_ConvertFlatFmt, lb)
             if ok and st then
-                SPRB_LastConvert = string.format("Lexushub bicimi cevrildi: konum %d, renk %d, ayar %d, baglanti %d",
+                SPRB_LastConvert = string.format("duz bicim cevrildi: konum %d, renk %d, ayar %d, baglanti %d",
                     st.cf, st.col, st.set, st.bind)
                 print("[SPRB] " .. SPRB_LastConvert)
             end
@@ -4699,7 +4831,10 @@ local function touchPart(part)
     return false
 end
 
+-- SPRB 55: Mr.Luk'un kendi alet degisikligi (alet birakilinca dur kontrolu bunu saymaz)
+function SPRB_ToolSelf() SPRB_ToolSelfT = tick() end
 local function equipAllTools()
+    SPRB_ToolSelf()
     local ch = Character or LocalPlayer.Character
     if not ch or not LocalPlayer:FindFirstChild("Backpack") then return end
     local buildToolNames = {"BuildingTool", "PaintingTool", "PropertiesTool", "ScalingTool", "DeleteTool", "TrowelTool", "BindTool"}
@@ -4710,6 +4845,7 @@ local function equipAllTools()
                 if tool.Name == bn then isBuild = true; break end
             end
             if isBuild then
+                SPRB_ToolSelf()
                 pcall(function() tool.Parent = ch end)
             end
         end
@@ -4727,7 +4863,7 @@ local function setStatus(text)
     if MiscStatusLabelRef then MiscStatusLabelRef.Text = text end
 end
 
--- SPRB: Lexushub oto build'i bu iki fonksiyona global olarak ulasir
+-- SPRB: oto build motoru bu iki fonksiyona global olarak ulasir
 SPRB_EquipAllTools = equipAllTools
 SPRB_SetStatus = setStatus
 
@@ -4797,7 +4933,7 @@ end
 
 
 -- ======================================================================
---  KOPRU: Lexushub oto build'in bekledigi tek dis fonksiyon
+--  KOPRU: oto build motorun bekledigi tek dis fonksiyon
 -- ======================================================================
 showNotification = function(opts)
     if type(opts) ~= "table" then return end
@@ -4836,8 +4972,8 @@ do
 end
 
 -- ==========================================================================
---  LEXUSHUB OTO BUILD + INF BLOK
---  57 fonksiyon, Lexushub kaynagindan DEGISTIRILMEDEN alindi.
+--  OTO BUILD MOTORU + INF BLOK
+--  57 fonksiyon, motor cekirdegi (dokunulmaz).
 --  Tek istisna: asagidaki 3 tool fonksiyonunun govdesi SoPeRa2 yontemine
 --  cevrildi (equipAllTools). Isimler ve imzalar ayni kaldi, bu yuzden
 --  oto build kodunun geri kalani degisikligi gormez.
@@ -4853,7 +4989,7 @@ ACTIVE_WORKSPACE_BUILD = false
 BParts = ReplicatedStorage:WaitForChild("BuildingParts")
 CONFIG = { FontFace = Enum.Font.Gotham }
 
--- oto build motorunun ust seviye degiskenleri (Lexushub)
+-- oto build motorunun ust seviye degiskenleri (motor)
 Backpack = LocalPlayer and (LocalPlayer:FindFirstChild("Backpack") or LocalPlayer.Backpack)
 Data = LocalPlayer and (LocalPlayer:FindFirstChild("Data") or LocalPlayer:WaitForChild("Data", 3))
 TeamColorName = (LocalPlayer and LocalPlayer.TeamColor and LocalPlayer.TeamColor.Name) or "white"
@@ -5205,11 +5341,11 @@ COMPACT_FIELD_CODES = {
 --    * ayni anda tek bir equip calisir (paralel yerlestirme dongusu
 --      yuzlerce kez ayni anda tetikleyemez)
 --    * en fazla 1.5 saniyede bir tekrar edilir
---  Neden: Lexushub build sirasinda hotbar'i gizler; Roblox o anda eldeki
+--  Neden: Motor build sirasinda hotbar'i gizler; Roblox o anda eldeki
 --  aletleri cantaya geri koyar. Sinirsiz olsaydi her blokta 7 alet tasinip
 --  7 kez Activate edilirdi ve build kilitlenirdi.
 --  RF her zaman beklemeden alinir: elde ise oradan, degilse cantadan
---  (Lexushub'in orijinal yolu). RF nesnesi aletin icinde oldugu icin
+--  (motorun orijinal yolu). RF nesnesi aletin icinde oldugu icin
 --  aletin nerede durdugu remote'u etkilemez.
 -- ---------------------------------------------------------------------
 
@@ -5275,10 +5411,10 @@ SPRB_Sopera_GetFreshPropRF = function()
 end
 
 -- ---------------------------------------------------------------------
---  Lexushub ORIJINAL tool fonksiyonlari (degistirilmeden). Varsayilan budur:
+--  Motorun ORIJINAL tool fonksiyonlari (degistirilmeden). Varsayilan budur:
 --  aleti ele almadan Backpack RF kullanir, BindTool icin Humanoid:EquipTool.
 -- ---------------------------------------------------------------------
-SPRB_Lexus_EquipToolByName = function(arg)
+SPRB_Motor_EquipToolByName = function(arg)
 	local localPlayer = game:GetService("Players").LocalPlayer
 	if not localPlayer then return nil end
 	local character_ = localPlayer.Character
@@ -5294,6 +5430,7 @@ SPRB_Lexus_EquipToolByName = function(arg)
 		if character_ then
 			local humanoid_ = character_:FindFirstChildOfClass("Humanoid")
 			if humanoid_ then
+				if SPRB_ToolSelf then SPRB_ToolSelf() end
 				pcall(function() humanoid_:EquipTool(tool) end)
 			end
 		end
@@ -5302,7 +5439,7 @@ SPRB_Lexus_EquipToolByName = function(arg)
 	return nil
 end
 
-SPRB_Lexus_GetFreshToolRF = function(arg)
+SPRB_Motor_GetFreshToolRF = function(arg)
 	local localPlayer = game:GetService("Players").LocalPlayer
 	if not localPlayer then return nil end
 	local backpack_ = localPlayer:FindFirstChildOfClass("Backpack") or localPlayer:FindFirstChild("Backpack")
@@ -5317,14 +5454,14 @@ SPRB_Lexus_GetFreshToolRF = function(arg)
 		local rf = tool:FindFirstChild("RF") or tool:FindFirstChildWhichIsA("RemoteFunction")
 		if rf then return rf end
 	end
-	tool = SPRB_Lexus_EquipToolByName(arg)
+	tool = SPRB_Motor_EquipToolByName(arg)
 	if tool then
 		return tool:FindFirstChild("RF") or tool:FindFirstChildWhichIsA("RemoteFunction")
 	end
 	return nil
 end
 
-SPRB_Lexus_GetFreshPropRF = function()
+SPRB_Motor_GetFreshPropRF = function()
 	local localPlayer = game:GetService("Players").LocalPlayer
 	if not localPlayer then return nil end
 	local character_ = localPlayer.Character
@@ -5332,7 +5469,7 @@ SPRB_Lexus_GetFreshPropRF = function()
 	if propertiesTool then
 		return propertiesTool:FindFirstChild("SetPropertieRF") or propertiesTool:FindFirstChildWhichIsA("RemoteFunction") or propertiesTool:FindFirstChild("RF")
 	end
-	propertiesTool = SPRB_Lexus_EquipToolByName("PropertiesTool")
+	propertiesTool = SPRB_Motor_EquipToolByName("PropertiesTool")
 	if propertiesTool then
 		return propertiesTool:FindFirstChild("SetPropertieRF") or propertiesTool:FindFirstChildWhichIsA("RemoteFunction") or propertiesTool:FindFirstChild("RF")
 	end
@@ -5340,25 +5477,25 @@ SPRB_Lexus_GetFreshPropRF = function()
 end
 
 -- secici: SETTINGS/BUILD'teki "Alet modu" dugmesi SPRB_TOOL_MODE'u degistirir
-SPRB_TOOL_MODE = SPRB_TOOL_MODE or "lexus"
+SPRB_TOOL_MODE = SPRB_TOOL_MODE or "motor"
 
 EquipToolByName = function(arg)
 	if SPRB_TOOL_MODE == "sopera" then return SPRB_Sopera_EquipToolByName(arg) end
-	return SPRB_Lexus_EquipToolByName(arg)
+	return SPRB_Motor_EquipToolByName(arg)
 end
 
 GetFreshToolRF = function(arg)
 	if SPRB_TOOL_MODE == "sopera" then return SPRB_Sopera_GetFreshToolRF(arg) end
-	return SPRB_Lexus_GetFreshToolRF(arg)
+	return SPRB_Motor_GetFreshToolRF(arg)
 end
 
 GetFreshPropRF = function()
 	if SPRB_TOOL_MODE == "sopera" then return SPRB_Sopera_GetFreshPropRF() end
-	return SPRB_Lexus_GetFreshPropRF()
+	return SPRB_Motor_GetFreshPropRF()
 end
 
 -- --------------------------------------------------------------------
---  Buradan asagisi Lexushub kaynagindan oldugu gibi alinmistir.
+--  Buradan asagisi motor cekirdegidir (dokunulmaz).
 -- --------------------------------------------------------------------
 
 AlphabetDecode = function(arg)
@@ -8042,6 +8179,7 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 		localPlayer = localPlayer and localPlayer:FindFirstChildOfClass("Humanoid")
 
 		if localPlayer then
+			if SPRB_ToolSelf then SPRB_ToolSelf() end
 			localPlayer:UnequipTools()
 		end
 
@@ -8121,27 +8259,16 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 	end
 
 	local function fn6(arg4, arg5, arg6)
-		local tbl10 = { 1000000, 10000000, 100000000, 1e9, 1e10 }
+		-- SPRB 72: kademe sayisi parca turunun baslangic torkuna gore, sonra dogrulama
 		local v9 = fn2(arg6)
 		if not v9 then
 			return false
 		end
-		local v10 = nil
-		local v11 = nil
-
-		for i, v12 in ipairs(tbl10) do
-			local n4 = math.abs(math.log(math.max(v9, 1)) - math.log(v12))
-
-			if not v10 or n4 < v10 then
-				v10 = n4
-				v11 = i
-			end
-		end
-
-		for i = 1, math.max(0, v11 - 1) do
+		local base = (arg4 ~= "Servo torque") and arg5 and SPRB_TorqBase71[arg5.Name] or nil
+		for i = 1, SPRB_TorqSteps71(v9, base) do
 			QueueBatchedProperty(arg4, arg5)
 		end
-
+		SPRB_TqReg72(arg5, (arg4 == "Servo torque") and "servo" or "wheel", v9)
 		return true
 	end
 
@@ -8151,6 +8278,9 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 				return false
 			end
 			local str = tostring(k):lower():gsub("[%s_%-]", "")
+			if (str == "stringinput" or str == "text" or str == "signtext") and type(v9) == "string" then
+				SPRB_SignAdd73(arg4, v9)
+			end
 			local str2, flag11, flag12
 
 			if arg6 == "Piston" then
@@ -8164,12 +8294,12 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 				end
 			elseif arg6 == "Servo" then
 				if str == "targetangle" then
-					fn5("Servo angle", arg4, v9, { 90, 45, 20, 5 }, 5)
+					SPRB_QV72(QueueBatchedProperty, "Servo angle", arg4, v9)
 					str2 = nil
 					flag11 = false
 					flag12 = false
 				elseif str == "servospeed" or str == "angularspeed" then
-					fn5("Servo speed", arg4, v9, { 50, 40, 30, 20, 10, 5, 4, 3, 2, 1, 0.5 }, 5)
+					SPRB_QV72(QueueBatchedProperty, "Servo speed", arg4, v9)
 					str2 = nil
 					flag11 = false
 					flag12 = false
@@ -8188,9 +8318,9 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 						str2 = nil
 					end
 				end
-			elseif arg6 == "BackWheel" or arg6 == "FrontWheel" or arg6 == "Motor" then
+			elseif arg6 == "Motor" or tostring(arg6):find("Wheel") then
 				if str == "maxspeed" or str == "angularspeed" then
-					fn5("Wheel speed", arg4, v9, { 50, 40, 30, 20, 10, 5, 4, 3, 2, 1, 0.5 }, 50)
+					SPRB_QV72(QueueBatchedProperty, "Wheel speed", arg4, v9)
 					str2 = nil
 					flag11 = false
 					flag12 = false
@@ -8215,7 +8345,7 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 				flag12 = false
 
 				if str == "waitduration" then
-					str2 = "Delay"
+					str2 = "Delay time"
 					flag11 = true
 				end
 			elseif arg6 == "JetTurbine" then
@@ -8228,9 +8358,9 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 					flag11 = false
 					flag12 = false
 
-					if str == "maxforce" then
-						str2 = "Max force"
-						flag11 = true
+					if str == "maxforce" or str == "force" or str == "jetforce" then
+						-- SPRB 72: jet gucu tikla degisir, kademesi bilinmiyor: okuyup hedefe kadar tiklanir
+						SPRB_TqReg72(arg4, "jet", fn2(v9))
 					end
 				end
 			elseif arg6 == "Rope" then
@@ -8262,6 +8392,27 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 				flag11 = false
 				flag12 = false
 
+				if tostring(arg6):find("Firework") then
+					if str == "flightdistance" then
+						str2 = "Flight distance"
+						flag11 = true
+					elseif str == "fusetime" then
+						str2 = "Fuse time"
+						flag11 = true
+					end
+				end
+				if tostring(arg6):find("Gate") then
+					-- SPRB 72: And/Or/Xor tek secimli: sadece acik istenen gonderilir; Not ayri
+					local SPRB_g = ({["and"] = "And", ["or"] = "Or", xor = "Xor", gateand = "And", gateor = "Or", gatexor = "Xor", ["not"] = "Not", notgate = "Not"})[str]
+					if SPRB_g then
+						str2 = SPRB_g
+						flag11 = false
+						flag12 = true
+					end
+					if str == "gatetype" and (v9 == "And" or v9 == "Or" or v9 == "Xor") then
+						QueueBatchedProperty(v9, arg4)
+					end
+				end
 				if arg6 == "Spring" then
 					str2 = ({
 						stiffness = "Stiffness",
@@ -8277,7 +8428,7 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 
 			if str2 then
 				if flag11 then
-					QueueBatchedProperty(str2, arg4, v9)
+					SPRB_QV72(QueueBatchedProperty, str2, arg4, v9)
 				else
 					if flag12 then
 						flag12 = v9 == true
@@ -9179,6 +9330,7 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 					end
 
 					if v14 and v14.Parent ~= character_ then
+						if SPRB_ToolSelf then SPRB_ToolSelf() end
 						pcall(function()
 							v14.Parent = character_
 						end)
@@ -9230,7 +9382,7 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 							v13 = child
 
 							pcall(function()
-								child:SetAttribute("LexusHubInfSeed", true)
+								child:SetAttribute("SPRBInfSeed", true)
 							end)
 
 							break
@@ -9646,7 +9798,7 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 		if v10 then
 			for _, child in ipairs(v10:GetChildren()) do
 				if not tbl19[child] then
-					if not (tbl9[child] == true) and child:GetAttribute("LexusHubInfSeed") ~= true then
+					if not (tbl9[child] == true) and child:GetAttribute("SPRBInfSeed") ~= true then
 						local str = child.Name:gsub("%d+$", "")
 						tbl8[str] = tbl8[str] or {}
 						table.insert(tbl8[str], child)
@@ -9748,6 +9900,8 @@ LoadBlocksToWorkspace = function(arg, arg2, arg3)
 		UpdatePhase("Set property", n8, n4, "Setting")
 		task.wait()
 		FlushPropertyQueue()
+		pcall(SPRB_TqVerify72, GetFreshPropRF(), function() return flag6 or flag5 end)
+		pcall(SPRB_SignApply73, function() return flag6 or flag5 end)
 		UpdatePhase("Scaling", 0, math.max(n10, 1), "Scaling")
 		fn10()
 		n6 = #tbl15
@@ -11291,10 +11445,21 @@ local function copyBuild()
     if not playerBlocks then return nil end
     local playerZone = getPlayerZone(selectedPlayer)
     if not playerZone then return nil end
+    -- SPRB 74: takim kaydi: takimdaki butun oyuncularin bloklari tek yapi olur
+    local SPRB_kids74 = nil
+    if SPRB_SaveTeam74 then
+        SPRB_kids74 = {}
+        for _, tp in ipairs(Players:GetPlayers()) do
+            if tp.TeamColor == SPRB_SaveTeam74 then
+                local tf = BlocksFolder:FindFirstChild(tp.Name)
+                if tf then for _, c in ipairs(tf:GetChildren()) do SPRB_kids74[#SPRB_kids74 + 1] = c end end
+            end
+        end
+    end
     local buildData = {}
     local idCounter = 1
     local idToBlock = {}
-    for _, block in pairs(playerBlocks:GetChildren()) do
+    for _, block in pairs(SPRB_kids74 or playerBlocks:GetChildren()) do
         if block:FindFirstChild("PPart") then
             local ppart = block.PPart
             local relCF = playerZone.CFrame:ToObjectSpace(ppart.CFrame)
@@ -11354,7 +11519,7 @@ local function copyBuild()
             Lever = true, Gate = true, Delay = true,
         }
         local tBinds = {}
-        for _, blk in pairs(playerBlocks:GetChildren()) do
+        for _, blk in pairs(SPRB_kids74 or playerBlocks:GetChildren()) do
             if blk:FindFirstChild("PPart") then
                 for _, bk in ipairs(BKEYS) do
                     local bv = blk:FindFirstChild(bk)
@@ -11382,7 +11547,7 @@ local function copyBuild()
                 end
             end
         end
-        for _, blk in pairs(playerBlocks:GetChildren()) do
+        for _, blk in pairs(SPRB_kids74 or playerBlocks:GetChildren()) do
             if not blk:FindFirstChild("PPart") then continue end
             if not CONTROLLER_NAMES[blk.Name] then continue end
             local bid = nil
@@ -11494,6 +11659,18 @@ local function buildDataToFlat(buildData, myZone)
             local hasCo = bi.Col ~= nil and bi.Col ~= ""
             local col = hasCo and strCol(bi.Col) or nil
             local mergedBoolValues, mergedNumberValues = mergePropertyMaps(bi.BoolValues, bi.NumberValues, bi.ASUExtra)
+            -- SPRB 71: bazi dosyalarda (SoPeRa/Senna bicimi) tork/hiz bloğun ust alaninda durur
+            for _, SPRB_k in ipairs({"ServoTorque", "ServoSpeed", "Servospeed", "WheelTorque", "MotorTorque", "Torque", "TargetAngle", "MaxSpeed", "WaitDuration"}) do
+                local SPRB_v = tonumber(bi[SPRB_k])
+                if SPRB_v and mergedNumberValues[SPRB_k] == nil then mergedNumberValues[SPRB_k] = SPRB_v end
+            end
+            for _, SPRB_k in ipairs({"ReverseRotation", "ReverseSpin", "Invertible", "NotGate"}) do
+                if type(bi[SPRB_k]) == "boolean" and mergedBoolValues[SPRB_k] == nil then mergedBoolValues[SPRB_k] = bi[SPRB_k] end
+            end
+            -- Gate turu (And/Or/Xor): secili olan her zaman gonderilir
+            if type(bi.GateType) == "string" and (bi.GateType == "And" or bi.GateType == "Or" or bi.GateType == "Xor") then
+                mergedBoolValues["Gate_" .. bi.GateType] = true
+            end
             local entry = {
                 Name = effectiveName,
                 ID = bi.ID,
@@ -11514,6 +11691,7 @@ local function buildDataToFlat(buildData, myZone)
                 NumberValues = mergedNumberValues,
                 BindTable = bi.BindTable,
                 ASUExtra = bi.ASUExtra,
+                SignText = SPRB_SignText73(bi),
                 IsTwoPart = (bi.SecondaryPartPosition ~= nil
                     or (bi.ASUExtra and bi.ASUExtra.SecondaryPartPosition ~= nil)
                     or (bi.SecCFrame ~= nil)
@@ -11689,11 +11867,370 @@ end
 
 local BLOCKED_PROPS = {Health=true, LastGlobalTick=true, Anchored=true}
 
+-- SPRB 71: tork kademeleri (oyunda 5 kademe, dongusel; yeni parca 1. kademede)
+SPRB_TORQ71 = {1000000, 10000000, 100000000, 1000000000, 10000000000}
+-- SPRB 71: tekerlek turune gore yeni parcanin tork kademesi (izleyici kaydi: Cookie 3M, HugeBack 10M, digerleri 1M)
+SPRB_TorqBase71 = {FrontWheelCookie = 3000000, HugeBackWheel = 10000000}
+SPRB_TorqSteps71 = function(v, base)
+    local x = tonumber(v)
+    base = tonumber(base) or 1000000
+    if not x or x <= 0 then return 0 end
+    local k = math.floor(math.log10(x / base) + 0.5)
+    return k % 5
+end
+SPRB_PSKIP71 = {ControllerId = true, ControllerID = true, RunningWaitTime = true, RunningWaitTimeOnServer = true, PistonOn = true}
+SPRB_BoolName71 = {ReverseRotation = "Reverse rotation", ReverseSpin = "Reverse spin", ShowConstraint = "Show constraint",
+    MatchRotation = "Match rotation", CastShadow = "Cast shadow", ShowCrosshairs = "Crosshairs", Invertible = "Invertible",
+    Gate_And = "And", Gate_Or = "Or", Gate_Xor = "Xor", NotGate = "Not"}
+-- varsayilani acik olanlar (kayitta 2 tikla eski haline donen): kisitlama, nisangah, nisan alma
+SPRB_BoolDef71 = {ShowConstraint = true, ShowCrosshairs = true, Aim = true}
+
+-- SPRB 72: Cookie/Huge tekerlekler (on/arka) farkli torkla baslar (izleyici kaydi)
+pcall(function()
+    setmetatable(SPRB_TorqBase71, {__index = function(_, k)
+        if type(k) ~= "string" then return nil end
+        if k:find("Cookie") then return 3000000 end
+        if k:find("Huge") then return 10000000 end
+        return nil
+    end})
+end)
+-- SPRB 72: yazili degerler (v5.6b kaydiyla denendi): sinira kirpilir, bos gitmez, ondalik korunur
+SPRB_LIM72 = {["Servo angle"] = {0, 180}, ["Servo speed"] = {0, 50}, ["Wheel speed"] = {0, 50},
+    ["Jet speed"] = {0, 100}, ["Delay time"] = {0, 10}, ["Flight distance"] = {0, 200}, ["Fuse time"] = {0, 60}}
+SPRB_CUR72 = {["Servo angle"] = "TargetAngle", ["Wheel speed"] = "MaxSpeed", ["Jet speed"] = "MaxSpeed",
+    ["Delay time"] = "WaitDuration", ["Flight distance"] = "FlightDistance", ["Fuse time"] = "FuseTime"}
+SPRB_VX72 = {}
+SPRB_VQ72 = {}
+SPRB_TQV72 = {}
+
+-- SPRB 73: tabela yazisi. Oyun yaziyi tabelanin icindeki UpdateSignRE'ye yazinin kendisiyle gonderir
+-- (izleme kaydi: F Script.UpdateSignRE | arg1="..."), sonra tabelanin StringInput degeri degisir.
+SPRB_SIGNQ73 = {}
+SPRB_SignText73 = function(bi)
+    if type(bi) ~= "table" then return nil end
+    local function pick(t)
+        if type(t) ~= "table" then return nil end
+        for _, k in ipairs({"StringInput", "Text", "SignText", "si"}) do
+            if type(t[k]) == "string" then return t[k] end
+        end
+        return nil
+    end
+    return pick(bi) or pick(bi.ASUExtra) or pick(bi.StringValues) or pick(bi.MValues)
+end
+SPRB_SignAdd73 = function(b, txt)
+    if not b or type(txt) ~= "string" then return end
+    SPRB_SIGNQ73[#SPRB_SIGNQ73 + 1] = {b = b, t = txt}
+end
+SPRB_SignCur73 = function(b)
+    local v
+    pcall(function()
+        local o = b:FindFirstChild("StringInput", true)
+        if o and o:IsA("ValueBase") then v = tostring(o.Value) end
+    end)
+    return v
+end
+SPRB_SignApply73 = function(stopFn)
+    local Q = SPRB_SIGNQ73
+    SPRB_SIGNQ73 = {}
+    if #Q == 0 then return end
+    local sent, empty, noRE, already, ok, bad = 0, 0, 0, 0, 0, 0
+    local pend = {}
+    local function fire(e)
+        local re
+        pcall(function()
+            re = e.b:FindFirstChild("UpdateSignRE", true)
+        end)
+        if not (re and re:IsA("RemoteEvent")) then return false end
+        local okf = pcall(function() re:FireServer(e.t) end)
+        return okf
+    end
+    for _, e in ipairs(Q) do
+        if stopFn and stopFn() then break end
+        if e.b and e.b.Parent then
+            if e.t == "" then
+                empty = empty + 1
+            elseif SPRB_SignCur73(e.b) == e.t then
+                already = already + 1
+            elseif fire(e) then
+                sent = sent + 1
+                pend[#pend + 1] = e
+            else
+                noRE = noRE + 1
+            end
+        end
+    end
+    local retry = 0
+    if #pend > 0 then
+        task.wait(2)
+        local again = {}
+        for _, e in ipairs(pend) do
+            local cur = SPRB_SignCur73(e.b)
+            if cur == nil or cur == e.t then ok = ok + 1 else again[#again + 1] = e end
+        end
+        if #again > 0 then
+            for _, e in ipairs(again) do retry = retry + 1 fire(e) end
+            task.wait(2)
+            for _, e in ipairs(again) do
+                if SPRB_SignCur73(e.b) == e.t then ok = ok + 1 else bad = bad + 1 end
+            end
+        end
+    end
+    local msg = string.format("tabela yazisi: %d tabela | gonderilen %d, oyunda dogru %d, tutmayan %d (tekrar %d) | zaten dogru %d | bos %d | UpdateSignRE bulunamadi %d",
+        #Q, sent, ok, bad, retry, already, empty, noRE)
+    if bad > 0 then
+        for _, e in ipairs(pend) do
+            local cur = SPRB_SignCur73(e.b)
+            if cur ~= nil and cur ~= e.t then
+                msg = msg .. string.format(" | ornek: dosyada \"%s\" oyunda \"%s\"", e.t:sub(1, 40), cur:sub(1, 40))
+                break
+            end
+        end
+    end
+    SPRB_Log(msg)
+    SPRB_R74 = SPRB_R74 or {}
+    SPRB_R74.sOk, SPRB_R74.sTot = ok + already, #Q - empty   -- SPRB 74
+end
+SPRB_Fmt72 = function(x)
+    if x == math.floor(x) and math.abs(x) < 1e12 then return string.format("%d", x) end
+    local s = string.format("%.4f", x)
+    s = s:gsub("0+$", "")
+    s = s:gsub("%.$", "")
+    return s
+end
+-- deger -> gonderilecek yazi (nil = hic gonderme)
+SPRB_Val72 = function(name, v)
+    local lim = SPRB_LIM72[name]
+    if not lim then
+        if v == nil or tostring(v) == "" then return nil end
+        return v
+    end
+    local x = tonumber(v)
+    if x == nil and type(v) == "string" then x = tonumber((v:gsub(",", "."))) end
+    if x == nil or x ~= x then return nil end
+    x = math.clamp(x, lim[1], lim[2])
+    return SPRB_Fmt72(x), x
+end
+-- oyundaki deger zaten ayniysa istek gitmez
+SPRB_Same72 = function(b, name, x)
+    if type(x) ~= "number" or not b then return false end
+    local cur
+    pcall(function()
+        if name == "Servo speed" then
+            for _, d in ipairs(b:GetDescendants()) do
+                if d:IsA("HingeConstraint") and d.ActuatorType == Enum.ActuatorType.Servo then cur = d.AngularSpeed break end
+            end
+        else
+            local vn = SPRB_CUR72[name]
+            local o = vn and b:FindFirstChild(vn, true)
+            if o and o:IsA("ValueBase") then cur = o.Value end
+        end
+    end)
+    cur = tonumber(cur)
+    return cur ~= nil and math.abs(cur - x) < 1e-4
+end
+-- eski motor: kuyruga yazili degerle ekler (ayni degerler tek istekte gider)
+SPRB_QV72 = function(q, name, b, v)
+    local s, x = SPRB_Val72(name, v)
+    if s == nil then return false end
+    if x and SPRB_Same72(b, name, x) then SPRB_VX72.skip = (SPRB_VX72.skip or 0) + 1 return false end
+    if x then SPRB_VX72[name] = (SPRB_VX72[name] or 0) + 1 end
+    return q(name, b, s)
+end
+-- SoPeRa yolu: deger gruplari
+SPRB_VQAdd72 = function(b, name, v)
+    local s, x = SPRB_Val72(name, v)
+    if s == nil then return end
+    if x and SPRB_Same72(b, name, x) then SPRB_VX72.skip = (SPRB_VX72.skip or 0) + 1 return end
+    s = tostring(s)
+    SPRB_VQ72[name] = SPRB_VQ72[name] or {}
+    local g = SPRB_VQ72[name][s]
+    if not g then g = {} SPRB_VQ72[name][s] = g end
+    g[#g + 1] = b
+    SPRB_VX72[name] = (SPRB_VX72[name] or 0) + 1
+end
+SPRB_VQFlush72 = function(propRF)
+    local Q = SPRB_VQ72
+    SPRB_VQ72 = {}
+    if not propRF then return end
+    local pend = 0
+    for name, groups in pairs(Q) do
+        for s, list in pairs(groups) do
+            for i = 1, #list, 1000 do
+                local part = {}
+                for k = i, math.min(i + 999, #list) do part[#part + 1] = list[k] end
+                pend = pend + 1
+                SPRB_PropN = (SPRB_PropN or 0) + 1
+                task.spawn(function()
+                    pcall(function() propRF:InvokeServer(name, part, s) end)
+                    pend = pend - 1
+                end)
+            end
+        end
+    end
+    local t0 = tick()
+    while pend > 0 and tick() - t0 < 15 do task.wait(0.05) end
+end
+SPRB_VLog72 = function()
+    local X = SPRB_VX72
+    SPRB_VX72 = {}
+    local t = {}
+    for k, n in pairs(X) do if k ~= "skip" then t[#t + 1] = k .. " " .. n end end
+    table.sort(t)
+    if #t > 0 or (X.skip or 0) > 0 then
+        SPRB_Log("yazili degerler: " .. (#t > 0 and table.concat(t, ", ") or "yok") .. " | zaten dogru, gonderilmedi: " .. tostring(X.skip or 0))
+    end
+end
+-- SPRB 72: tork / jet gucu dogrulama (tiklar bitince okunur, hedefte olmayana 1 tik daha, en fazla 5 tur)
+SPRB_TqReg72 = function(b, kind, target)
+    local t = tonumber(target)
+    if not b or not t or t <= 0 then return end
+    SPRB_TQV72[#SPRB_TQV72 + 1] = {b = b, k = kind, t = t}
+end
+SPRB_TqRead72 = function(b, kind)
+    local v
+    pcall(function()
+        if kind == "jet" then
+            local o = b:FindFirstChild("MaxForce", true)
+            if o and o:IsA("ValueBase") then v = o.Value end
+            return
+        end
+        for _, d in ipairs(b:GetDescendants()) do
+            if d:IsA("HingeConstraint") then
+                if kind == "servo" and d.ActuatorType == Enum.ActuatorType.Servo then v = d.ServoMaxTorque break end
+                if kind == "wheel" and d.ActuatorType == Enum.ActuatorType.Motor then v = d.MotorMaxTorque break end
+            end
+        end
+    end)
+    return tonumber(v)
+end
+SPRB_TqVerify72 = function(propRF, stopFn)
+    pcall(SPRB_VLog72)
+    local L = SPRB_TQV72
+    SPRB_TQV72 = {}
+    if #L == 0 or not propRF then return end
+    local t0 = tick()
+    while (SPRB_PropPend or 0) > 0 and tick() - t0 < 15 do task.wait(0.1) end
+    task.wait(2)
+    local NM = {servo = "Servo torque", wheel = "Wheel torque", jet = "Jet force"}
+    local function near(a, b) return a ~= nil and b ~= nil and a > 0 and math.abs(math.log10(a / b)) < 0.15 end
+    local st
+    local function scan()
+        st = {servo = {0, 0}, wheel = {0, 0}, jet = {0, 0}, nr = 0}
+        local bad = {}
+        for _, e in ipairs(L) do
+            if e.b and e.b.Parent then
+                local s = st[e.k]
+                s[2] = s[2] + 1
+                local cur = SPRB_TqRead72(e.b, e.k)
+                e.cur = cur
+                if cur == nil then st.nr = st.nr + 1
+                elseif near(cur, e.t) then s[1] = s[1] + 1
+                else bad[#bad + 1] = e end
+            end
+        end
+        return bad
+    end
+    local bad = scan()
+    local rounds, extra = 0, 0
+    while #bad > 0 and rounds < 5 do
+        if stopFn and stopFn() then break end
+        rounds = rounds + 1
+        local pend = #bad
+        for _, e in ipairs(bad) do
+            extra = extra + 1
+            task.spawn(function()
+                pcall(function() propRF:InvokeServer(NM[e.k], {e.b}) end)
+                pend = pend - 1
+            end)
+        end
+        local t1 = tick()
+        while pend > 0 and tick() - t1 < 10 do task.wait(0.05) end
+        task.wait(2)
+        bad = scan()
+    end
+    local msg = string.format("tork dogrulama: servo %d/%d, tekerlek %d/%d, jet %d/%d hedefte | okunamadi %d | %d tur, %d ek tik",
+        st.servo[1], st.servo[2], st.wheel[1], st.wheel[2], st.jet[1], st.jet[2], st.nr, rounds, extra)
+    if #bad > 0 then
+        local t = {}
+        for i = 1, math.min(#bad, 5) do
+            local e = bad[i]
+            t[#t + 1] = string.format("%s (oyunda %s, dosyada %s)", tostring(e.b.Name), tostring(e.cur), tostring(e.t))
+        end
+        msg = msg .. " | hedefe varmayan " .. #bad .. ": " .. table.concat(t, ", ")
+    end
+    SPRB_Log(msg)
+end
+
 local function applyNumberValues(b, numVals, propRF)
     if not numVals or not b or type(numVals) ~= "table" then return end
+    -- SPRB 71: oyunun kendi istekleri: tork degersiz kademe (5 kademe, yeni parca 1M'de baslar), digerleri oyunun adiyla
+    local SPRB_bn = b.Name
+    local SPRB_wheel = SPRB_bn == "Motor" or (SPRB_bn:find("Wheel") ~= nil)
+    local SPRB_torqDone = false
+    SPRB_PX = SPRB_PX or {}
     for propName, propVal in pairs(numVals) do
         if BLOCKED_PROPS[propName] then continue end
+        if SPRB_PSKIP71[propName] then continue end
+        if propName == "ReverseRotation" or propName == "ReverseSpin" then continue end
+        if (SPRB_bn == "Servo" or SPRB_wheel) and (propName == "ServoTorque" or propName == "WheelTorque" or propName == "MotorTorque" or propName == "Torque") then
+            if not SPRB_torqDone then
+                SPRB_torqDone = true
+                local SPRB_n = SPRB_TorqSteps71(propVal, (SPRB_bn ~= "Servo") and SPRB_TorqBase71[SPRB_bn] or nil)
+                local SPRB_nm = (SPRB_bn == "Servo") and "Servo torque" or "Wheel torque"
+                SPRB_TqReg72(b, (SPRB_bn == "Servo") and "servo" or "wheel", propVal)
+                if propRF and SPRB_n > 0 then
+                    -- kademe istekleri sirayla (her biri cevap bekler), degersiz: oyunun kendi bicimi
+                    SPRB_PropPend = (SPRB_PropPend or 0) + 1
+                    task.spawn(function()
+                        for _ = 1, SPRB_n do
+                            pcall(function() propRF:InvokeServer(SPRB_nm, {b}) end)
+                        end
+                        SPRB_PropPend = math.max(0, (SPRB_PropPend or 1) - 1)
+                    end)
+                end
+                local SPRB_key = (SPRB_bn == "Servo") and "st" or "wt"
+                SPRB_PX[SPRB_key .. "p"] = (SPRB_PX[SPRB_key .. "p"] or 0) + 1
+                SPRB_PX[SPRB_key .. "t"] = (SPRB_PX[SPRB_key .. "t"] or 0) + SPRB_n
+            end
+            continue
+        end
         local remotePropName = propName
+        if SPRB_bn == "Servo" and (propName == "TargetAngle" or propName == "Angle") then
+            remotePropName = "Servo angle" SPRB_PX.sa = (SPRB_PX.sa or 0) + 1
+        elseif SPRB_bn == "Servo" and (propName == "ServoSpeed" or propName == "Servospeed" or propName == "Speed") then
+            remotePropName = "Servo speed" SPRB_PX.ss = (SPRB_PX.ss or 0) + 1
+        elseif SPRB_wheel and (propName == "MaxSpeed" or propName == "Servospeed") then
+            remotePropName = "Wheel speed" SPRB_PX.ws = (SPRB_PX.ws or 0) + 1
+        elseif SPRB_bn == "Delay" and propName == "WaitDuration" then
+            remotePropName = "Delay time"
+        elseif SPRB_bn == "JetTurbine" and propName == "MaxSpeed" then
+            remotePropName = "Jet speed"
+        elseif propName == "FlightDistance" then
+            remotePropName = "Flight distance"
+        elseif propName == "FuseTime" then
+            remotePropName = "Fuse time"
+        elseif SPRB_bn == "JetTurbine" and (propName == "MaxForce" or propName == "Force" or propName == "JetForce") then
+            -- SPRB 72: jet gucu tikla, okuyarak hedefe getirilir
+            SPRB_TqReg72(b, "jet", propVal)
+            continue
+        elseif propName == "SemitoneOffset" then
+            -- Note: "Key" degersiz, 25 kademe dongusel (0'dan +1 adim)
+            local SPRB_k = math.floor((tonumber(propVal) or 0) + 0.5) % 25
+            if propRF and SPRB_k > 0 then
+                SPRB_PropPend = (SPRB_PropPend or 0) + 1
+                task.spawn(function()
+                    for _ = 1, SPRB_k do pcall(function() propRF:InvokeServer("Key", {b}) end) end
+                    SPRB_PropPend = math.max(0, (SPRB_PropPend or 1) - 1)
+                end)
+            end
+            SPRB_PX.key = (SPRB_PX.key or 0) + 1
+            continue
+        end
+        if remotePropName ~= propName then
+            -- SPRB 72: yazili deger (sinira kirpilir, bos gitmez); ayni degerler tek istekte toplanir
+            SPRB_VQAdd72(b, remotePropName, propVal)
+            continue
+        end
         if b.Name == "Piston" and propName == "ExtendLength" then
             remotePropName = "Piston length"
         elseif b.Name == "Piston" and propName == "Speed" then
@@ -11776,6 +12313,7 @@ SPRB_LogT0 = tick()
 SPRB_INV_TIMEOUT = 4
 SPRB_OPT = SPRB_OPT or {grid = true, yield = true, count = true, fastPiston = true}
 function SPRB_Log(msg)
+    if SPRB_LogMode == "kapali" then return end
     local line = string.format("[%7.2f] %s", tick() - (SPRB_LogT0 or 0), tostring(msg))
     local buf = SPRB_LogBuf
     buf[#buf + 1] = line
@@ -11783,6 +12321,7 @@ function SPRB_Log(msg)
     SPRB_LogDirty = true
 end
 function SPRB_LogFlush()
+    if SPRB_LogMode == "kapali" then return end
     if not SPRB_LogDirty then return end
     SPRB_LogDirty = false
     if type(writefile) == "function" then
@@ -11821,11 +12360,23 @@ function SPRB_WorkYield(c0)
     task.wait()
     return os.clock()
 end
+-- SPRB 74: boya cevaplarini bekle: en fazla tavan sn (varsayilan 120), 20 sn hic cevap gelmezse birak
+function SPRB_PaintWait74(t0, tavan)
+    tavan = tavan or 120
+    local son, sonT = SPRB_PaintLive or 0, tick()
+    while (SPRB_PaintLive or 0) > 0 and not stopBuild do
+        local lv = SPRB_PaintLive or 0
+        if lv ~= son then son = lv sonT = tick() end
+        if tick() - t0 >= tavan or tick() - sonT >= 20 then break end
+        task.wait(0.1)
+    end
+end
 function SPRB_Gecis(from, to, why)
     local t = tick()
     local d = SPRB_GecisT and (t - SPRB_GecisT) or 0
     SPRB_GecisT = t
     SPRB_Log(string.format("GECIS %s -> %s | onceki asama %.1f sn | %s", tostring(from), tostring(to), d, tostring(why or "")))
+    SPRB_Phase74 = tostring(to)   -- SPRB 74: arayuzdeki asama yazisi
 end
 function SPRB_PhaseMark(ph)
     local pl = SPRB_Phases
@@ -11918,6 +12469,11 @@ function SPRB_LogBuildSummary(buildData)
 end
 function SPRB_LogBegin(title)
     pcall(function()
+        local m = Settings.logMode80
+        SPRB_LogMode = (m == "tam" or m == "kapali") and m or "hafif"
+    end)
+    pcall(function()
+        if SPRB_LogMode == "kapali" then return end
         if type(isfile) == "function" and isfile("SPRB_log.txt") and type(readfile) == "function" then
             writefile("SPRB_log_prev.txt", readfile("SPRB_log.txt"))
         end
@@ -11932,6 +12488,7 @@ function SPRB_LogBegin(title)
     SPRB_ProgMax, SPRB_PropN, SPRB_PropPend = 0, 0, 0
     SPRB_StepCur = nil
     pcall(SPRB_PlaceReset)
+    pcall(function() if SPRB_Img76 and SPRB_Img76.lastFile and SPRB_SelName == SPRB_Img76.lastFile then SPRB_Log("resim: " .. tostring(SPRB_Img76.lastLine)) end end)
     SPRB_ReqSt = setmetatable({}, {__mode = "k"})
     SPRB_SetT = 0
     SPRB_fAgg = {}
@@ -11964,12 +12521,20 @@ function SPRB_LogBegin(title)
         -- SPRB 49: butun dugmeler
         local o = SPRB_OPT or {}
         local function ab(x) return x and "acik" or "kapali" end
-        SPRB_Log(string.format("dugmeler: gercek dogrulama=%s | yapida gizle=%s | diger oyunculari gizle=%s | arsa tasmasi=%s | olusturma yeri=%s",
-            ab(o.verify), ab(o.hideBuild), ab(o.hideOthers), tostring(SPRB_ZONE_MODE or "push"),
+        SPRB_Log(string.format("dugmeler: gercek dogrulama=%s | yapida gizle=%s | diger oyunculari gizle=%s | belirince olcekle=%s | alet birakilinca dur=%s | olcek gonderme %d ms/kare | arsa tasmasi=%s | olusturma yeri=%s",
+            ab(o.verify), ab(o.hideBuild), ab(o.hideOthers), ab(o.scaleOnAppear == true), ab(o.toolStop ~= false), tonumber(SPRB_ScaleMs) or 8, tostring(SPRB_ZONE_MODE or "push"),
             (SPRB_UNDER_MODE == "rand") and "yer alti, rastgele dagit (dunya CFrame, deneme)" or (SPRB_UNDER and "yer alti, sutun (Y -150000)" or "gokyuzu (yedek)")))
         SPRB_Log("sabit ayarlar: toplu sira, hizli eslestirme, donmayi onle, hafif sayim, hizli piston (dogrudan tam hizli), istek parcasi 2000, yapi hizi sinirsiz, weld fix yok")
-        SPRB_Log(string.format("kutular: oturma en fazla=%s sn | gorunme hizi=%s | piston aralik=%s sn, en fazla %s sn",
-            tostring(SPRB_SettleMax), tostring(SPRB_ShowRate), tostring(SPRB_PFASTGAP), tostring(SPRB_PFASTMAX)))
+        SPRB_Log("log kaydi: " .. tostring(SPRB_LogMode) .. (SPRB_LogMode == "hafif" and " (yapi sirasinda dosyaya yazilmaz, sonda bir kez)" or ""))
+        SPRB_Log(string.format("kutular: deneme=%s | -1 koltuk=%s | yapistirma=%s | yay ucu sirasi=%s | hazir ayar=%s | oturma en fazla=%s | gorunme hizi=%s | koyma hizi=%s | boya parcasi=%s | piston: ilk tur %s, aralik %s sn, en fazla %s sn, acilis hizi %s (%s), sonda deneme %s",
+            (SPRB_TestMatch and SPRB_TestMatch()) or "ozel", (SPRB_NkLog and SPRB_NkLog(SPRB_SeatNoKeyMode)) or "?",
+            (SPRB_Reweld ~= false) and "acik" or "kapali", (SPRB_TwoPartOld == true) and "eski (ters)" or "oyunun sirasi",
+            (SPRB_PresetMatch and SPRB_PresetMatch()) or "ozel",
+            (SPRB_SettleAuto ~= false) and "otomatik" or (tostring(SPRB_SettleMax) .. " sn"), tostring(SPRB_ShowRate),
+            (SPRB_PRMode == "auto") and "otomatik" or ((SPRB_PRMode == "manual") and ("elle " .. tostring(SPRB_PRVal) .. " blok/sn") or "sinirsiz"),
+            tostring(SPRB_PaintChunk or 10000),
+            SPRB_PFirstGroup and "gruplu 5'erli" or "dogrudan", tostring(SPRB_PFASTGAP), tostring(SPRB_PFASTMAX),
+            tostring(SPRB_PSpeedVal or 600), SPRB_PSpeedOn and "acik" or "kapali", SPRB_PEndRetry and "acik" or "kapali"))
         local w = {}
         if not o.hideBuild then w[#w + 1] = "Yapi sirasinda gizle KAPALI (FPS duser)" end
         if not o.yield then w[#w + 1] = "Donmayi onle KAPALI (donmalar olur)" end
@@ -12308,10 +12873,7 @@ function SPRB_Overlay()
         g.Name = "SPRBOverlay" g.ResetOnSpawn = false g.IgnoreGuiInset = true
         pcall(function() g.Parent = game:GetService("CoreGui") end)
         if not g.Parent then g.Parent = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerGui") end
-        local f = Instance.new("TextLabel")
-        f.Name = "Fps" f.Size = UDim2.new(0, 90, 0, 22) f.Position = UDim2.new(1, -100, 0, 8)
-        f.BackgroundColor3 = Color3.fromRGB(20, 20, 24) f.BackgroundTransparency = 0.3 f.BorderSizePixel = 0
-        f.TextColor3 = Color3.fromRGB(120, 255, 140) f.TextSize = 14 f.Font = Enum.Font.Code f.Text = "FPS -" f.Parent = g
+        local f = nil   -- SPRB 77: eski FPS yazisi kaldirildi (sag ustteki kutu yeterli)
         local p = Instance.new("Frame")
         p.Name = "Inf" p.Size = UDim2.new(0, 300, 0, 40) p.Position = UDim2.new(0.5, -150, 0, 60)
         p.BackgroundColor3 = Color3.fromRGB(20, 20, 24) p.BackgroundTransparency = 0.15 p.BorderSizePixel = 0 p.Visible = false p.Parent = g
@@ -12780,6 +13342,28 @@ function SPRB_ZoneApply(flat, myZone)
     if not myZone or type(flat) ~= "table" then return end
     local mode = SPRB_ZONE_MODE or "push"
     local hx, hz = SPRB_ZoneHalf(myZone)
+    -- SPRB 68: bozuk konumlu bloklar (arsadan 5000 stud'dan uzak) hic gonderilmez ve eslestirmeye girmez.
+    --          Oyun bunlari zaten koymuyor; gonderilirse eslestirme ona gercek bir blogu verebiliyor (TIV-2 Spring #1).
+    do
+        local junk, jl = {}, {}
+        for _, v in ipairs(flat) do
+            local okj, far = pcall(function()
+                local cf = v.worldCF or v.skyWorldCF
+                return cf and myZone.CFrame:ToObjectSpace(cf).Position.Magnitude or 0
+            end)
+            if okj and far and far > 5000 then
+                junk[v] = true
+                if #jl < 10 then jl[#jl + 1] = string.format("#%s %s %.0f stud", tostring(v.ID), tostring(v.Name), far) end
+            end
+        end
+        if next(junk) then
+            local keep = {}
+            for _, v in ipairs(flat) do if not junk[v] then keep[#keep + 1] = v end end
+            for i = #flat, 1, -1 do flat[i] = nil end
+            for i, v in ipairs(keep) do flat[i] = v end
+            SPRB_Log("bozuk konum: " .. #jl .. " blok atlandi (gonderilmedi, eslestirmeye girmedi): " .. table.concat(jl, " ; "))
+        end
+    end
     -- 1. tur: sadece olc
     local outs, maxO = {}, 0
     local SPRB_zt = os.clock()
@@ -13017,6 +13601,47 @@ function SPRB_PistonOpened(b, rel0)
 end
 
 -- E) saydamligi zaten istenen degerde olan bloga istek gitmesin
+-- SPRB 58: acik pistonlara yesil parilti (sadece bu ekranda; sunucuya istek gitmez, renk degismez)
+function SPRB_PistonGlowClear()
+    if SPRB_GlowF then pcall(function() SPRB_GlowF:Destroy() end) end
+    SPRB_GlowF = nil
+end
+function SPRB_PistonGlow(list, sec)
+    SPRB_PistonGlowClear()
+    local f = Instance.new("Folder")
+    f.Name = "SPRB_PistonGlow"
+    local n = 0
+    for _, pd in ipairs(list or {}) do
+        local m = pd.block
+        if m and m.Parent then
+            local ad = m:IsA("Model") and m or m:FindFirstChild("PPart")
+            if ad then
+                local sb = Instance.new("SelectionBox")
+                sb.Name = "SPRB_Glow"
+                sb.Color3 = Color3.fromRGB(40, 255, 90)
+                sb.SurfaceColor3 = Color3.fromRGB(40, 255, 90)
+                sb.LineThickness = 0.08
+                sb.SurfaceTransparency = 0.55
+                sb.Adornee = ad
+                sb.Parent = f
+                n = n + 1
+            end
+        end
+    end
+    local cam = workspace.CurrentCamera
+    f.Parent = cam or workspace
+    SPRB_GlowF = f
+    task.delay(sec or 20, function()
+        if SPRB_GlowF == f then SPRB_PistonGlowClear() end
+    end)
+    return n
+end
+
+-- SPRB 57: renk karsilastirma (sonda rengi zaten dogru olan blok boyanmaz)
+local function SPRB_colClose(a, b)
+    return a and b and math.max(math.abs(a.R - b.R), math.abs(a.G - b.G), math.abs(a.B - b.B)) < 0.02
+end
+function SPRB_SPStop() end
 function SPRB_NeedTransp(b, t)
     if not b then return false end
     local cur
@@ -13161,11 +13786,21 @@ local function applyLegacySwitches(styledList, propRF)
             targets[#targets + 1] = entry.block
         end
     end
+    -- SPRB 56: daha once (erken) gonderilenler tekrar gitmez; istekler cevap beklenmeden gider
+    if SPRB_LegacyDone then
+        local t2 = {}
+        for _, b in ipairs(targets) do if not SPRB_LegacyDone[b] then t2[#t2 + 1] = b SPRB_LegacyDone[b] = true end end
+        targets = t2
+    end
     if #targets == 0 then return 0 end
-    for i = 1, #targets, 40 do
+    for i = 1, #targets, 2000 do
         local chunk = {}
-        for j = i, math.min(i + 39, #targets) do chunk[#chunk + 1] = targets[j] end
-        pcall(function() propRF:InvokeServer("Legacy", chunk) end)
+        for j = i, math.min(i + 1999, #targets) do chunk[#chunk + 1] = targets[j] end
+        task.spawn(function()
+            local ts = tick()
+            pcall(function() propRF:InvokeServer("Legacy", chunk) end)
+            SPRB_Rec("PropertiesTool:Legacy(switch)", tick() - ts, "PropertiesTool(Legacy, {" .. #chunk .. "})")
+        end)
         task.wait(0.05)
     end
     return #targets
@@ -13176,6 +13811,11 @@ local function applyBoolValues(b, boolVals, propRF)
     for propName, propVal in pairs(boolVals) do
         if BLOCKED_PROPS[propName] then continue end
         local desired = propVal == true
+        do
+            -- SPRB 72: kapi And/Or/Xor tek secimli: kapali istenenler hic gonderilmez
+            local SPRB_gn = SPRB_BoolName71[propName] or propName
+            if (SPRB_gn == "And" or SPRB_gn == "Or" or SPRB_gn == "Xor") and not desired then continue end
+        end
         local currentValue = nil
         pcall(function()
             for _, target in ipairs({b, b.PPart}) do
@@ -13187,14 +13827,27 @@ local function applyBoolValues(b, boolVals, propRF)
                 end
             end
         end)
+        if currentValue == nil and SPRB_BoolName71[propName] then
+            -- SPRB 72: Gate_And / NotGate gibi adlar oyunda And / Not olarak okunur
+            pcall(function()
+                local pv = b:FindFirstChild(SPRB_BoolName71[propName], true)
+                if pv and pv:IsA("BoolValue") then currentValue = pv.Value end
+            end)
+        end
         local needToggle = false
         if currentValue == nil then
-            needToggle = desired
+            -- SPRB 71: varsayilani acik olan ayarlar (Show constraint) sadece kapali istenirse gonderilir
+            needToggle = desired ~= (SPRB_BoolDef71[propName] == true)
         else
             needToggle = currentValue ~= desired
         end
         if propRF and needToggle then
-            firePropertyRF(propRF, propName, {b})
+            -- SPRB 71: oyunun adlari (izleyici kaydi): Reverse rotation / Reverse spin / Show constraint ...
+            local SPRB_rn = SPRB_BoolName71[propName] or propName
+            firePropertyRF(propRF, SPRB_rn, {b})
+            if SPRB_rn == "Reverse rotation" or SPRB_rn == "Reverse spin" then
+                SPRB_PX = SPRB_PX or {} SPRB_PX.rv = (SPRB_PX.rv or 0) + 1
+            end
         end
     end
 end
@@ -13262,6 +13915,42 @@ local function pasteBuild(buildData, statusCb)
     isBuilding = true
     stopBuild = false
     if SPRB_StopRequested then stopBuild = true end
+    -- SPRB 55: yapi sirasinda elindeki aleti birakirsan yapi durur
+    pcall(function()
+        if SPRB_ToolWatch then SPRB_ToolWatch:Disconnect() SPRB_ToolWatch = nil end
+        if SPRB_OPT and SPRB_OPT.toolStop == false then return end
+        local ch = LocalPlayer.Character
+        if not ch then return end
+        SPRB_ToolSelfT = tick()
+        local tokW = {}
+        SPRB_ToolWatchTok = tokW
+        SPRB_ToolWatch = ch.ChildRemoved:Connect(function(obj)
+            if SPRB_ToolWatchTok ~= tokW or not isBuilding then
+                if SPRB_ToolWatch then SPRB_ToolWatch:Disconnect() SPRB_ToolWatch = nil end
+                return
+            end
+            if stopBuild or not obj:IsA("Tool") then return end
+            if SPRB_OPT and SPRB_OPT.toolStop == false then return end
+            if tick() - (SPRB_ToolSelfT or 0) < 1.5 then return end
+            task.defer(function()
+                if not isBuilding or stopBuild or SPRB_ToolWatchTok ~= tokW then return end
+                if obj.Parent == LocalPlayer.Character then return end
+                if tick() - (SPRB_ToolSelfT or 0) < 1.5 then return end
+                stopBuild = true
+                SPRB_StopRequested = true
+                local msg = "Elindeki aleti biraktin (" .. tostring(obj.Name) .. "), yapi durduruldu"
+                SPRB_Log("HATA: " .. msg)
+                pcall(function() setStatus("  HATA: Elindeki aleti bıraktın (" .. tostring(obj.Name) .. "), yapı durduruldu") end)
+                pcall(SPRB_LogFlush)
+                local tok = SPRB_BuildToken
+                task.delay(5, function()
+                    if SPRB_BuildToken == tok and isBuilding and SPRB_ForceEnd then
+                        SPRB_ForceEnd("alet birakildi: 5 sn icinde durmadi, zorla durduruldu")
+                    end
+                end)
+            end)
+        end)
+    end)
 
     local teamLeaderName = nil
     local isTeamLeader = false
@@ -13499,6 +14188,15 @@ local function pasteBuild(buildData, statusCb)
 
     local SPRB_lastPhase = nil
     SPRB_DeferPaint, SPRB_PaintLive = nil, 0
+    -- SPRB 55: olceklenince boya durumu (her yapida sifirlanir)
+    SPRB_ScCol = nil   -- SPRB 57: ara boya yok, boya olcekler bitince sonda
+    SPRB_SPOn = false
+    SPRB_ScaleOnAppear = (SPRB_OPT and SPRB_OPT.scaleOnAppear == true) and true or false
+    SPRB_LegacyDone = setmetatable({}, {__mode = "k"})
+    pcall(SPRB_PistonGlowClear)   -- SPRB 58
+    SPRB_SPList = nil
+    SPRB_ScQ, SPRB_ScDone = {}, setmetatable({}, {__mode = "k"})
+    SPRB_ScFlushing, SPRB_ScLive, SPRB_ScN, SPRB_ScReq = false, 0, 0, 0
     SPRB_TDone = setmetatable({}, {__mode = "k"})
     SPRB_Pending = 0
     SPRB_PWait = {acildi = 0, sure = 0, olculemedi = 0, sabit = 0}
@@ -13528,7 +14226,7 @@ local function pasteBuild(buildData, statusCb)
                 SPRB_StepEnd()
             end
             SPRB_Log(string.format("%3d%%  %s", math.floor(tonumber(pct) or 0), tostring(msg)))
-            SPRB_LogFlush()
+            if SPRB_LogMode == "tam" then SPRB_LogFlush() end   -- SPRB 80: hafifte yapi sirasinda dosyaya yazilmaz
         end
         if statusCb then statusCb(msg, pct) end
         local safePct = math.clamp(tonumber(pct) or 0, 0, 100)
@@ -13625,10 +14323,12 @@ local function pasteBuild(buildData, statusCb)
         end
     end
     local paintRF = (paintTool and paintTool:FindFirstChild("RF"))
+    SPRB_SPRF = paintRF
         or (LocalPlayer.Backpack:FindFirstChild("PaintingTool") and LocalPlayer.Backpack.PaintingTool:FindFirstChild("RF"))
     local deleteRF = deleteTool and deleteTool:FindFirstChild("RF")
     local propertiesTool = Character:FindFirstChild("PropertiesTool")
     local propertiesRF = propertiesTool and propertiesTool:FindFirstChild("SetPropertieRF")
+    SPRB_SPPRF = propertiesRF
     local bindRF = bindTool and bindTool:FindFirstChild("RF")
     local placedById = {}
     SPRB_FileBindRows = nil
@@ -13653,6 +14353,37 @@ local function pasteBuild(buildData, statusCb)
             local okq = pcall(function() scaleRF:InvokeServer(b, sz, cf) end)
             SPRB_ReqSt[b] = okq and "tamam" or "hata"
             SPRB_Pending = SPRB_Pending - 1
+            -- SPRB 55: olceklenince boya
+            local col = okq and SPRB_ScCol and SPRB_ScCol[b]
+            if col and paintRF and not stopBuild then
+                SPRB_ScCol[b] = nil
+                SPRB_ScQ[#SPRB_ScQ + 1] = {b, col}
+                if not SPRB_ScFlushing then
+                    SPRB_ScFlushing = true
+                    task.delay(0.5, function()
+                        SPRB_ScFlushing = false
+                        local q = SPRB_ScQ
+                        SPRB_ScQ = {}
+                        if #q == 0 or not paintRF then return end
+                        for s = 1, #q, 2000 do
+                            local part = {}
+                            for k = s, math.min(s + 1999, #q) do part[#part + 1] = q[k] end
+                            SPRB_ScLive = (SPRB_ScLive or 0) + 1
+                            task.spawn(function()
+                                local ts2 = tick()
+                                local okp = pcall(function() paintRF:InvokeServer(part) end)
+                                SPRB_ScLive = math.max(0, (SPRB_ScLive or 1) - 1)
+                                SPRB_Rec("PaintingTool:olcekte", tick() - ts2, "PaintingTool(olcekte {" .. #part .. "})")
+                                if okp then
+                                    for _, pr in ipairs(part) do SPRB_ScDone[pr[1]] = pr[2] end
+                                    SPRB_ScN = (SPRB_ScN or 0) + #part
+                                    SPRB_ScReq = (SPRB_ScReq or 0) + 1
+                                end
+                            end)
+                        end
+                    end)
+                end
+            end
             SPRB_Rec("ScalingTool", tick() - ts, "ScalingTool(" .. tostring(b and b.Name) .. ")")
         end)
     end
@@ -13693,12 +14424,16 @@ local function pasteBuild(buildData, statusCb)
             local SPRB_res
             local SPRB_okp, SPRB_err = pcall(function()
                 if v.IsTwoPart and v.SecondaryWorldCF then
+                    -- SPRB 68: oyunun kendi istegi: 6. deger ana parcanin yeri (4. degerle ayni nokta), 7. deger ikinci uc.
+                    --          Eski sira (ters) TEST sekmesinden secilebilir.
+                    local a6, a7 = v.skyWorldCF, v.SecondaryWorldCF
+                    if SPRB_TwoPartOld == true then a6, a7 = v.SecondaryWorldCF, v.skyWorldCF end
                     SPRB_res = placeRF:InvokeServer(
                         v.Name, getBlockID(v.Name), v.Relative,
                         v.Relative.CFrame:ToObjectSpace(v.skyWorldCF),
                         true,
-                        v.SecondaryWorldCF,
-                        v.skyWorldCF
+                        a6,
+                        a7
                     )
                 elseif SPRB_UNDER_MODE == "rand" and v.isRegular then
                     -- SPRB 51: diger oto build bicimi: goreli parca yok, dunya CFrame'i 6. arguman
@@ -13814,9 +14549,40 @@ local function pasteBuild(buildData, statusCb)
     local function runPlacePhase(subset, label, p0, p1)
             local BATCH = 60
             SPRB_PlaceT0, SPRB_PlaceTLast = tick(), nil
-            local SPRB_rate = math.clamp(tonumber(Settings.buildSpeed) or 0, 0, 3000)
+            -- SPRB 64: koyma hizi: SPRB_PRMode "off" (sinirsiz) / "manual" (SPRB_PRVal blok/sn) / "auto" (FPS'ye gore)
+            local SPRB_mode = SPRB_PRMode or "off"
+            local SPRB_rate = (SPRB_mode == "manual") and math.clamp(tonumber(SPRB_PRVal) or 700, 50, 20000)
+                or ((SPRB_mode == "auto") and 800 or 0)
+            local SPRB_rMin, SPRB_rMax = SPRB_rate, SPRB_rate
+            local SPRB_allow, SPRB_tl, SPRB_tAdj = 0, tick(), tick()
             local SPRB_rt0 = tick()
             local SPRB_tp = tick()
+            local SPRB_big = #subset >= 200
+            -- ekrana gelen blok sayaci (saniye saniye)
+            if SPRB_big and folder then
+                local cnt, peak, tot, sec0, lastArr = 0, 0, 0, tick(), tick()
+                local conn
+                conn = folder.ChildAdded:Connect(function()
+                    local now = tick()
+                    if now - sec0 >= 1 then
+                        if cnt > peak then peak = cnt end
+                        cnt, sec0 = 0, now
+                    end
+                    cnt = cnt + 1 tot = tot + 1 lastArr = now
+                end)
+                local tStart = tick()
+                task.spawn(function()
+                    while tick() - tStart < 90 do
+                        task.wait(0.5)
+                        -- SPRB 66: erken kapanmasin: hepsi geldi ya da 8 sn hic blok gelmedi
+                        if tot >= #subset or (tot > 0 and tick() - lastArr > 8) then break end
+                        if stopBuild then break end
+                    end
+                    pcall(function() conn:Disconnect() end)
+                    if cnt > peak then peak = cnt end
+                    SPRB_Log(string.format("ekrana gelen bloklar (%s): toplam %d / %d, en yuksek %d blok/sn, %.1f sn", label:gsub("%s+$", ""), tot, #subset, peak, math.max(0, lastArr - tStart)))
+                end)
+            end
             for i = 1, #subset do
                     if stopBuild then break end
                     fastPlace(subset[i])
@@ -13826,11 +14592,32 @@ local function pasteBuild(buildData, statusCb)
                     end
 
                     if SPRB_rate > 0 then
-                        -- saniyede en fazla SPRB_rate blok
-                        while i > SPRB_rate * (tick() - SPRB_rt0) and not stopBuild do task.wait() end
+                        SPRB_allow = SPRB_allow - 1
+                        while SPRB_allow < 0 and not stopBuild do
+                            task.wait()
+                            local now = tick()
+                            local SPRB_dt = now - SPRB_tl
+                            SPRB_allow = math.min(SPRB_allow + SPRB_rate * SPRB_dt, SPRB_rate * math.max(0.25, SPRB_dt))
+                            SPRB_tl = now
+                            if SPRB_mode == "auto" and now - SPRB_tAdj >= 0.5 then
+                                SPRB_tAdj = now
+                                local f = tonumber(SPRB_FPS) or 60
+                                if f < 30 then SPRB_rate = math.max(300, SPRB_rate * 0.7)
+                                elseif f > 45 then SPRB_rate = math.min(20000, SPRB_rate * 1.25) end
+                                if SPRB_rate < SPRB_rMin then SPRB_rMin = SPRB_rate end
+                                if SPRB_rate > SPRB_rMax then SPRB_rMax = SPRB_rate end
+                            end
+                        end
                     elseif i % ((SPRB_ORDER == "toplu") and 400 or BATCH) == 0 then
                         task.wait()   -- SPRB: Stop tiklamasi islenebilsin (60 blokta 1 kare)
                     end
+            end
+            if SPRB_big then
+                local dt = math.max(0.001, tick() - SPRB_rt0)
+                SPRB_Log(string.format("koyma hizi (%s): %s | gonderme ort %d blok/sn, %.1f sn%s", label:gsub("%s+$", ""),
+                    SPRB_mode == "auto" and "otomatik" or (SPRB_mode == "manual" and ("elle " .. math.floor(SPRB_rate) .. " blok/sn") or "sinirsiz"),
+                    math.floor(#subset / dt), dt,
+                    SPRB_mode == "auto" and string.format(" | sinir en dusuk %d, en yuksek %d blok/sn", math.floor(SPRB_rMin), math.floor(SPRB_rMax)) or ""))
             end
             updProg(label .. #subset .. " placed", p1)
     end
@@ -13909,7 +14696,7 @@ local function pasteBuild(buildData, statusCb)
                 for i = 1, #subset do
                         if stopBuild then break end
                         local SPRB_el = os.clock() - SPRB_sc0
-                        if SPRB_el > 0.008 then
+                        if SPRB_el > (tonumber(SPRB_ScaleMs) or 8) / 1000 then
                                 if SPRB_el > SPRB_scMax then SPRB_scMax = SPRB_el end
                                 updProg("Styling " .. i .. "/" .. #subset, p0 + (p1 - p0) * 0.5 * i / #subset, true)
                                 SPRB_sc0 = SPRB_WorkYield(SPRB_sc0)
@@ -13941,12 +14728,14 @@ local function pasteBuild(buildData, statusCb)
                                         placedById[tostring(v.ID)] = b
                                 end
                                 if v.isRegular then
-                                        if v.hasCo and v.Col and not (SPRB_PaintDone and SPRB_PaintDone[b]) then
+                                        local SPRB_col = (v.hasCo and v.Col and not (SPRB_PaintDone and SPRB_PaintDone[b])) and v.Col or nil
+                                        if SPRB_col then
                                                 paintQueue[#paintQueue+1] = {b, v.Col}
                                         end
+                                        local SPRB_early = v.SPRB_early and SPRB_InstB and SPRB_InstB[v] == b
                                         if v.hasSz and v.Size then
                                                 -- SPRB: tek olcekleme: tek istekte boyutlanir ve asil yerine konur
-                                                fastRescale(b, v.worldCF, v.Size)
+                                                if not SPRB_early then fastRescale(b, v.worldCF, v.Size) end
                                                 regularStyled[#regularStyled+1] = {block=b, worldCF=v.worldCF, v=v, SPRB_scaled=true}
                                         else
                                                 pcall(function() if not SPRB_NoLocal() then b.PPart.CFrame = v.skyWorldCF end end)
@@ -14013,8 +14802,8 @@ local function pasteBuild(buildData, statusCb)
                 end
 
                 if #subset > 500 then
-                        SPRB_Log(string.format("olcek/eslestirme gonderme: %d blok, %d karede, %.1f sn | kare basina ort %.0f blok | en uzun kare %.0f ms",
-                                #subset, SPRB_scF + 1, tick() - SPRB_scT0, #subset / (SPRB_scF + 1), math.max(SPRB_scMax, os.clock() - SPRB_sc0) * 1000))
+                        SPRB_Log(string.format("olcek/eslestirme gonderme: %d blok, %d karede, %.1f sn | kare basina ort %.0f blok | en uzun kare %.0f ms | ayar %d ms/kare",
+                                #subset, SPRB_scF + 1, tick() - SPRB_scT0, #subset / (SPRB_scF + 1), math.max(SPRB_scMax, os.clock() - SPRB_sc0) * 1000, tonumber(SPRB_ScaleMs) or 8))
                 end
                 updProg("Painting " .. #paintQueue .. " blocks...", p0 + (p1 - p0) * 0.9)
                 if #paintQueue > 0 then
@@ -14126,6 +14915,71 @@ local function pasteBuild(buildData, statusCb)
             end
         end
         if not hasAnyBinds then return end
+        updProg("Binding controls...", p0)
+        -- SPRB 67: baglanti yonu her bicimde burada duzeltilir.
+        --   Satiri saf kumanda olmayan blok (piston/servo/motor...) tutuyor ve satir saf kumandayi
+        --   (switch/koltuk/dugme...) gosteriyorsa satir kumandaya tasinir: {hedefID, islem, tus}
+        SPRB_NBT = {}
+        SPRB_BindWaitT = {}
+        SPRB_BindWaited = 0
+        do
+            local SPRB_pc = { Switch = true, SwitchBig = true, Lever = true, Button = true, ButtonBig = true,
+                CarSeat = true, Seat = true, PilotSeat = true, VehicleSeat = true, Chair = true, Throne = true }
+            local byBlock = {}
+            for _, e in ipairs(styledList) do if e.block then byBlock[e.block] = e end end
+            local seen, add = {}, {}
+            local moved, syn, nCtl = 0, 0, 0
+            for _, e in ipairs(styledList) do
+                local bt = e.v and e.v.BindTable
+                if type(bt) == "table" and e.block and SPRB_pc[e.block.Name] then
+                    seen[e] = seen[e] or {}
+                    for _, row in pairs(bt) do
+                        if type(row) == "table" then seen[e][tostring(row[1]) .. "|" .. tostring(row[2]) .. "|" .. tostring(row[3])] = true end
+                    end
+                end
+            end
+            for _, e in ipairs(styledList) do
+                local bt = e.v and e.v.BindTable
+                if type(bt) == "table" and e.block and not SPRB_pc[e.block.Name] then
+                    local keep, any = {}, false
+                    for _, row in pairs(bt) do
+                        local ref = type(row) == "table" and (placedById[row[1]] or placedById[tostring(row[1])]) or nil
+                        local ce = ref and SPRB_pc[ref.Name] and byBlock[ref] or nil
+                        if ce then
+                            local hid = e.v.ID
+                            if hid == nil or (placedById[hid] ~= e.block and placedById[tostring(hid)] ~= e.block) then
+                                syn = syn + 1
+                                hid = "SPRB_bind_" .. syn
+                                placedById[hid] = e.block
+                            end
+                            seen[ce] = seen[ce] or {}
+                            local sk = tostring(hid) .. "|" .. tostring(row[2]) .. "|" .. tostring(row[3])
+                            if not seen[ce][sk] then
+                                seen[ce][sk] = true
+                                if not add[ce] then add[ce] = {} nCtl = nCtl + 1 end
+                                table.insert(add[ce], {hid, row[2], row[3]})
+                            end
+                            moved = moved + 1
+                            any = true
+                        else
+                            keep[#keep + 1] = row
+                        end
+                    end
+                    if any then SPRB_NBT[e] = (#keep > 0) and keep or false end
+                end
+            end
+            for ce, rows in pairs(add) do
+                local nt = {}
+                local base = ce.v and ce.v.BindTable
+                if type(base) == "table" then for _, r in pairs(base) do nt[#nt + 1] = r end end
+                for _, r in ipairs(rows) do nt[#nt + 1] = r end
+                SPRB_NBT[ce] = nt
+            end
+            if moved > 0 then
+                SPRB_Log(string.format("baglanti yonu duzeltildi: %d satir hedeften kumandaya tasindi (%d kumanda)%s",
+                    moved, nCtl, syn > 0 and (", gecici kimlik " .. syn) or ""))
+            end
+        end
         if SPRB_SKIP_UNBIND ~= false then
             SPRB_Log("eski bag silme (UnbindRF) atlandi: bloklar yeni kondu")
         else
@@ -14144,8 +14998,19 @@ local function pasteBuild(buildData, statusCb)
         end
         local done = 0
         local total = 0
+        -- SPRB 59: sayaclar ve sunucu onayi (UpdateControllerBindingInfo)
+        SPRB_BindN = {ctl = 0, req = 0, ok = 0, err = 0, live = 0, conf = 0, skip = 0}
+        local SPRB_bindConn = nil
+        pcall(function()
+            local ev = workspace:FindFirstChild("UpdateControllerBindingInfo")
+            if ev and ev:IsA("RemoteEvent") then
+                SPRB_bindConn = ev.OnClientEvent:Connect(function() SPRB_BindN.conf = SPRB_BindN.conf + 1 end)
+            end
+        end)
+        local SPRB_bindT0 = tick()
         for _, entry in ipairs(styledList) do
             local bt = entry.v and entry.v.BindTable
+            if SPRB_NBT and SPRB_NBT[entry] ~= nil then bt = SPRB_NBT[entry] end
             if type(bt) == "table" then
                 for _ in pairs(bt) do total = total + 1 end
             end
@@ -14153,6 +15018,7 @@ local function pasteBuild(buildData, statusCb)
         for i, entry in ipairs(styledList) do
             if stopBuild then break end
             local bindTable = entry.v and entry.v.BindTable
+            if SPRB_NBT and SPRB_NBT[entry] ~= nil then bindTable = SPRB_NBT[entry] end
             if type(bindTable) ~= "table" then continue end
             local seatBlock = entry.block
             if not seatBlock then continue end
@@ -14170,7 +15036,14 @@ local function pasteBuild(buildData, statusCb)
                 local bindObject = targetBlock:FindFirstChild(bindName) or targetBlock:FindFirstChild(bindName, true)
                 if not bindObject then
 
-                    pcall(function() bindObject = targetBlock:WaitForChild(bindName, 3) end)
+                    -- SPRB 67: blok basina bir kez, butun baglamada toplam en fazla 5 sn beklenir
+                    local SPRB_wl = 5 - (SPRB_BindWaited or 0)
+                    if SPRB_wl > 0.05 and not (SPRB_BindWaitT and SPRB_BindWaitT[targetBlock]) then
+                        if SPRB_BindWaitT then SPRB_BindWaitT[targetBlock] = true end
+                        local SPRB_w0 = tick()
+                        pcall(function() bindObject = targetBlock:WaitForChild(bindName, math.min(3, SPRB_wl)) end)
+                        SPRB_BindWaited = (SPRB_BindWaited or 0) + (tick() - SPRB_w0)
+                    end
                     if not bindObject then
                         pcall(function() bindObject = targetBlock:FindFirstChild(bindName, true) end)
                     end
@@ -14184,24 +15057,30 @@ local function pasteBuild(buildData, statusCb)
                     continue
                 end
 
+                -- SPRB 60: islem adi parca turune gore (oyunun kendi istekleri):
+                --   Piston: BindUp=Push, BindDown=Pull | tekerlek/motor vb.: BindUp=Forward, BindDown=Backward
+                local SPRB_tname = targetBlock.Name
+                local SPRB_isPiston = SPRB_tname:find("Piston") ~= nil
                 local actionName
                 if bindName == "BindUp" then
-                    actionName = "Push"
+                    actionName = SPRB_isPiston and "Push" or "Forward"
                 elseif bindName == "BindDown" then
-                    actionName = "Pull"
+                    actionName = SPRB_isPiston and "Pull" or "Backward"
                 elseif bindName == "BindFire" or bindName == "BindActivate" then
                     actionName = "Activate"
                 else
-                    actionName = bindName:gsub("^Bind", "")
+                    actionName = (bindName:gsub("^Bind", ""))
                 end
-                if not actionMap[actionName] then
-                    actionMap[actionName] = {objs = {}, keys = {}}
+                local SPRB_mk = SPRB_tname .. "|" .. actionName
+                if not actionMap[SPRB_mk] then
+                    actionMap[SPRB_mk] = {objs = {}, keys = {}, act = actionName, tname = SPRB_tname}
                 end
-                table.insert(actionMap[actionName].objs, bindObject)
-                table.insert(actionMap[actionName].keys, bindValue)
+                table.insert(actionMap[SPRB_mk].objs, bindObject)
+                table.insert(actionMap[SPRB_mk].keys, bindValue)
                 done = done + 1
             end
-            for actName, group in pairs(actionMap) do
+            for _, group in pairs(actionMap) do
+                local actName = group.act
                 SPRB_BindLines = (SPRB_BindLines or 0) + 1
                 if SPRB_BindLines <= 150 then
                     local tn = {}
@@ -14214,20 +15093,148 @@ local function pasteBuild(buildData, statusCb)
                     table.sort(tl)
                     SPRB_Log(string.format("bag: %s -> %s %s", seatBlock.Name, actName, table.concat(tl, " ")))
                 end
-                local firstArg = {[actName] = group.objs}
-                local keyVal = #group.keys == 1 and group.keys[1] or group.keys
-
-                local thirdArg = isSwitchType and {} or {[actName] = keyVal}
-                if isSwitchType then
-
-                    task.spawn(function()
-                        pcall(function() bindRF:InvokeServer(firstArg, seatBlock, thirdArg, false) end)
-                    end)
-                else
-                    invokeWithTimeout(bindRF, {firstArg, seatBlock, thirdArg, false})
+            end
+            -- SPRB 59: oyunun bicimi (elle baglama kayitlarindan):
+            --   RF( {Islem = {parcalar}}, {kontrolBlogu}, {Islem = tus} veya {}, false, tusVarMi )
+            -- her islemde tek tus; ayni islemde farkli tuslar varsa ayri istek
+            -- tuslu kontrol (koltuk ya da dosyada tusu olan): tusu atanmamis (-1) baglanti gonderilmez
+            local ctlKeyed = false
+            if not isSwitchType then
+                ctlKeyed = seatBlock.Name:find("Seat") ~= nil
+                for _, group in pairs(actionMap) do
+                    for _, kv in ipairs(group.keys) do if (tonumber(kv) or 0) > 0 then ctlKeyed = true end end
+                end
+            end
+            local perType = {}
+            for _, group in pairs(actionMap) do
+                local actName = group.act
+                local perAct = perType[group.tname] or {}
+                perType[group.tname] = perAct
+                local m, order = {}, {}
+                for oi, o in ipairs(group.objs) do
+                    local k = tonumber(group.keys[oi])
+                    if not k or k <= 0 then k = "none" end
+                    if isSwitchType or not ctlKeyed then k = "none" end
+                    -- SPRB 67: -1 koltuk baglantisi ayara gore tussuz gonderilir (diger otobuild gibi)
+                    if ctlKeyed and k == "none" and SPRB_SeatNoKey == true then
+                        k = "nk"
+                        SPRB_BindN.nk = (SPRB_BindN.nk or 0) + 1
+                    end
+                    if ctlKeyed and k == "none" then
+                        SPRB_BindN.skip = SPRB_BindN.skip + 1
+                    else
+                        if not m[k] then m[k] = {} order[#order + 1] = k end
+                        table.insert(m[k], o)
+                    end
+                end
+                if #order > 0 then perAct[actName] = {m = m, order = order} end
+            end
+            -- SPRB 60: her parca turu ayri istek (oyun ve diger otobuild de boyle gonderiyor)
+            local reqs = {}
+            local tnames = {}
+            for tn in pairs(perType) do tnames[#tnames + 1] = tn end
+            table.sort(tnames)
+            for _, tn in ipairs(tnames) do
+                local treqs = {}
+                local treqN = nil
+                for actName, pa in pairs(perType[tn]) do
+                    local ri = 0
+                    for _, k in ipairs(pa.order) do
+                        if k == "nk" then
+                            -- SPRB 67: tussuz (-1) satirlar tuslu satirlarla karismaz, ayri istek
+                            treqN = treqN or {a = {}, k = {}, t = tn, nk = true}
+                            treqN.a[actName] = pa.m[k]
+                            -- SPRB 70: acik tus secenegi: koltugun varsayilan tuslari acikca gonderilir (elle baglamadaki gibi)
+                            if SPRB_SeatNoKeyMode == "acik" or SPRB_SeatNoKeyMode == "acikters" then
+                                local dk = {Forward = 119, Backward = 115, Left = 100, Right = 97, Activate = 102}
+                                if SPRB_SeatNoKeyMode == "acikters" then dk.Left = 97 dk.Right = 100 end
+                                if dk[actName] then treqN.k[actName] = dk[actName] end
+                            end
+                        else
+                            ri = ri + 1
+                            treqs[ri] = treqs[ri] or {a = {}, k = {}, t = tn}
+                            treqs[ri].a[actName] = pa.m[k]
+                            if k ~= "none" then treqs[ri].k[actName] = k end
+                        end
+                    end
+                end
+                for _, r in ipairs(treqs) do reqs[#reqs + 1] = r end
+                if treqN then reqs[#reqs + 1] = treqN end
+            end
+            SPRB_BindN.ctl = SPRB_BindN.ctl + 1
+            for _, r in ipairs(reqs) do
+                if stopBuild then break end
+                local a1, a2, a3 = r.a, {seatBlock}, r.k
+                local a5 = (next(a3) ~= nil) or (r.nk == true)
+                -- SPRB 69: -1 (tussuz) satirlar: oyunun kendi bagla ekrani once {} , true, false gonderir (koltugun kendi tuslari)
+                local a4 = false
+                if r.nk then
+                    -- SPRB 70: acik tus: false / tus varsa true | eski MR.luk: false / false | (eski secenekler: oyun true/false, diger false/true)
+                    local md = SPRB_SeatNoKeyMode
+                    if md == "acik" or md == "acikters" then a4 = false a5 = (next(a3) ~= nil)
+                    elseif md == "eski" then a4 = false a5 = false
+                    elseif md == "oyun" then a4 = true a5 = false end
+                end
+                SPRB_BindN.req = SPRB_BindN.req + 1
+                SPRB_BindN.live = SPRB_BindN.live + 1
+                local cname = seatBlock.Name
+                do
+                    -- SPRB 60: her istek loga: kontrol -> tur: islemler xadet | tuslar
+                    local al, kl, cnt = {}, {}, 0
+                    for an, ol in pairs(a1) do al[#al + 1] = an cnt = math.max(cnt, #ol) end
+                    table.sort(al)
+                    for an, kv in pairs(a3) do kl[#kl + 1] = an .. "=" .. tostring(kv) end
+                    table.sort(kl)
+                    SPRB_BindN.lines = (SPRB_BindN.lines or 0) + 1
+                    if SPRB_BindN.lines <= 60 then
+                        SPRB_Log(string.format("baglanti istegi: %s -> %s: %s x%d | tus %s", cname, tostring(r.t),
+                            table.concat(al, "/"), cnt, #kl > 0 and (table.concat(kl, " ") .. (r.nk and (" (-1 yerine " .. SPRB_NkLog(SPRB_SeatNoKeyMode) .. ")") or "")) or (r.nk and ("yok (-1, " .. SPRB_NkLog(SPRB_SeatNoKeyMode) .. ")") or "yok")))
+                    end
+                end
+                local rtype = r.t
+                -- SPRB 61: sirali gonderme: bu istek cevaplanmadan sonraki gitmez (en fazla 8 sn)
+                local SPRB_sd = {false}
+                task.spawn(function()
+                    local ts = tick()
+                    local res
+                    local ok, e = pcall(function() res = bindRF:InvokeServer(a1, a2, a3, a4, a5) end)
+                    SPRB_BindN.live = SPRB_BindN.live - 1
+                    SPRB_BindN.rl = (SPRB_BindN.rl or 0) + 1
+                    if SPRB_BindN.rl <= 20 then
+                        SPRB_Log(string.format("baglanti cevabi: %s -> %s: %s (%s), %.1f sn", cname, tostring(rtype),
+                            ok and tostring(res) or ("HATA " .. tostring(e)), typeof(res), tick() - ts))
+                    end
+                    if ok then
+                        SPRB_BindN.ok = SPRB_BindN.ok + 1
+                    else
+                        SPRB_BindN.err = SPRB_BindN.err + 1
+                        if SPRB_BindN.err <= 10 then SPRB_Log("BAGLANTI HATASI: " .. cname .. ": " .. tostring(e)) end
+                    end
+                    SPRB_Rec("BindTool", tick() - ts, "BindTool(" .. cname .. ")")
+                    SPRB_sd[1] = true
+                end)
+                do
+                    local tw0 = tick()
+                    while not SPRB_sd[1] and tick() - tw0 < 8 and not stopBuild do task.wait(0.03) end
+                    if not SPRB_sd[1] then SPRB_Log("baglanti istegi 8 sn'de cevaplanmadi, siradakine gecildi: " .. cname .. " -> " .. tostring(rtype)) end
                 end
             end
             if i % 5 == 0 then task.wait() end
+        end
+        -- SPRB 61: cevaplar (sirali gonderildigi icin cogu zaten geldi, en fazla 15 sn) | onay: ilk onay ya da en fazla 1 sn
+        do
+            local tw = tick()
+            while SPRB_BindN.live > 0 and tick() - tw < 15 and not stopBuild do task.wait(0.05) end
+            local tc = tick()
+            while SPRB_bindConn and SPRB_BindN.conf < 1 and SPRB_BindN.ok > 0 and tick() - tc < 1 and not stopBuild do task.wait(0.05) end
+            if SPRB_bindConn then pcall(function() SPRB_bindConn:Disconnect() end) end
+            local N = SPRB_BindN
+            if N.req > 0 or N.skip > 0 or (N.nk or 0) > 0 then
+                SPRB_Log(string.format("baglanti: %d kontrol blogu, %d istek | cevap %d, hata %d, cevapsiz %d | sunucu onayi %d | tusu atanmamis (gonderilmedi) %d | -1 tussuz gonderilen %d satir (%s) | bekleme %.1f sn | %.1f sn",
+                    N.ctl, N.req, N.ok, N.err, N.live, N.conf, N.skip, N.nk or 0,
+                    SPRB_NkLog(SPRB_SeatNoKeyMode),
+                    SPRB_BindWaited or 0, tick() - SPRB_bindT0))
+            end
         end
         if done > 0 then updProg("Bound " .. done .. " controls", p1) end
     end
@@ -14260,6 +15267,7 @@ local function pasteBuild(buildData, statusCb)
                 end
             end
 
+            if type(v.SignText) == "string" then SPRB_SignAdd73(b, v.SignText) end
             if not ((v.NumberValues and next(v.NumberValues)) or (v.BoolValues and next(v.BoolValues)) or (v.SpringProps and next(v.SpringProps))) then continue end
             applyBoolValues(b, v.BoolValues, propertiesRF)
             applyNumberValues(b, v.NumberValues, propertiesRF)
@@ -14273,10 +15281,25 @@ local function pasteBuild(buildData, statusCb)
                 if sp.Length then firePropertyRF(propertiesRF, "Length", {b}, sp.Length) end
                 if sp.AngleLimit then firePropertyRF(propertiesRF, "Angle limit", {b}, sp.AngleLimit) end
                 if sp.MatchRotation then firePropertyRF(propertiesRF, "Match rotation", {b}) end
-                if sp.ShowConstraint then firePropertyRF(propertiesRF, "Show constraint", {b}) end
+                -- SPRB 71: Show constraint oyunda varsayilan acik: sadece dosyada kapaliysa gonderilir
+                if sp.ShowConstraint == false or sp.ShowConstraint == "false" then
+                    firePropertyRF(propertiesRF, "Show constraint", {b})
+                    SPRB_PX = SPRB_PX or {} SPRB_PX.sc = (SPRB_PX.sc or 0) + 1
+                end
             end
             pbDone = pbDone + 1
             if pbDone % 30 == 0 then task.wait() end
+        end
+        pcall(SPRB_VQFlush72, propertiesRF)
+        pcall(SPRB_SignApply73, function() return stopBuild end)
+        pcall(SPRB_TqVerify72, propertiesRF, function() return stopBuild end)
+        do
+            local X = SPRB_PX or {}
+            if next(X) then
+                SPRB_Log(string.format("ozel ayarlar: servo tork %d parca (%d kademe istegi), tekerlek tork %d parca (%d kademe istegi), servo hizi %d, servo aci %d, tekerlek hizi %d, ters donus %d, kisitlama gizle %d, nota %d",
+                    X.stp or 0, X.stt or 0, X.wtp or 0, X.wtt or 0, X.ss or 0, X.sa or 0, X.ws or 0, X.rv or 0, X.sc or 0, X.key or 0))
+            end
+            SPRB_PX = {}
         end
         updProg("Properties done", p1)
     end
@@ -14301,8 +15324,17 @@ local function pasteBuild(buildData, statusCb)
                     if b and b:FindFirstChild("PPart") then
                             local cf = entry.worldCF
                             local isBlock = b.Name:sub(-5) == "Block"
-                            pcall(function() if not SPRB_NoLocal() then b.PPart.CFrame = cf end end)
-                            if isBlock and scaleRF and entry.SPRB_scaled then
+                            -- SPRB 68: iki parcali bloklar (yay/bar/ip) tek uclu tasinmaz; cok uzak hedefe tasima yapilmaz
+                            local SPRB_two = entry.v and entry.v.IsTwoPart
+                            local SPRB_far = false
+                            pcall(function() SPRB_far = cf.Position.Magnitude > 1e6 end)
+                            if SPRB_far then SPRB_Log("UZAK HEDEF atlandi: " .. tostring(b.Name)) end
+                            if not SPRB_two and not SPRB_far then
+                                pcall(function() if not SPRB_NoLocal() then b.PPart.CFrame = cf end end)
+                            end
+                            if SPRB_two or SPRB_far then
+                                -- tasinmaz (yeniden yapistirma en sonda bunlari da kapsar)
+                            elseif isBlock and scaleRF and entry.SPRB_scaled then
                                     -- SPRB: zaten asil yerine boyutlandi, ikinci tasima istegi gitmez
                             elseif isBlock and scaleRF then
                                     SPRB_Pending = SPRB_Pending + 1
@@ -14437,7 +15469,7 @@ local function pasteBuild(buildData, statusCb)
                         true
                     )
                 end)
-                -- uretim blogu (seed) gelene kadar en fazla 8 sn (Lexushub gibi)
+                -- uretim blogu (seed) gelene kadar en fazla 8 sn (motor gibi)
                 local dupBlock, tSeed = nil, tick()
                 while not dupBlock and tick() - tSeed < 8 and not stopBuild do
                     for _, b in ipairs(folder:GetChildren()) do
@@ -14506,9 +15538,11 @@ local function pasteBuild(buildData, statusCb)
     placeRF = placeTool and placeTool:FindFirstChild("RF")
     scaleRF = scaleTool and scaleTool:FindFirstChild("RF")
     paintRF = (paintTool and paintTool:FindFirstChild("RF"))
+    SPRB_SPRF = paintRF
         or (LocalPlayer.Backpack:FindFirstChild("PaintingTool") and LocalPlayer.Backpack.PaintingTool:FindFirstChild("RF"))
     deleteRF = deleteTool and deleteTool:FindFirstChild("RF")
     propertiesRF = propertiesTool and propertiesTool:FindFirstChild("SetPropertieRF")
+    SPRB_SPPRF = propertiesRF
     bindRF = bindTool and bindTool:FindFirstChild("RF")
     local pistonFlat, restFlat = {}, {}
     for _, v in ipairs(flat) do
@@ -14532,7 +15566,22 @@ local function pasteBuild(buildData, statusCb)
         runMovePhase(styledPistons, 30, 40)
         if stopBuild then isBuilding = false ; setStatus("Stopped") ; return false end
         updProg("Piston properties (no transparency)...", 40)
+        -- SPRB 62: acilis hizi: acilacak pistonlarin hizi gecici olarak SPRB_PSpeedVal gonderilir
+        local SPRB_spdOrig = {}
+        if SPRB_PSpeedOn and propertiesRF then
+            local nOv = 0
+            for _, entry in ipairs(styledPistons) do
+                local nv = entry.v and entry.v.NumberValues
+                if entry.block and nv and nv.LastDirection == 1 then
+                    SPRB_spdOrig[#SPRB_spdOrig + 1] = {block = entry.block, nv = nv, sp = nv.Speed}
+                    nv.Speed = SPRB_PSpeedVal
+                    nOv = nOv + 1
+                end
+            end
+            if nOv > 0 then SPRB_Log(string.format("acilis hizi: %d acilacak pistonun hizi %s gonderiliyor (acilinca dosyadaki hiza geri alinacak)", nOv, tostring(SPRB_PSpeedVal))) end
+        end
         applyPropertiesPhase(styledPistons, 40, 50, true)
+        for _, o in ipairs(SPRB_spdOrig) do o.nv.Speed = o.sp end
 
         local pistonsToActivate = {}
         for _, entry in ipairs(styledPistons) do
@@ -14702,7 +15751,8 @@ local function pasteBuild(buildData, statusCb)
                 if SPRB_PBULK and not SPRB_PDIRECT and not stopBuild then
                     -- SPRB: hepsi gonderildi; hepsi acilana ya da sure dolana kadar bekle
                     local tw = tick()
-                    local lim = (SPRB_PNOWAIT and 0) or (tonumber(SPRB_PWAIT_S) or 3)
+                    -- SPRB 63: gruplu ilk turda 14 Kasim'daki gibi en fazla 1.7 sn beklenir
+                    local lim = SPRB_PFirstGroup and 1.7 or ((SPRB_PNOWAIT and 0) or (tonumber(SPRB_PWAIT_S) or 3))
                     repeat
                         task.wait(0.2)
                         local kalan = 0
@@ -14785,10 +15835,35 @@ local function pasteBuild(buildData, statusCb)
                         local adi = (fm == 2) and "tam hizli" or "guvenli"
                         local dongu = 0
                         SPRB_Log(string.format("  tam hizli basliyor: %d/%d acik", #pistonsToActivate - #closedList(), #pistonsToActivate))
+                        local SPRB_anyMove, SPRB_cut3 = false, false
+                        local SPRB_es74 = {ac = -1, t = tick()}   -- SPRB 74: erken birakma
                         while tick() - tBas < LIM and not stopBuild do
                             local k = closedList()
                             egri(false)
                             if #k == 0 then break end
+                            do
+                                local acNow = #pistonsToActivate - #k
+                                if acNow ~= SPRB_es74.ac then SPRB_es74.ac = acNow SPRB_es74.t = tick() end
+                                local enAz, hareketsiz = math.huge, 0
+                                for _, pd in ipairs(k) do
+                                    if (mov(pd) or 0) <= 0.05 then
+                                        hareketsiz = hareketsiz + 1
+                                        enAz = math.min(enAz, pd.SPRB_np or 0)
+                                    end
+                                end
+                                if hareketsiz == #k and enAz >= 30 and tick() - SPRB_es74.t >= 5 then
+                                    SPRB_Log(string.format("piston erken birakma: kalan %d pistonun her biri en az %d kez basildi, %.1f sn'dir yeni piston acilmadi (%.1f sn'de birakildi)",
+                                        #k, enAz, tick() - SPRB_es74.t, tick() - tBas))
+                                    break
+                                end
+                            end
+                            -- SPRB 58: 3 sn icinde hicbir pistonda hareket olculemezse basma birakilir
+                            if not SPRB_anyMove then
+                                for _, pd in ipairs(pistonsToActivate) do
+                                    if pd.SPRB_open or (mov(pd) or 0) > 0.05 then SPRB_anyMove = true break end
+                                end
+                                -- SPRB 62: 3 sn kesintisi kaldirildi; en fazla sure kutusu (SPRB_PFASTMAX) gecerli
+                            end
                             dongu = dongu + 1
                             updProg("Fast retry (" .. adi .. "): " .. #k .. " closed, " .. string.format("%.0f", tick() - tBas) .. "s", 52)
                             local s = 0
@@ -14807,6 +15882,9 @@ local function pasteBuild(buildData, statusCb)
                         end
                         local kal = #closedList()
                         egri(true)
+                        if SPRB_cut3 then
+                            SPRB_Log(string.format("piston basma: hareket olculemedi, 3 sn'de birakildi (%d basma; oyunda acilmis olabilir)", toplamBas))
+                        end
                         SPRB_Log(string.format("piston hizli mod (%s, aralik %.2f sn): %d dongu, %d basma, %.1f sn, kalan %d",
                             adi, gap, dongu, toplamBas, tick() - tBas, kal))
                     else
@@ -14894,6 +15972,8 @@ local function pasteBuild(buildData, statusCb)
                     else
                         SPRB_Log("butun pistonlar acildi (" .. #pistonsToActivate .. ")")
                     end
+                    SPRB_R74 = SPRB_R74 or {}
+                    SPRB_R74.pOpen, SPRB_R74.pTot = #pistonsToActivate - n, #pistonsToActivate   -- SPRB 74
                     SPRB_Log(string.format("piston tamamlama: %.1f sn, %d basma | olcum: Forward %d, hareket %d, olculemedi %d | zaten acik oldugu icin istek gitmeyen %d | kipirdadigi icin basilmayan %d",
                         tick() - tBas, toplamBas, SPRB_PMethod.forward, SPRB_PMethod.hareket, SPRB_PMethod.yok, SPRB_PAlready or 0, SPRB_PSkipMove or 0))
                     do
@@ -14959,6 +16039,29 @@ local function pasteBuild(buildData, statusCb)
                 end
             end
         end
+        -- SPRB 62: acilis hizi geri alinir (bloklar konmadan once, durdurulsa bile)
+        if #SPRB_spdOrig > 0 and propertiesRF then
+            local grp, ng = {}, 0
+            for _, o in ipairs(SPRB_spdOrig) do
+                if o.block and o.block.Parent then
+                    local key = tostring(tonumber(o.sp) or 0)
+                    if not grp[key] then grp[key] = {} ng = ng + 1 end
+                    table.insert(grp[key], o.block)
+                end
+            end
+            local tr, okN, nN = tick(), 0, 0
+            for key, list in pairs(grp) do
+                nN = nN + 1
+                local r = SPRB_Inv(propertiesRF, "Piston speed", list, key)
+                okN = okN + 1
+            end
+            local acik = 0
+            for _, o in ipairs(SPRB_spdOrig) do
+                for _, pd in ipairs(SPRB_PList or {}) do if pd.block == o.block and pd.SPRB_open then acik = acik + 1 break end end
+            end
+            SPRB_Log(string.format("acilis hizi geri alindi: %d piston, %d istek (%d hiz grubu), %.1f sn | o an acik %d / %d",
+                #SPRB_spdOrig, nN, ng, tick() - tr, acik, #SPRB_spdOrig))
+        end
         if propertiesRF and not stopBuild and (SPRB_TRANSP_MODE == "first" or SPRB_TRANSP_MODE == "instant") then
             local tg, tn = {}, 0
             for _, e in ipairs(styledPistons) do
@@ -14974,10 +16077,17 @@ local function pasteBuild(buildData, statusCb)
             if tn > 0 then SPRB_Log("erken saydamlik: " .. tn .. " piston (acildiktan sonra)") end
         end
         do
-            local pp = {}
+            local pp, same, tot = {}, 0, 0
             for _, e in ipairs(styledPistons) do
-                if e.block and e.v and e.v.hasCo and e.v.Col then pp[#pp + 1] = {e.block, e.v.Col} end
+                if e.block and e.v and e.v.hasCo and e.v.Col then
+                    tot = tot + 1
+                    -- SPRB 58: rengi zaten dogru olan pistona boya istegi gitmez
+                    local okc = false
+                    pcall(function() okc = SPRB_colClose(e.block.PPart.Color, e.v.Col) end)
+                    if okc then same = same + 1 else pp[#pp + 1] = {e.block, e.v.Col} end
+                end
             end
+            if tot > 0 then SPRB_Log(string.format("boya (pistonlar): %d / %d zaten dogru renkte (istek gitmedi), %d boyanacak", same, tot, #pp)) end
             if #pp > 0 and not stopBuild then SPRB_PaintParts(pp, "pistonlar, acildiktan sonra") end
         end
         for _, entry in ipairs(styledPistons) do allStyled[#allStyled + 1] = entry end
@@ -15011,6 +16121,11 @@ local function pasteBuild(buildData, statusCb)
             end
             for _, entry in ipairs(styledS) do allStyled[#allStyled + 1] = entry end
             SPRB_Log(string.format("ozel parcalar once: %d / %d parca konuldu ve boyandi, %.1f sn", #styledS, #sp, tick() - ts))
+            -- SPRB 56: legacy switch ayari simdi (sunucu bosken) gider, en sonda beklemez
+            do
+                local okl, nl = pcall(applyLegacySwitches, styledS, propertiesRF)
+                if okl and (nl or 0) > 0 then SPRB_Log("legacy (erken): " .. nl .. " switch, istek gonderildi (cevap beklenmedi)") end
+            end
             SPRB_tN = SPRB_tN + #sp
             restFlat = rg
             SPRB_Gecis("ozel parcalar", "bloklar", #rg .. " blok")
@@ -15112,6 +16227,12 @@ local function pasteBuild(buildData, statusCb)
                         end
                     end
                     -- SPRB 48: aninda boya kaldirildi (boya olceklemeden sonra Styling'de gider)
+                    -- SPRB 56: belirince olcekle (deneme): blok belirip eslestigi an olcek istegi gider
+                    if SPRB_ScaleOnAppear and v.isRegular and v.hasSz and v.Size and v.worldCF and not stopBuild then
+                        v.SPRB_early = true
+                        SPRB_EarlyN = (SPRB_EarlyN or 0) + 1
+                        fastRescale(b, v.worldCF, v.Size)
+                    end
                 end)
             end)
             SPRB_instFinish = function()
@@ -15147,7 +16268,7 @@ local function pasteBuild(buildData, statusCb)
         task.wait(0.25)
     end
 
-    applyBindTables(allStyled, 95, 99)
+    -- SPRB 61: baglama buradan en sona tasindi (Done'dan hemen once)
     if stopBuild then isBuilding = false ; setStatus("Stopped") ; return false end
 
     if #styledPistons > 0 and SPRB_PISTON_END_ACT ~= true then
@@ -15245,6 +16366,10 @@ local function pasteBuild(buildData, statusCb)
         local lastS, lastP = -1, math.huge
         local sinceS, sinceAny = tick(), tick()
         local why = "?"
+        -- SPRB 57: Otomatik: bekleyen azaldikca bekler; 0 olunca, 15 sn ilerleme yoksa ya da 300 sn tavanda biter
+        local SPRB_auto = SPRB_SettleAuto ~= false
+        local SPRB_stall = SPRB_auto and 15 or 10
+        local SPRB_p0 = SPRB_Pending or 0
         local s = countSettled()
         while true do
             if stopBuild then why = "stop" break end
@@ -15253,9 +16378,9 @@ local function pasteBuild(buildData, statusCb)
             if p < lastP then lastP = p sinceAny = tick() end
             if p <= 0 and s >= totalCount * 0.99 then why = "hepsi oturdu" break end
             if p <= 0 and tick() - sinceS >= 3 then why = "istek kalmadi, 3 sn ilerleme yok" break end
-            if p > 0 and tick() - sinceAny >= 10 then why = "sunucu 10 sn ilerlemedi" break end
-            local SPRB_smax = math.clamp(tonumber(SPRB_SettleMax) or 150, 10, 300)
-            if tick() - startT >= SPRB_smax then why = math.floor(SPRB_smax) .. " sn siniri" break end
+            if p > 0 and tick() - sinceAny >= SPRB_stall then why = "sunucu " .. SPRB_stall .. " sn ilerlemedi" break end
+            local SPRB_smax = SPRB_auto and 300 or math.clamp(tonumber(SPRB_SettleMax) or 150, 10, 300)
+            if tick() - startT >= SPRB_smax then why = (SPRB_auto and "otomatik tavan " or "") .. math.floor(SPRB_smax) .. " sn siniri" break end
             updProg(string.format("Waiting for blocks to settle... %d/%d, %d pending", s, totalCount, p), 97 + 1.9 * math.clamp(s / math.max(totalCount, 1), 0, 1))
             if SPRB_NoLocal() and tick() - (SPRB_SetT or 0) >= 5 then
                 SPRB_SetT = tick()
@@ -15264,28 +16389,172 @@ local function pasteBuild(buildData, statusCb)
             task.wait(1)
             s = countSettled()
         end
-        SPRB_Log(string.format("oturma: yerine oturan %d / %d | bekleyen istek %d | %.1f sn | %s",
-            s, totalCount, SPRB_Pending or 0, tick() - startT, why))
+        do
+            local el = math.max(tick() - startT, 0.1)
+            local done = math.max(0, SPRB_p0 - (SPRB_Pending or 0))
+            SPRB_Log(string.format("oturma (%s): yerine oturan %d / %d | bekleyen istek %d | %.1f sn | %s | sunucu %d istek bitirdi (%.1f istek/sn)",
+                SPRB_auto and "otomatik" or ("elle " .. tostring(SPRB_SettleMax) .. " sn"),
+                s, totalCount, SPRB_Pending or 0, el, why, done, done / el))
+        end
         if SPRB_DeferPaint and #SPRB_DeferPaint > 0 and not stopBuild then
             -- SPRB 50: toplu sira: boya simdi (sunucu olcekleri bitirdi, boya hizli cevaplanir)
             local dpl = SPRB_DeferPaint
             SPRB_DeferPaint = nil
+            -- SPRB 57: rengi zaten dogru olan blok boyanmaz
+            local SPRB_pTot, SPRB_pSame = #dpl, 0
+            do
+                local rest = {}
+                local c0 = os.clock()
+                for _, pr in ipairs(dpl) do
+                    if os.clock() - c0 > 0.006 then c0 = SPRB_WorkYield(c0) end
+                    local b, col = pr[1], pr[2]
+                    local okc = false
+                    pcall(function() okc = b.Parent ~= nil and SPRB_colClose(b.PPart.Color, col) end)
+                    if okc then SPRB_pSame = SPRB_pSame + 1 else rest[#rest + 1] = pr end
+                end
+                dpl = rest
+            end
+            if SPRB_EarlyN and SPRB_EarlyN > 0 then SPRB_Log("belirince olcekle: " .. SPRB_EarlyN .. " blok belirdigi an olceklendi") end
+            SPRB_EarlyN = 0
             updProg("Painting " .. #dpl .. " blocks (after settle)...", 97)
             local tsp = tick()
             SPRB_Gecis("olcek", "boya", "bekleyen olcek " .. tostring(SPRB_Pending or 0) .. " | yerine oturan " .. tostring(s) .. "/" .. tostring(totalCount) .. " | sebep: " .. tostring(why))
-            batchPaintSync(dpl, 5000, 0.3)   -- SPRB 54: 5000'erli parcalar, aralarinda 0.3 sn
+            local SPRB_pc = math.clamp(math.floor(tonumber(SPRB_PaintChunk) or 10000), 200, 50000)   -- SPRB 65: kutudan
+            batchPaintSync(dpl, SPRB_pc, 0.1)
             task.wait(0.2)
-            while (SPRB_PaintLive or 0) > 0 and tick() - tsp < 30 and not stopBuild do task.wait(0.1) end
-            SPRB_Log(string.format("toplu sira: boya oturmadan sonra gitti (5000'erli %d parca, 0.3 sn ara): %d blok, %.1f sn%s", math.ceil(#dpl / 5000), #dpl, tick() - tsp,
+            SPRB_PaintWait74(tsp)   -- SPRB 74: 120 sn tavan, 20 sn cevapsiz kalirsa birak
+            SPRB_Log(string.format("boya: %d / %d blok zaten dogru renkte (istek gitmedi), %d boyandi | %d parca (%d'erli, 0.1 sn ara) | %.1f sn%s",
+                SPRB_pSame, SPRB_pTot, #dpl, math.ceil(#dpl / SPRB_pc), SPRB_pc, tick() - tsp,
                 (SPRB_PaintLive or 0) > 0 and (" | cevap bekleyen " .. SPRB_PaintLive) or " | cevaplandi"))
+            -- SPRB 74: boya kontrolu: renk tutmayan bloklar bir kez daha boyanir
+            do
+                local okb, eb = pcall(function()
+                    local function yanlislar(liste)
+                        local out = {}
+                        local c0 = os.clock()
+                        for _, pr in ipairs(liste) do
+                            if os.clock() - c0 > 0.006 then c0 = SPRB_WorkYield(c0) end
+                            local b, col = pr[1], pr[2]
+                            local okc = true
+                            pcall(function() okc = (b.Parent == nil) or SPRB_colClose(b.PPart.Color, col) end)
+                            if not okc then out[#out + 1] = pr end
+                        end
+                        return out
+                    end
+                    local k1 = yanlislar(dpl)
+                    local tekrar, sonra = #k1, 0
+                    if #k1 > 0 and not stopBuild then
+                        local t2 = tick()
+                        batchPaintSync(k1, SPRB_pc, 0.1)
+                        task.wait(0.2)
+                        SPRB_PaintWait74(t2, 60)
+                        sonra = #yanlislar(k1)
+                    end
+                    SPRB_R74 = SPRB_R74 or {}
+                    SPRB_R74.cTot, SPRB_R74.cOk = SPRB_pTot, SPRB_pTot - sonra
+                    SPRB_Log(string.format("boya kontrol: %d / %d boyanan blok dogru renkte | tutmayan %d%s",
+                        #dpl - tekrar, #dpl, tekrar, tekrar > 0 and string.format(" -> tekrar boyandi, sonra hala yanlis %d", sonra) or ""))
+                end)
+                if not okb then SPRB_Log("boya kontrol hatasi: " .. tostring(eb)) end
+            end
             SPRB_Gecis("boya", "son ayarlar", "boya cevaplandi")
         end
         -- SPRB 51: weld fix kaldirildi (son ayarlar: sabitleme/carpisma/golge asagida ayrica yapilir)
         SPRB_Log("weld fix: kaldirildi (atlandi)")
     end
 
+    -- SPRB 68: yeniden yapistirma. Ozel parcalar (teker, servo, yay, piston, koltuk...) govdeden once konuldugu icin
+    --          govdeye yapismayabiliyor. Diger otobuild gibi hepsi tek istekte "olduğu yere tasi" (Move, kayma sifir)
+    --          ile oyuna yeniden yapistirtilir. Carpisma henuz kapatilmadan yapilir.
+    if not stopBuild and SPRB_Reweld ~= false then
+        local okr, er = pcall(function()
+            local ch = LocalPlayer.Character
+            local tt = (ch and ch:FindFirstChild("TrowelTool")) or LocalPlayer.Backpack:FindFirstChild("TrowelTool")
+            local orf = tt and tt:FindFirstChild("OperationRF")
+            if not orf then SPRB_Log("yeniden yapistirma: TrowelTool yok, atlandi") return end
+            local list, seen = {}, {}
+            for _, e in ipairs(allStyled) do
+                local b = e.block
+                if b and b.Parent and not seen[b] and b.Name:sub(-5) ~= "Block" then
+                    seen[b] = true
+                    list[#list + 1] = b
+                end
+            end
+            if #list == 0 then return end
+            updProg("Re-welding " .. #list .. " parts...", 99)
+            SPRB_ToolSelfT = tick()
+            if ch and tt.Parent ~= ch then tt.Parent = ch task.wait(0.05) end
+            local function pAcik()
+                local a, n = 0, 0
+                for _, pd in ipairs(SPRB_PList or {}) do
+                    local r = pd.block and pd.block.Parent and pd.SPRB_rel0 and SPRB_PistonRel(pd.block)
+                    if r then
+                        n = n + 1
+                        if (r - pd.SPRB_rel0).Magnitude > 0.2 then a = a + 1 end
+                    end
+                end
+                return a, n
+            end
+            local folder = list[1].Parent
+            local function outJ(b)
+                local n = 0
+                local okj = pcall(function()
+                    for _, d in ipairs(b:GetDescendants()) do
+                        if d:IsA("BasePart") then
+                            for _, j in ipairs(d:GetJoints()) do
+                                local a, c
+                                if j:IsA("JointInstance") or j:IsA("WeldConstraint") then
+                                    a, c = j.Part0, j.Part1
+                                elseif j:IsA("Constraint") then
+                                    a = j.Attachment0 and j.Attachment0.Parent
+                                    c = j.Attachment1 and j.Attachment1.Parent
+                                end
+                                if a and not a:IsDescendantOf(b) and a:IsDescendantOf(folder) then n = n + 1 end
+                                if c and not c:IsDescendantOf(b) and c:IsDescendantOf(folder) then n = n + 1 end
+                            end
+                        end
+                    end
+                end)
+                if not okj then return -1 end
+                return n
+            end
+            local pa0, pn = pAcik()
+            local t0 = tick()
+            SPRB_Inv(orf, list, CFrame.new(), CFrame.new(), "Move")
+            task.wait(1)
+            local pa1 = pAcik()
+            local bad, unk, tl = {}, 0, {}
+            for _, b in ipairs(list) do
+                local n = outJ(b)
+                if n < 0 then unk = unk + 1
+                elseif n == 0 then
+                    bad[#bad + 1] = b
+                    tl[b.Name] = (tl[b.Name] or 0) + 1
+                end
+            end
+            local still = -1
+            if #bad > 0 and #bad < #list and not stopBuild then
+                SPRB_ToolSelfT = tick()
+                SPRB_Inv(orf, bad, CFrame.new(), CFrame.new(), "Move")
+                task.wait(1)
+                still = 0
+                for _, b in ipairs(bad) do if outJ(b) == 0 then still = still + 1 end end
+            end
+            local tls = {}
+            for k, c in pairs(tl) do tls[#tls + 1] = k .. "=" .. c end
+            table.sort(tls)
+            SPRB_Log(string.format("yeniden yapistirma: %d ozel parca tek istekte yerinde tasindi (%.1f sn) | yapisma kontrolu: yapismasiz %d%s, %s, olculemedi %d | piston acik: once %d/%d, sonra %d/%d",
+                #list, tick() - t0, #bad, #tls > 0 and (" (" .. table.concat(tls, " ") .. ")") or "",
+                (still >= 0) and ("tekrar tasindiktan sonra " .. still) or ((#bad > 0) and "hepsi yapismasiz gorunuyor, olcum guvenilmez, tekrar tasinmadi" or "tekrar tasima gerekmedi"),
+                unk, pa0, pn, pa1, pn))
+        end)
+        if not okr then SPRB_Log("yeniden yapistirma HATASI: " .. tostring(er)) end
+    end
+
     if not stopBuild and propertiesRF then
-        updProg("Applying all properties post-weld-fix...", 99)
+        updProg("Son ayarlar (carpisma, saydamlik, golge)...", 99)
+        local SPRB_st0, SPRB_stT = tick(), {}
+        local function SPRB_stMark(n) SPRB_stT[#SPRB_stT + 1] = string.format("%s %.1f sn", n, tick() - SPRB_st0) SPRB_st0 = tick() end
         local postAnchorOn, postAnchorOff = {}, {}
         local postCcOn, postCcOff = {}, {}
         local SPRB_pa0 = os.clock()
@@ -15315,12 +16584,14 @@ local function pasteBuild(buildData, statusCb)
                 end
             end
         end
+        SPRB_stMark("tarama1")
         if #postAnchorOn > 0 then pcall(function() SPRB_Inv(propertiesRF, "Anchored", postAnchorOn) end) end
         task.wait(0.05)
         if #postAnchorOff > 0 then pcall(function() SPRB_Inv(propertiesRF, "Anchored", postAnchorOff) end) end
         task.wait(0.05)
         if #postCcOn > 0 then pcall(function() SPRB_Inv(propertiesRF, "Collision", postCcOn) end) end
         task.wait(0.05)
+        SPRB_stMark(string.format("ankor+carpisma acma (%d/%d/%d)", #postAnchorOn, #postAnchorOff, #postCcOn))
 
         local postTranspGroups = {}
         local postShadowGroups = {}
@@ -15354,10 +16625,27 @@ local function pasteBuild(buildData, statusCb)
                 end
             end
         end
-        for valKey, blocks in pairs(postTranspGroups) do
-            if #blocks > 0 then pcall(function() SPRB_Inv(propertiesRF, "Transparency", blocks, valKey) end) end
-            task.wait(0.05)
+        SPRB_stMark("tarama2")
+        local SPRB_tg, SPRB_tb = 0, 0
+        do
+            -- SPRB 56: gruplar sirayla beklenmez (kisa aralikla gider, en fazla 15 sn cevap beklenir)
+            local live = 0
+            for valKey, blocks in pairs(postTranspGroups) do
+                if #blocks > 0 and not stopBuild then
+                    SPRB_tg = SPRB_tg + 1
+                    SPRB_tb = SPRB_tb + #blocks
+                    live = live + 1
+                    task.spawn(function()
+                        pcall(function() SPRB_Inv(propertiesRF, "Transparency", blocks, valKey) end)
+                        live = live - 1
+                    end)
+                    task.wait(0.03)
+                end
+            end
+            local tw = tick()
+            while live > 0 and tick() - tw < 15 and not stopBuild do task.wait(0.05) end
         end
+        SPRB_stMark(string.format("saydamlik (%d grup, %d blok)", SPRB_tg, SPRB_tb))
         SPRB_Log(string.format("golge: degismesi gereken %d / %d blok (digerleri zaten dogru, gonderilmedi)", SPRB_shNeed, SPRB_shAll))
         -- SPRB 49: golge istegi parcalara bolunur (sunucudan 50 bin degisiklik bir anda gelip donmasin)
         do
@@ -15381,14 +16669,28 @@ local function pasteBuild(buildData, statusCb)
             while live > 0 and tick() - tw < 6 and not stopBuild do task.wait(0.05) end
             if nP > 0 then SPRB_Log(string.format("golge: %d parca (%d'erli), %.1f sn%s", nP, cn, tick() - ts, live > 0 and (" | cevap bekleyen " .. live) or "")) end
         end
+        SPRB_stMark("golge")
         if #postCcOff > 0 then
-            for i = 1, #postCcOff, 50 do
+            -- SPRB 55: 50'serli sirali istek yerine 2000'erli parcalar, cevap beklemeden (aralarinda 0.15 sn)
+            local cn = math.clamp(math.floor(tonumber(SPRB_ChunkN) or 2000), 200, 50000)
+            local live, nP = 0, 0
+            for i = 1, #postCcOff, cn do
+                if stopBuild then break end
                 local chunk = {}
-                for j = i, math.min(i + 49, #postCcOff) do chunk[#chunk+1] = postCcOff[j] end
-                pcall(function() SPRB_Inv(propertiesRF, "Collision", chunk) end)
+                for j = i, math.min(i + cn - 1, #postCcOff) do chunk[#chunk+1] = postCcOff[j] end
+                live = live + 1
+                nP = nP + 1
+                task.spawn(function()
+                    pcall(function() SPRB_Inv(propertiesRF, "Collision", chunk) end)
+                    live = live - 1
+                end)
+                task.wait(0.15)
             end
-            task.wait(0.1)
+            local tw = tick()
+            while live > 0 and tick() - tw < 15 and not stopBuild do task.wait(0.05) end
+            SPRB_stMark(string.format("carpisma kapatma (%d blok, %d parca%s)", #postCcOff, nP, live > 0 and (", cevap bekleyen " .. live) or ""))
         end
+        SPRB_Log("son ayarlar adimlari: " .. table.concat(SPRB_stT, " | "))
         updProg("Properties applied", 99)
     end
 
@@ -15507,6 +16809,43 @@ local function pasteBuild(buildData, statusCb)
             activatePistonViaQueue(pd.block, pd.SPRB_btn)
             if SPRB_WaitPiston(pd.block, pd.SPRB_rel0) then duzeltilen = duzeltilen + 1 end
         end
+        -- SPRB 61: hizli basmada hic kipirdamayan pistonlara sunucu bosken bir kez daha basilir
+        --          (acildigi gorulene ya da kipirdayana basilmaz: basmak pistonu tersine cevirir)
+        do
+            local den = {}
+            for _, pd in ipairs(SPRB_PList) do
+                if pd.block and pd.block.Parent and not pd.SPRB_open and pd.SPRB_rel0 and (pd.SPRB_np or 0) > 0
+                    and SPRB_PistonForward(pd.block) == nil then
+                    local r = SPRB_PistonRel(pd.block)
+                    if r and (r - pd.SPRB_rel0).Magnitude <= 0.05 then den[#den + 1] = pd end
+                end
+            end
+            if #den > 0 and not SPRB_PEndRetry then
+                SPRB_Log(string.format("sonda ikinci deneme kapali: %d piston acilmamis olabilir (secenekten acilabilir)", #den))
+            end
+            if #den > 0 and not stopBuild and SPRB_PEndRetry then
+                updProg("Piston ikinci deneme (" .. #den .. ")...", 99)
+                for i, pd in ipairs(den) do
+                    if stopBuild then break end
+                    activatePistonViaQueue(pd.block, pd.SPRB_btn)
+                    pd.SPRB_np = (pd.SPRB_np or 0) + 1
+                    if i % 10 == 0 then task.wait(0.03) end
+                end
+                local tw, ac = tick(), 0
+                repeat
+                    task.wait(0.2)
+                    ac = 0
+                    for _, pd in ipairs(den) do
+                        if not pd.SPRB_open then
+                            local r = pd.block and pd.block.Parent and SPRB_PistonRel(pd.block)
+                            if r and (r - pd.SPRB_rel0).Magnitude > 0.2 then pd.SPRB_open = true end
+                        end
+                        if pd.SPRB_open then ac = ac + 1 end
+                    end
+                until ac == #den or tick() - tw >= 3 or stopBuild
+                SPRB_Log(string.format("piston ikinci deneme: %d / %d piston acildi (%.1f sn, hizli basmada hic kipirdamayanlar)", ac, #den, tick() - tw))
+            end
+        end
         SPRB_Log(string.format("son piston kontrolu: %d acik, %d kapali (%d yeniden acildi), %d olculemedi", acik, kapali, duzeltilen, olcmez))
     end
     if not stopBuild and SPRB_NoLocal() and #allStyled > 0 then
@@ -15517,6 +16856,101 @@ local function pasteBuild(buildData, statusCb)
         updProg("Verifying " .. #allStyled .. " blocks...", 99)
         local okv, ev = pcall(SPRB_VerifyBuild, allStyled, total, function(msg) updProg(msg, 99) end)
         if not okv then SPRB_Log("DOGRULAMA HATASI: " .. tostring(ev)) end
+    end
+    -- SPRB 61: baglama en sonda: koyma, boya, son ayarlar ve piston kontrolu bittikten sonra
+    -- SPRB 66: piston olcumu (ucun govdeye gore yeri; Forward bu oyunda bos)
+    local function SPRB_pMeasure()
+        local ac, kap, olc = 0, 0, 0
+        for _, pd in ipairs(SPRB_PList or {}) do
+            local r = pd.block and pd.block.Parent and pd.SPRB_rel0 and SPRB_PistonRel(pd.block)
+            if r then
+                if (r - pd.SPRB_rel0).Magnitude > 0.2 then ac = ac + 1 else kap = kap + 1 end
+            else
+                olc = olc + 1
+            end
+        end
+        return ac, kap, olc
+    end
+    if not stopBuild then
+        SPRB_Log("baglama: en sonda (koyma, boya, son ayarlar ve piston kontrolu bitti)")
+        local nP = #(SPRB_PList or {})
+        local a0, _, o0 = SPRB_pMeasure()
+        applyBindTables(allStyled, 99, 99)
+        if nP > 0 and not stopBuild then
+            task.wait(0.6)
+            local a1, _, o1 = SPRB_pMeasure()
+            SPRB_Log(string.format("piston olcumu: baglamadan once acik %d/%d, baglamadan sonra acik %d/%d%s",
+                a0, nP, a1, nP, (o0 + o1 > 0) and (" | olculemeyen " .. o1) or ""))
+            -- SPRB 66: baglanan piston switch'in durumunu alir (yeni switch kapali). Acik olmasi gereken
+            --          pistonlarin switch'ine oyunun kendi "acik" mesaji gonderilir.
+            -- BindTable kontrol blogunda durur, satirlar hedefi gosterir: {hedefID, BindUp/..., tus}
+            local swInfo, swOrder, vOf = {}, {}, {}
+            for _, e in ipairs(allStyled) do if e.block then vOf[e.block] = e.v end end
+            local function addT(c, t)
+                local s = swInfo[c]
+                if not s then s = {open = {}, closed = 0, other = 0, seen = {}} swInfo[c] = s swOrder[#swOrder + 1] = c end
+                if s.seen[t] then return end
+                s.seen[t] = true
+                local tv = vOf[t]
+                local ld = tv and tv.NumberValues and tv.NumberValues.LastDirection
+                if t.Name == "Piston" and ld == 1 then s.open[#s.open + 1] = t
+                elseif t.Name == "Piston" then s.closed = s.closed + 1
+                else s.other = s.other + 1 end
+            end
+            for _, e in ipairs(allStyled) do
+                local b = e.block
+                local bt = b and e.v and e.v.BindTable
+                if type(bt) == "table" and b.Parent then
+                    for _, row in pairs(bt) do
+                        if type(row) == "table" then
+                            local o = placedById[row[1]] or placedById[tostring(row[1])]
+                            if o and o.Parent then
+                                if b.Name:find("Switch") then addT(b, o)          -- switch -> hedef
+                                elseif o.Name:find("Switch") then addT(o, b) end  -- hedef -> switch (ters bicim)
+                            end
+                        end
+                    end
+                end
+            end
+            local ils = ReplicatedStorage:FindFirstChild("InputLocalScript")
+            local qrf = ils and ils:FindFirstChild("QueueBlocksRequest")
+            local ch = LocalPlayer.Character or Character
+            local nOn, nSkip, nPist = 0, 0, 0
+            for _, c in ipairs(swOrder) do
+                if stopBuild then break end
+                local s = swInfo[c]
+                if #s.open > 0 then
+                    if s.closed > 0 or s.other > 0 then
+                        nSkip = nSkip + 1
+                        SPRB_Log(string.format("switch acma atlandi: %s (acik olmasi gereken %d piston, kapali kalacak %d piston, baska %d blok bagli)",
+                            c.Name, #s.open, s.closed, s.other))
+                    elseif qrf and ch then
+                        pcall(function() qrf:FireServer({{c, true, false, false, ch, true, false, true, true}}) end)
+                        task.wait(0.03)
+                        local pl = {}
+                        for _, p in ipairs(s.open) do pl[#pl + 1] = {p, true, false, c, ch, true, false, true, true, false} end
+                        pcall(function() qrf:FireServer(pl) end)
+                        nOn = nOn + 1
+                        nPist = nPist + #s.open
+                        task.wait(0.05)
+                    end
+                end
+            end
+            if nOn > 0 then
+                local tw = tick()
+                repeat task.wait(0.2) until (SPRB_pMeasure()) >= nP or tick() - tw > 2.5 or stopBuild
+                local a2 = SPRB_pMeasure()
+                SPRB_Log(string.format("switch acma: %d switch 'acik' yapildi, %d piston icin 'ac' gonderildi, %d switch atlandi | sonra acik %d/%d (%.1f sn)",
+                    nOn, nPist, nSkip, a2, nP, tick() - tw))
+            else
+                SPRB_Log(string.format("switch acma: acilacak switch yok (atlanan %d)", nSkip))
+            end
+        end
+    end
+    if not stopBuild and SPRB_PList and #SPRB_PList > 0 then
+        -- SPRB 58: acik olmasi gereken pistonlar 20 sn yesil parlar (sadece bu ekranda)
+        local okg, ng = pcall(SPRB_PistonGlow, SPRB_PList, 20)
+        SPRB_Log(okg and string.format("acik piston parlamasi: %d piston, 20 sn (sadece bu ekranda)", ng or 0) or ("acik piston parlamasi hata: " .. tostring(ng)))
     end
     SPRB_PList = nil
     updProg(stopBuild and "Stopped" or "Done! " .. total .. " blocks", 100)
@@ -15570,6 +17004,7 @@ local function createPreview(buildData, selBlock)
     local tok = SPRB_PrevTok
     local sc = Settings.buildScale
     local off = Vector3.new(Settings.buildOffsetX, Settings.buildOffsetY, Settings.buildOffsetZ)
+    SPRB_PrevOff, SPRB_PrevZone, SPRB_PrevShiftW = off, myZone, Vector3.new(0, 0, 0)   -- SPRB 82
     local targetT = Settings.previewTransparency
     -- SPRB 45: once butun bloklar listelenir, asagidan yukari siralanir
     local items = {}
@@ -15586,6 +17021,7 @@ local function createPreview(buildData, selBlock)
         end
     end
     table.sort(items, function(a, b) return a.y < b.y end)
+    SPRB_PrevCreating = tok   -- SPRB 83
     previewActive = true   -- yuklenirken Preview'e basmak iptal eder
     if updatePreviewButtonGlobal then updatePreviewButtonGlobal() end
     local offs = {}   -- tur basina bir kez: parcalarin PPart'a gore yeri (GetDescendants sirasiyla)
@@ -15604,12 +17040,12 @@ local function createPreview(buildData, selBlock)
                 end
                 offs[it.n] = o
             end
-            local worldCF = it.cf
+            local worldCF = it.cf + (SPRB_PrevShiftW or Vector3.new(0, 0, 0))   -- SPRB 82: kurulurken kaydirildiysa
             pp.CFrame = worldCF
             for i, d in ipairs(desc) do
                 if d:IsA("BasePart") or d:IsA("UnionOperation") then
                     if d ~= pp and o[i] then pcall(function() d.CFrame = worldCF * o[i] end) end
-                    d.Transparency = targetT
+                    if d.Transparency < 1 then d.Transparency = 0 end   -- SPRB 79: tam gorunur (oyunda gizli ic parca gizli kalir)
                     d.CanCollide = false
                     d.Anchored = true
                     pcall(function() d.CastShadow = false end)
@@ -15620,12 +17056,22 @@ local function createPreview(buildData, selBlock)
             if rawSize and rawSize ~= "" then pcall(function() pp.Size = strV3(rawSize) * sc end) end
             local rawCol = bi.Col or bi.Color or bi.color or bi.col
             if rawCol and rawCol ~= "" then pcall(function() pp.Color = strCol(tostring(rawCol)) end) end
-            pp.Transparency = targetT
+            if pp.Transparency < 1 then pp.Transparency = 0 end   -- SPRB 79
             pp.CanCollide = false
             pp.Anchored = true
             pcall(function() pp.CastShadow = false end)
             pb.Name = it.n
             pb.Parent = PreviewFolder
+            if SPRB_PrevOutline74 and created < 4000 then   -- SPRB 74b: blok cercevesi (en fazla 4000 blok)
+                pcall(function()
+                    local sbx = Instance.new("SelectionBox")
+                    sbx.Adornee = pp
+                    sbx.LineThickness = 0.03
+                    sbx.Color3 = Color3.fromRGB(255, 255, 255)
+                    sbx.Transparency = 0.45
+                    sbx.Parent = pb
+                end)
+            end
             if selBlock and it.n == selBlock then
                 local hl = Instance.new("Highlight")
                 hl.Adornee = pp
@@ -15642,7 +17088,7 @@ local function createPreview(buildData, selBlock)
             pb:Destroy()
         end
         -- kare butcesi: ~6 ms is, sonra bir kare bekle (FPS sabit kalsin)
-        if os.clock() - tFrame > 0.006 then
+        if os.clock() - tFrame > 0.006 * (tonumber(SPRB_PrevSpeed74) or 1) then   -- SPRB 74b: on izleme hizi
             if os.clock() - tStat > 0.25 then
                 tStat = os.clock()
                 pcall(setStatus, string.format("  Preview %d / %d", created, #items))
@@ -15652,9 +17098,68 @@ local function createPreview(buildData, selBlock)
         end
     end
     pcall(setStatus, string.format("  Preview %d blocks", created))
+    if SPRB_PrevCreating == tok then SPRB_PrevCreating = nil end   -- SPRB 83
     if updatePreviewButtonGlobal then updatePreviewButtonGlobal() end
     if updateBlocksDisplayGlobal then updateBlocksDisplayGlobal() end
     return true
+end
+
+-- SPRB 82: konum degisince onizleme yeniden kurulmaz, var olan parcalar kaydirilir
+SPRB_PreviewShift = function()
+    if not previewActive or not SPRB_PrevOff or not SPRB_PrevZone or not SPRB_PrevZone.Parent then return false end
+    local off = Vector3.new(Settings.buildOffsetX, Settings.buildOffsetY, Settings.buildOffsetZ)
+    local d = off - SPRB_PrevOff
+    if d.Magnitude < 1e-6 then return true end
+    local w = SPRB_PrevZone.CFrame:VectorToWorldSpace(d)
+    SPRB_PrevOff = off
+    SPRB_PrevShiftW = (SPRB_PrevShiftW or Vector3.new(0, 0, 0)) + w
+    local parts, cfs = {}, {}
+    for _, m in ipairs(PreviewFolder:GetChildren()) do
+        for _, p in ipairs(m:GetDescendants()) do
+            if p:IsA("BasePart") then parts[#parts + 1] = p cfs[#cfs + 1] = p.CFrame + w end
+        end
+    end
+    local ok = pcall(function() workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged) end)
+    if ok and parts[1] then ok = (parts[1].CFrame.Position - cfs[1].Position).Magnitude < 1e-3 end
+    if not ok then for i, p in ipairs(parts) do pcall(function() p.CFrame = cfs[i] end) end end
+    return true
+end
+
+-- SPRB 83: onizleme tek parca gibi dondurulur (yeniden kurulmaz).
+-- pivotB: yapi uzayinda donme merkezi, dRot: yapi uzayinda donme, minYB: en alt Y (yapi uzayi). Donus: true, dikey kayma (yapi uzayi)
+SPRB_PreviewRotate = function(pivotB, dRot, minYB)
+    if not previewActive or SPRB_PrevCreating or not SPRB_PrevOff or not SPRB_PrevZone or not SPRB_PrevZone.Parent then return false end
+    local sc = Settings.buildScale
+    local zcf = SPRB_PrevZone.CFrame
+    local zr = zcf - zcf.Position
+    local pW = zcf:PointToWorldSpace(pivotB * sc + SPRB_PrevOff)
+    local T = CFrame.new(pW) * (zr * dRot * zr:Inverse()) * CFrame.new(-pW)
+    local parts, cfs = {}, {}
+    local minY = math.huge
+    for _, m in ipairs(PreviewFolder:GetChildren()) do
+        for _, p in ipairs(m:GetDescendants()) do
+            if p:IsA("BasePart") then
+                local c = T * p.CFrame
+                parts[#parts + 1] = p cfs[#cfs + 1] = c
+                if p.Name == "PPart" then
+                    local lc = zcf:ToObjectSpace(c)
+                    local _, ly, _, r00, r01, r02, r10, r11, r12 = lc:GetComponents()
+                    local h = p.Size / 2
+                    local ey = math.abs(r10) * h.X + math.abs(r11) * h.Y + math.abs(r12) * h.Z
+                    if ly - ey < minY then minY = ly - ey end
+                end
+            end
+        end
+    end
+    if #parts == 0 then return false end
+    local dy = 0
+    if minY < math.huge then dy = (minYB * sc + SPRB_PrevOff.Y) - minY end
+    local up = zr:VectorToWorldSpace(Vector3.new(0, dy, 0))
+    for i = 1, #cfs do cfs[i] = cfs[i] + up end
+    local ok = pcall(function() workspace:BulkMoveTo(parts, cfs, Enum.BulkMoveMode.FireCFrameChanged) end)
+    if ok and parts[1] then ok = (parts[1].CFrame.Position - cfs[1].Position).Magnitude < 1e-3 end
+    if not ok then for i, p in ipairs(parts) do pcall(function() p.CFrame = cfs[i] end) end end
+    return true, dy / sc
 end
 
 local function updateSelectionHighlight(blockName)
@@ -15928,12 +17433,5008 @@ local Lang = {
 
 
 
+-- ======================================================================
+-- SPRB 74: yeni arayuz (Mr.Luk). Eski arayuz gizli olarak kurulur, butun
+-- isler onun dugmeleri / listeleri uzerinden yapilir (SPRB_W74B / D / N).
+-- Yeni arayuz kurulamazsa eski arayuz acilir.
+-- ======================================================================
+SPRB_W74B = SPRB_W74B or {}
+SPRB_W74D = SPRB_W74D or {}
+SPRB_W74N = SPRB_W74N or {}
+SPRB_R74 = SPRB_R74 or {}
+
+function SPRB_UI74_Create(ScreenGui)
+    local U = {pages = {}, builders = {}, conns = {}, navBtns = {}, theme = (Settings.theme74 == "light") and "light" or "dark"}
+    U.th = setmetatable({}, {__mode = "k"})
+    local PAL = {
+        dark = {page = "#141416", panel = "#1e1e20", card = "#2a2a2d", line = "#3a3a3e", text = "#f2f2f4", muted = "#a6a6ad",
+            soft = "#333337", pri = "#f2f2f4", priText = "#1d1d1f", dis = "#4a4a4e", disText = "#8a8a90", okBg = "#2f5a3f",
+            okText = "#e6f6ec", warnBg = "#5a4a36", warnText = "#f6e7d2", bar = "#3a3a3e", barFill = "#f2f2f4", green = "#3fbf6a",
+            brand = "#F5C542", orange = "#e0a23a"},
+        light = {page = "#e9e9ec", panel = "#f0f0f3", card = "#ffffff", line = "#dcdce1", text = "#1d1d1f", muted = "#5f5f66",
+            soft = "#e4e4e9", pri = "#1d1d1f", priText = "#ffffff", dis = "#c9c9ce", disText = "#6b6b72", okBg = "#e7f4eb",
+            okText = "#1f7a3d", warnBg = "#fbf3e6", warnText = "#8a5a12", bar = "#e1e1e5", barFill = "#1d1d1f", green = "#22994a",
+            brand = "#8a6200", orange = "#b8720f"},
+    }
+    for _, p in pairs(PAL) do
+        for k, v in pairs(p) do
+            p[k] = Color3.fromRGB(tonumber(v:sub(2, 3), 16), tonumber(v:sub(4, 5), 16), tonumber(v:sub(6, 7), 16))
+        end
+    end
+    local function T(k) return PAL[U.theme][k] or PAL.dark.text end
+    -- tema: her nesnenin hangi rengi kullandigi kaydedilir, tema degisince yeniden boyanir
+    local function th(inst, map)
+        U.th[inst] = map
+        for prop, key in pairs(map) do pcall(function() inst[prop] = T(key) end) end
+        return inst
+    end
+    local function applyTheme()
+        for inst, map in pairs(U.th) do
+            for prop, key in pairs(map) do pcall(function() inst[prop] = T(key) end) end
+        end
+    end
+    -- SPRB 86: dil. Her yazi ilk (Turkce) hali ile kaydedilir; ekrana secili dildeki karsiligi yazilir.
+    -- Kod bir yaziya sonradan Turkce metin atarsa o da yakalanip cevrilir. Kutulara yazilan metne dokunulmaz.
+    U.dil = (Settings.lang74 == "en" or Settings.lang74 == "es") and Settings.lang74 or "tr"
+    U.tx = setmetatable({}, {__mode = "k"})
+    local function Ld(str) if SPRB_L then local ok, r = pcall(SPRB_L, str, U.dil) if ok and r then return r end end return str end
+    local function dilBagla(o, cls)
+        local okL = (cls == "TextLabel" or cls == "TextButton")
+        if okL then
+            local d = {src = o.Text, son = nil}
+            U.tx[o] = d
+            local t = Ld(d.src) d.son = t
+            if t ~= o.Text then o.Text = t end
+            o:GetPropertyChangedSignal("Text"):Connect(function()
+                if o.Text ~= d.son then
+                    d.src = o.Text
+                    local t2 = Ld(d.src) d.son = t2
+                    if t2 ~= o.Text then o.Text = t2 end
+                end
+            end)
+        elseif cls == "TextBox" then
+            local d = {ph = o.PlaceholderText}
+            U.tx[o] = d
+            o.PlaceholderText = Ld(d.ph)
+        end
+    end
+    local function new(class, props, parent)
+        local o = Instance.new(class)
+        for k, v in pairs(props or {}) do o[k] = v end
+        if class == "TextLabel" or class == "TextButton" or class == "TextBox" then pcall(dilBagla, o, class) end
+        if parent then o.Parent = parent end
+        return o
+    end
+    -- dili degistir: kayitli butun yazilar yeniden cevrilir (scripti yeniden acmaya gerek yok)
+    function U.setDil(kod)
+        U.dil = (kod == "en" or kod == "es") and kod or "tr"
+        Settings.lang74 = U.dil pcall(saveSettings)
+        for o, d in pairs(U.tx) do
+            pcall(function()
+                if d.src ~= nil then local t = Ld(d.src) d.son = t o.Text = t end
+                if d.ph ~= nil then o.PlaceholderText = Ld(d.ph) end
+            end)
+        end
+        for _, f in ipairs(U.onDil or {}) do pcall(f) end
+    end
+    U.onDil = {}
+    local function corner(o, r) new("UICorner", {CornerRadius = UDim.new(0, r or 10)}, o) return o end
+    -- SPRB 74c: suslemelik ince cizgiler cizilmez (kartlar arka plan rengiyle ayrilir); sadece kutularda ve secili ogede gercek cizgi
+    local function stroke(o, key, t, force)
+        if key == "line" and not force then return {Enabled = false} end
+        local s = new("UIStroke", {Thickness = t or 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+        th(s, {Color = key or "line"})
+        return s
+    end
+    local function pad(o, l, t, r, b)
+        new("UIPadding", {PaddingLeft = UDim.new(0, l), PaddingTop = UDim.new(0, t or l), PaddingRight = UDim.new(0, r or l), PaddingBottom = UDim.new(0, b or t or l)}, o)
+        return o
+    end
+    local function vlist(o, gap)
+        return new("UIListLayout", {FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, gap or 0), SortOrder = Enum.SortOrder.LayoutOrder}, o)
+    end
+    local function hlist(o, gap, valign)
+        return new("UIListLayout", {FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, gap or 0), SortOrder = Enum.SortOrder.LayoutOrder,
+            VerticalAlignment = valign or Enum.VerticalAlignment.Center}, o)
+    end
+    U.order = 0
+    local function nextOrder() U.order = U.order + 1 return U.order end
+    local function frame(parent, size, bgKey, props)
+        local f = new("Frame", {Size = size or UDim2.new(1, 0, 0, 0), BorderSizePixel = 0, BackgroundTransparency = bgKey and 0 or 1, LayoutOrder = nextOrder()}, parent)
+        if bgKey then th(f, {BackgroundColor3 = bgKey}) end
+        for k, v in pairs(props or {}) do f[k] = v end
+        return f
+    end
+    local function text(parent, str, size, key, font, props)
+        local l = new("TextLabel", {BackgroundTransparency = 1, Text = str or "", TextSize = size or 12, Font = font or Enum.Font.Gotham,
+            TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, Size = UDim2.new(1, 0, 0, (size or 12) + 4),
+            LayoutOrder = nextOrder(), TextWrapped = false}, parent)
+        th(l, {TextColor3 = key or "text"})
+        for k, v in pairs(props or {}) do l[k] = v end
+        return l
+    end
+    local function wraptext(parent, str, size, key)
+        return text(parent, str, size or 11, key or "muted", Enum.Font.Gotham, {TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), TextYAlignment = Enum.TextYAlignment.Top})
+    end
+    local function label(parent, str) return text(parent, str, 11, "text", Enum.Font.GothamBold) end
+    -- dugme: kind = "pri" | "sec" | "ghost"
+    local function button(parent, str, kind, size, onClick)
+        local b = new("TextButton", {Size = size or UDim2.new(1, 0, 0, 40), BorderSizePixel = 0, AutoButtonColor = false, Text = str or "",
+            TextSize = 12, Font = (kind == "pri") and Enum.Font.GothamBold or Enum.Font.GothamMedium, LayoutOrder = nextOrder()}, parent)
+        corner(b, 10)
+        b:SetAttribute("kind", kind or "sec")
+        local s = nil
+        if kind == "pri" then th(b, {BackgroundColor3 = "pri", TextColor3 = "priText"})
+        elseif kind == "ghost" then b.BackgroundTransparency = 1 th(b, {TextColor3 = "text"})
+        else th(b, {BackgroundColor3 = "soft", TextColor3 = "text"}) s = stroke(b, "line") end
+        b.MouseButton1Click:Connect(function()
+            if b:GetAttribute("off") then return end
+            if onClick then task.spawn(onClick) end
+        end)
+        return b
+    end
+    local function setEnabled(b, on)
+        b:SetAttribute("off", not on)
+        if b:GetAttribute("kind") == "pri" then
+            th(b, on and {BackgroundColor3 = "pri", TextColor3 = "priText"} or {BackgroundColor3 = "dis", TextColor3 = "disText"})
+        end
+    end
+    local function textbox(parent, str, ph, size)
+        local tb = new("TextBox", {Size = size or UDim2.new(1, 0, 0, 40), BorderSizePixel = 0, BackgroundTransparency = 1, Text = str or "",
+            PlaceholderText = ph or "", TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left,
+            ClearTextOnFocus = false, LayoutOrder = nextOrder()}, parent)
+        th(tb, {TextColor3 = "text", PlaceholderColor3 = "muted"})
+        corner(tb, 10)
+        stroke(tb, "line", nil, true)
+        pad(tb, 12, 0)
+        return tb
+    end
+    local function card(parent, gap, padding)
+        local c = frame(parent, UDim2.new(1, 0, 0, 0), "card", {AutomaticSize = Enum.AutomaticSize.Y})
+        corner(c, 10)
+        stroke(c, "line")
+        pad(c, padding or 12)
+        vlist(c, gap or 10)
+        return c
+    end
+    -- iki ucu dolu satir (sol yazi, sag yazi)
+    local function kv(parent, k, v, size, vkey)
+        local r = frame(parent, UDim2.new(1, 0, 0, (size or 12) + 6))
+        local a = text(r, k, size or 12, "text")
+        local b = text(r, v, size or 12, vkey or "muted", nil, {TextXAlignment = Enum.TextXAlignment.Right})
+        a.Size = UDim2.new(1, 0, 1, 0) b.Size = UDim2.new(1, 0, 1, 0)
+        return r, a, b
+    end
+    local function divider(parent) return frame(parent, UDim2.new(1, 0, 0, 1), "line") end
+    local function bar(parent)
+        local bg = frame(parent, UDim2.new(1, 0, 0, 6), "bar")
+        corner(bg, 3)
+        local fill = frame(bg, UDim2.new(0, 0, 1, 0), "barFill")
+        corner(fill, 3)
+        return bg, fill
+    end
+    -- cizgi ile simge cizimi (24 birimlik izgara)
+    local function line(parent, s, x1, y1, x2, y2, w, key)
+        local dx, dy = (x2 - x1) * s, (y2 - y1) * s
+        local len = math.sqrt(dx * dx + dy * dy) + (w or 1.7) * s
+        local f = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Size = UDim2.new(0, len, 0, math.max(1, (w or 1.7) * s)),
+            Position = UDim2.new(0, (x1 + x2) / 2 * s, 0, (y1 + y2) / 2 * s), Rotation = math.deg((math.atan2 or math.atan)(dy, dx))}, parent)
+        th(f, {BackgroundColor3 = key})
+        corner(f, 99)
+        return f
+    end
+    local function ring(parent, s, cx, cy, rx, ry, w, key, fillKey)
+        local f = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Size = UDim2.new(0, rx * 2 * s, 0, (ry or rx) * 2 * s),
+            Position = UDim2.new(0, cx * s, 0, cy * s), BackgroundTransparency = fillKey and 0 or 1}, parent)
+        if fillKey then th(f, {BackgroundColor3 = fillKey}) end
+        corner(f, 999)
+        local st = new("UIStroke", {Thickness = math.max(1, (w or 1.7) * s)}, f)
+        th(st, {Color = key})
+        return f
+    end
+    local function rect(parent, s, x, y, w2, h2, r, w, key)
+        local f = new("Frame", {BorderSizePixel = 0, BackgroundTransparency = 1, Size = UDim2.new(0, w2 * s, 0, h2 * s), Position = UDim2.new(0, x * s, 0, y * s)}, parent)
+        corner(f, r * s)
+        local st = new("UIStroke", {Thickness = math.max(1, (w or 1.7) * s)}, f)
+        th(st, {Color = key})
+        return f
+    end
+    local function poly(parent, s, pts, w, key, closed)
+        for i = 1, #pts - 1 do line(parent, s, pts[i][1], pts[i][2], pts[i + 1][1], pts[i + 1][2], w, key) end
+        if closed then line(parent, s, pts[#pts][1], pts[#pts][2], pts[1][1], pts[1][2], w, key) end
+    end
+    local function icon(parent, kind, size, key, props)
+        local s = size / 24
+        local f = new("Frame", {Size = UDim2.new(0, size, 0, size), BackgroundTransparency = 1, LayoutOrder = nextOrder()}, parent)
+        for k, v in pairs(props or {}) do f[k] = v end
+        key = key or "text"
+        if kind == "hub" then
+            rect(f, s, 4, 4, 6.5, 6.5, 1.8, 1.7, key) rect(f, s, 13.5, 4, 6.5, 6.5, 1.8, 1.7, key)
+            rect(f, s, 4, 13.5, 6.5, 6.5, 1.8, 1.7, key) rect(f, s, 13.5, 13.5, 6.5, 6.5, 1.8, 1.7, key)
+        elseif kind == "yapi" or kind == "cube" then
+            poly(f, s, {{12, 3.2}, {19.8, 7.6}, {19.8, 16.4}, {12, 20.8}, {4.2, 16.4}, {4.2, 7.6}}, 1.7, key, true)
+            line(f, s, 4.4, 7.7, 12, 12, 1.7, key) line(f, s, 19.6, 7.7, 12, 12, 1.7, key) line(f, s, 12, 12, 12, 20.6, 1.7, key)
+        elseif kind == "kaydet" then
+            line(f, s, 12, 4, 12, 14, 1.7, key) line(f, s, 8, 10.5, 12, 14.5, 1.7, key) line(f, s, 16, 10.5, 12, 14.5, 1.7, key)
+            line(f, s, 5, 15.5, 5, 19.5, 1.7, key) line(f, s, 5, 20, 19, 20, 1.7, key) line(f, s, 19, 15.5, 19, 19.5, 1.7, key)
+        elseif kind == "sekil" then
+            ring(f, s, 7.5, 7.5, 3.5, 3.5, 1.7, key) rect(f, s, 13, 4, 7, 7, 1.5, 1.7, key)
+            poly(f, s, {{12, 13.5}, {16.5, 20.5}, {7.5, 20.5}}, 1.7, key, true)
+        elseif kind == "resim" then
+            rect(f, s, 3.5, 4.5, 17, 15, 2.2, 1.7, key) ring(f, s, 9, 9.5, 1.8, 1.8, 1.5, key)
+            poly(f, s, {{4, 18}, {10, 12.5}, {13.5, 15.5}, {16, 13.5}, {20, 17.5}}, 1.6, key)
+        elseif kind == "ayar" then
+            line(f, s, 4, 7, 12.6, 7, 1.7, key) line(f, s, 17.4, 7, 20, 7, 1.7, key)
+            line(f, s, 4, 17, 6.6, 17, 1.7, key) line(f, s, 11.4, 17, 20, 17, 1.7, key)
+            ring(f, s, 15, 7, 2.2, 2.2, 1.7, key) ring(f, s, 9, 17, 2.2, 2.2, 1.7, key)
+        elseif kind == "saat" then
+            ring(f, s, 12, 12, 8.5, 8.5, 1.8, key) line(f, s, 12, 12, 12, 7, 1.8, key) line(f, s, 12, 12, 15.5, 13.5, 1.8, key)
+        elseif kind == "client" then
+            ring(f, s, 12, 8, 3.8, 3.8, 1.7, key) rect(f, s, 5, 14.5, 14, 6.5, 3.2, 1.7, key)
+        elseif kind == "altin" then
+            ring(f, s, 12, 12, 8.5, 8.5, 1.7, key) ring(f, s, 12, 12, 4.6, 4.6, 1.5, key)
+            line(f, s, 12, 9.6, 12, 14.4, 1.5, key)
+        elseif kind == "ay" then
+            ring(f, s, 12, 12, 7.5, 7.5, 1.7, key)
+            local cut = ring(f, s, 15.5, 8.5, 6, 6, 1.7, key, "soft")
+            cut.ZIndex = f.ZIndex + 1
+        elseif kind == "x" then
+            line(f, s, 7, 7, 17, 17, 1.8, key) line(f, s, 17, 7, 7, 17, 1.8, key)
+        elseif kind == "ara" then
+            ring(f, s, 11, 11, 6, 6, 1.8, key) line(f, s, 15.5, 15.5, 20, 20, 1.8, key)
+        elseif kind == "check" then
+            poly(f, s, {{5, 12.5}, {10, 17}, {19, 7}}, 2.4, key)
+        elseif kind == "down" then
+            poly(f, s, {{6, 9}, {12, 15}, {18, 9}}, 1.8, key)
+        elseif kind == "up" then
+            line(f, s, 12, 5, 12, 19, 1.8, key) poly(f, s, {{6.5, 10.5}, {12, 5}, {17.5, 10.5}}, 1.8, key)
+        elseif kind == "dn" then
+            line(f, s, 12, 5, 12, 19, 1.8, key) poly(f, s, {{6.5, 13.5}, {12, 19}, {17.5, 13.5}}, 1.8, key)
+        elseif kind == "left" then
+            line(f, s, 5, 12, 19, 12, 1.8, key) poly(f, s, {{10.5, 6.5}, {5, 12}, {10.5, 17.5}}, 1.8, key)
+        elseif kind == "right" then
+            line(f, s, 5, 12, 19, 12, 1.8, key) poly(f, s, {{13.5, 6.5}, {19, 12}, {13.5, 17.5}}, 1.8, key)
+        elseif kind == "fwd" then
+            line(f, s, 6, 18, 18, 6, 1.8, key) poly(f, s, {{10, 6}, {18, 6}, {18, 14}}, 1.8, key)
+        elseif kind == "back" then
+            line(f, s, 18, 6, 6, 18, 1.8, key) poly(f, s, {{6, 10}, {6, 18}, {14, 18}}, 1.8, key)
+        elseif kind == "sphere" then
+            ring(f, s, 12, 12, 7.5, 7.5, 1.6, key) ring(f, s, 12, 12, 7.5, 2.8, 1.2, key)
+        elseif kind == "donut" then
+            ring(f, s, 12, 12, 8.5, 5.5, 1.6, key) ring(f, s, 12, 12, 3.5, 1.8, 1.4, key)
+        elseif kind == "pyramid" then
+            poly(f, s, {{12, 3.5}, {20, 17.5}, {12, 21}, {4, 17.5}}, 1.5, key, true) line(f, s, 12, 3.5, 12, 21, 1.5, key)
+        elseif kind == "cylinder" then
+            ring(f, s, 12, 6, 6.5, 2.5, 1.5, key) ring(f, s, 12, 18, 6.5, 2.5, 1.5, key)
+            line(f, s, 5.5, 6, 5.5, 18, 1.5, key) line(f, s, 18.5, 6, 18.5, 18, 1.5, key)
+        elseif kind == "cone" then
+            line(f, s, 12, 3.5, 5.5, 18, 1.5, key) line(f, s, 12, 3.5, 18.5, 18, 1.5, key) ring(f, s, 12, 18, 6.5, 2.5, 1.5, key)
+        elseif kind == "floors" then
+            rect(f, s, 5, 4, 14, 3.5, 0.8, 1.5, key) rect(f, s, 5, 10.25, 14, 3.5, 0.8, 1.5, key) rect(f, s, 5, 16.5, 14, 3.5, 0.8, 1.5, key)
+        elseif kind == "tornado" then
+            line(f, s, 4, 5, 20, 5, 1.5, key) line(f, s, 6, 9, 18, 9, 1.5, key) line(f, s, 8, 13, 16, 13, 1.5, key)
+            line(f, s, 10, 17, 14, 17, 1.5, key) line(f, s, 11, 20, 13, 20, 1.5, key)
+            line(f, s, 4, 5, 11, 20, 1, key) line(f, s, 20, 5, 13, 20, 1, key)
+        elseif kind == "flower" then
+            for i = 0, 5 do
+                local a = i * math.pi / 3
+                ring(f, s, 12 + math.cos(a) * 6, 12 + math.sin(a) * 6, 3.2, 3.2, 1.3, key)
+            end
+            ring(f, s, 12, 12, 2.5, 2.5, 1.5, key)
+        elseif kind == "tsunami" then
+            line(f, s, 19, 4, 19, 20, 1.6, key) line(f, s, 4, 20, 19, 20, 1.6, key)
+            local px, py = 19, 4
+            for i = 1, 6 do
+                local t = i / 6
+                local nx, ny = 19 - 15 * t, 20 - 16 * (1 - t) ^ 1.55
+                line(f, s, px, py, nx, ny, 1.4, key)
+                px, py = nx, ny
+            end
+        elseif kind == "crystal" then
+            poly(f, s, {{12, 2}, {16, 9}, {14, 21}, {10, 21}, {8, 9}}, 1.5, key, true)
+            poly(f, s, {{5, 10}, {8, 14}, {7, 21}, {4, 21}, {3, 14}}, 1.3, key, true)
+            poly(f, s, {{19, 8}, {21, 13}, {20, 21}, {17, 21}, {16, 13}}, 1.3, key, true)
+        elseif kind == "star" then
+            local pts = {}
+            for i = 0, 9 do
+                local a = -math.pi / 2 + i * math.pi / 5
+                local rr = (i % 2 == 0) and 9 or 4
+                pts[#pts + 1] = {12 + math.cos(a) * rr, 12 + math.sin(a) * rr}
+            end
+            poly(f, s, pts, 1.5, key, true)
+            for i = 0, 4 do
+                local a = -math.pi / 2 + i * 2 * math.pi / 5
+                line(f, s, 12, 12, 12 + math.cos(a) * 9, 12 + math.sin(a) * 9, 1, key)
+            end
+        elseif kind == "gear" then
+            ring(f, s, 12, 12, 6, 6, 1.5, key) ring(f, s, 12, 12, 3, 3, 1.5, key)
+            for i = 0, 7 do
+                local a = i * math.pi / 4
+                line(f, s, 12 + math.cos(a) * 7, 12 + math.sin(a) * 7, 12 + math.cos(a) * 9.2, 12 + math.sin(a) * 9.2, 2.2, key)
+            end
+        end
+        return f
+    end
+    local function fmtN(n)
+        local s = tostring(math.floor((tonumber(n) or 0) + 0.5))
+        local out = s:reverse():gsub("(%d%d%d)", "%1."):reverse()
+        if out:sub(1, 1) == "." then out = out:sub(2) end
+        return out
+    end
+    local function fmtT(sec)
+        sec = math.max(0, math.floor((tonumber(sec) or 0) + 0.5))
+        if sec >= 60 then return string.format("%d dk %d sn", math.floor(sec / 60), sec % 60) end
+        return sec .. " sn"
+    end
+    local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+    local function oldGui(name) return ScreenGui:FindFirstChild(name, true) end
+    local function callBtn(name)
+        local cb = SPRB_W74B[name]
+        if cb then task.spawn(cb) return true end
+        return false
+    end
+
+    -- ------------------------------------------------------------ kok pencere
+    -- SPRB 74c: ince menu (fare ustune gelince genisler), varsayilan sola sabit; simgeye basinca panel yaninda acilir
+    U.PW, U.PH, U.SH, U.SWX = 340, 560, 560, 200   -- SPRB 76: yan menu 8 simge
+    U.root = new("Frame", {Name = "M74_Root", AnchorPoint = Vector2.new(0, 0.5), Size = UDim2.new(0, 52, 0, U.SH), BorderSizePixel = 0,
+        BackgroundTransparency = 1, Active = false, ZIndex = 1}, ScreenGui)
+    U.scale = new("UIScale", {Scale = 1}, U.root)
+    local side = frame(U.root, UDim2.new(0, 52, 0, U.SH), "panel", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), ZIndex = 10, ClipsDescendants = true})
+    corner(side, 12)
+    stroke(side, "line", nil, true)
+    U.holder = frame(U.root, UDim2.new(0, U.PW, 0, U.PH), nil, {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 60, 0.5, 0), Visible = false})
+    -- SPRB 78: blok listesi ekranin sag tarafinda (sol arayuze yapismasin)
+    U.rroot = new("Frame", {Name = "M74_Right", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.new(0, U.PW, 0, U.PH),
+        BorderSizePixel = 0, BackgroundTransparency = 1, Active = false, ZIndex = 1}, ScreenGui)
+    U.rscale = new("UIScale", {Scale = 1}, U.rroot)
+    U.root:GetPropertyChangedSignal("Visible"):Connect(function() U.rroot.Visible = U.root.Visible end)
+    U.root.Destroying:Connect(function() pcall(function() U.rroot:Destroy() end) end)
+    U.blHolder = frame(U.rroot, UDim2.new(0, U.PW, 0, U.PH), "panel", {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Visible = false})
+    corner(U.blHolder, 12)
+    stroke(U.blHolder, "line", nil, true)
+    U.toast = new("TextButton", {Name = "M74_Toast", AnchorPoint = Vector2.new(0, 0), Size = UDim2.new(0, 230, 0, 54), Position = UDim2.new(0, 60, 0.5, -U.SH / 2),
+        BorderSizePixel = 0, AutoButtonColor = false, Text = "", Visible = false, ZIndex = 20}, U.root)
+    th(U.toast, {BackgroundColor3 = "card"}) corner(U.toast, 10) stroke(U.toast, "line", nil, true)
+    local toastT = text(U.toast, "", 12, "text", Enum.Font.GothamMedium, {Position = UDim2.new(0, 14, 0, 9), Size = UDim2.new(1, -20, 0, 16), ZIndex = 21})
+    local toastS = text(U.toast, "", 11, "muted", nil, {Position = UDim2.new(0, 14, 0, 29), Size = UDim2.new(1, -20, 0, 14), ZIndex = 21})
+    function U.showToast(t, s, page)
+        toastT.Text = t toastS.Text = s or ""
+        U.toastPage = page
+        U.toast.Visible = true
+        U.toastTok = (U.toastTok or 0) + 1
+        local tok = U.toastTok
+        task.delay(5, function() if U.toastTok == tok then U.toast.Visible = false end end)
+    end
+    U.toast.MouseButton1Click:Connect(function() U.toast.Visible = false if U.toastPage then U.go(U.toastPage) end end)
+
+    local function vpSize() return (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(1280, 720) end
+    local function pinned() return Settings.ui74Pin ~= false end
+    local function fitScale()
+        local vp = vpSize()
+        local open = U.holder.Visible
+        local off = U.sideOff or 0
+        local w = 52 + (U.holder.Visible and (8 + U.PW) or 0)
+        if U.toast.Visible then w = math.max(w, 60 + 230) end
+        w = w + off
+        local h = open and U.PH or U.SH
+        local sc = math.min(1, (vp.Y - 16) / U.PH, (vp.X - 16) / (68 + 2 * U.PW))
+        if Settings.mobileMode then sc = math.min(sc, 0.72) end
+        sc = math.max(0.35, sc)
+        U.scale.Scale = sc
+        U.rscale.Scale = sc
+        U.root.Size = UDim2.new(0, w, 0, h)
+        local x, y = 12, tonumber(Settings.ui74PinY) or (vp.Y / 2)
+        if not pinned() then
+            x = tonumber(Settings.ui74X2) or x
+            y = tonumber(Settings.ui74Y2) or y
+        end
+        x = math.clamp(x, 0, math.max(0, vp.X - w * sc))
+        y = math.clamp(y, h * sc / 2, math.max(h * sc / 2, vp.Y - h * sc / 2))
+        U.root.Position = UDim2.new(0, x, 0, y)
+    end
+    U.fitScale = fitScale
+
+    -- oyunun bizim arayuzun altinda kalan dugmeleri (Firlat, Menu...) sol alta kaydirilir, kapaninca geri konur
+    U.moved = {}
+    local function rectOf(g) local p, s = g.AbsolutePosition, g.AbsoluteSize return {p.X, p.Y, p.X + s.X, p.Y + s.Y} end
+    local function hit(a, b) return a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4] end
+    function U.restoreGame()
+        for inst, o in pairs(U.moved) do pcall(function() inst.AnchorPoint = o.a inst.Position = o.p end) end
+        U.moved = {}
+    end
+    function U.dodge()
+        U.restoreGame()
+        if not U.root.Visible or not U.root.Parent then return end
+        local ours = {}
+        for _, f in ipairs({side, U.holder, U.blHolder}) do
+            if f.Visible then
+                local r = rectOf(f)
+                if f == side and not U.sideOpen then r[3] = r[1] + 52 * U.scale.Scale end
+                ours[#ours + 1] = {r[1] - 6, r[2] - 6, r[3] + 6, r[4] + 6}
+            end
+        end
+        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:FindFirstChild("PlayerGui")
+        if not pg then return end
+        local nextX = 10
+        for _, sg in ipairs(pg:GetChildren()) do
+            if sg:IsA("ScreenGui") and sg.Enabled and sg ~= ScreenGui and not sg:FindFirstChildWhichIsA("UIGridStyleLayout") then
+                for _, top in ipairs(sg:GetChildren()) do
+                    if top:IsA("GuiObject") and top.Visible then
+                        local s = top.AbsoluteSize
+                        local small = s.X > 4 and s.Y > 4 and s.X <= 320 and s.Y <= 320
+                        local isBtn = top:IsA("GuiButton") or (#top:GetDescendants() <= 10 and top:FindFirstChildWhichIsA("GuiButton", true) ~= nil)
+                        if small and isBtn then
+                            local r = rectOf(top)
+                            for _, o in ipairs(ours) do
+                                if hit(r, o) then
+                                    U.moved[top] = {a = top.AnchorPoint, p = top.Position}
+                                    top.AnchorPoint = Vector2.new(0, 0)
+                                    top.Position = UDim2.new(0, nextX, 1, -(s.Y + 10))
+                                    nextX = nextX + s.X + 10
+                                    break
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    function U.dodgeSoon()
+        U.dodgeTok = (U.dodgeTok or 0) + 1
+        local tok = U.dodgeTok
+        task.delay(0.08, function() if U.dodgeTok == tok then pcall(U.dodge) end end)
+    end
+
+    -- surukleme (sadece sabitleme kapaliyken; menu ve panel basliklarindan)
+    U.dragStart = function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            U.drag = {start = inp.Position, x = U.root.Position.X.Offset, y = U.root.Position.Y.Offset}
+        end
+    end
+    U.conns[#U.conns + 1] = UserInputService.InputChanged:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseMovement then
+            -- fare menunun ustundeyse menu genisler
+            local p = inp.Position
+            local ap, as = side.AbsolutePosition, side.AbsoluteSize
+            local inside = U.root.Visible and p.X >= ap.X and p.X <= ap.X + as.X and p.Y >= ap.Y and p.Y <= ap.Y + as.Y
+            if inside ~= (U.sideOpen == true) and not U.sideTouch then U.setSide(inside) end
+        end
+        if not U.drag then return end
+        if inp.UserInputType ~= Enum.UserInputType.MouseMovement and inp.UserInputType ~= Enum.UserInputType.Touch then return end
+        local d = inp.Position - U.drag.start
+        if not U.drag.moved and d.Magnitude < 4 then return end
+        U.drag.moved = true
+        if pinned() then
+            U.root.Position = UDim2.new(0, U.drag.x, 0, U.drag.y + d.Y)
+        else
+            U.root.Position = UDim2.new(0, U.drag.x + d.X, 0, U.drag.y + d.Y)
+        end
+    end)
+    U.conns[#U.conns + 1] = UserInputService.InputEnded:Connect(function(inp)
+        if U.drag and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then
+            local moved = U.drag.moved
+            U.drag = nil
+            if moved then
+                if pinned() then
+                    Settings.ui74PinY = math.floor(U.root.Position.Y.Offset)
+                else
+                    Settings.ui74X2 = math.floor(U.root.Position.X.Offset) Settings.ui74Y2 = math.floor(U.root.Position.Y.Offset)
+                end
+                pcall(saveSettings)
+                fitScale()
+                U.dodgeSoon()
+            end
+        end
+    end)
+
+    -- ------------------------------------------------------------ yan menu
+    local sideL = vlist(side, 6)
+    pad(side, 7, 14, 7, 12)
+    U.sideLabels = {}
+    local function sideLabel(lbl) U.sideLabels[#U.sideLabels + 1] = lbl lbl.Visible = false return lbl end
+    local head = new("TextButton", {Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder()}, side)
+    local headShort = text(head, "Mr.", 13, "brand", Enum.Font.GothamBold, {TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(0, 38, 1, 0)})
+    sideLabel(text(head, "Mr.Luk", 15, "brand", Enum.Font.GothamBold, {Position = UDim2.new(0, 6, 0, 0), Size = UDim2.new(1, -6, 1, 0)}))
+    head.InputBegan:Connect(function(inp) U.dragStart(inp) end)
+    side.InputBegan:Connect(function(inp) U.dragStart(inp) end)
+    head.MouseButton1Click:Connect(function()
+        if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
+            U.sideTouch = true
+            U.setSide(not U.sideOpen)
+        end
+    end)
+    local function section(t)
+        local f = frame(side, UDim2.new(1, 0, 0, 18))
+        local dv = frame(f, UDim2.new(0, 20, 0, 1), "line", {Position = UDim2.new(0, 9, 0.5, 0)})
+        local l = sideLabel(text(f, t, 10, "muted", Enum.Font.GothamBold, {Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Center}))
+        U.sideDivs = U.sideDivs or {}
+        U.sideDivs[#U.sideDivs + 1] = dv
+    end
+    local NAVOF = {hub = "hub", y1 = "yapi", y2 = "yapi", y3 = "yapi", y4 = "yapi", k1 = "kaydet", k2 = "kaydet", k3 = "kaydet", sekil = "sekil", resim = "resim", r1 = "resim", r2 = "resim", r3 = "resim", r4 = "resim", altin = "altin", client = "client", ayar = "ayar"}
+    local NAVNAME = {hub = "Özellikler", yapi = "Yapı yükle", kaydet = "Yapı kaydet", sekil = "Şekil yapıcı", resim = "Resim", altin = "Altın farmı", client = "Client Settings", ayar = "Ayarlar"}
+    local function navBtn(kind, page)
+        local b = new("TextButton", {Size = UDim2.new(1, 0, 0, 38), BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, side)
+        corner(b, 8)
+        th(b, {BackgroundColor3 = "soft"})
+        b.BackgroundTransparency = 1
+        local ic = icon(b, kind, 20, "muted", {Position = UDim2.new(0, 9, 0, 9)})
+        local lb = sideLabel(text(b, NAVNAME[kind] or kind, 12, "text", nil, {Position = UDim2.new(0, 42, 0, 0), Size = UDim2.new(1, -46, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd}))
+        local nb = {b = b, ic = ic, kind = kind, lb = lb}
+        U.navBtns[#U.navBtns + 1] = nb
+        b.MouseButton1Click:Connect(function()
+            if U.holder.Visible and U.curNav == kind then U.closePanel() else U.go(page) end
+            if U.sideTouch then U.setSide(false) end
+        end)
+        return nb
+    end
+    section("ANA")
+    navBtn("hub", "hub")
+    U.yapiNav = navBtn("yapi", "yapi")
+    navBtn("kaydet", "kaydet") navBtn("sekil", "sekil") U.resimNav = navBtn("resim", "resim")
+    section("DİĞER")
+    navBtn("altin", "altin") navBtn("client", "client") navBtn("ayar", "ayar")
+    -- yapi simgesinin altinda ilerleme (panel kapaliyken); resimden kurulunca Resim simgesinin altinda (SPRB 80)
+    for _, nb in ipairs({U.yapiNav, U.resimNav}) do
+        nb.badgeT = text(nb.b, "", 9, "brand", Enum.Font.GothamBold, {Position = UDim2.new(0, 0, 1, -12), Size = UDim2.new(0, 38, 0, 10), TextXAlignment = Enum.TextXAlignment.Center, Visible = false})
+        nb.badgeBar = frame(nb.b, UDim2.new(0, 0, 0, 2), "brand", {Position = UDim2.new(0, 4, 1, -2), Visible = false})
+    end
+    U.badgeT, U.badgeBar = U.yapiNav.badgeT, U.yapiNav.badgeBar
+    local function badgeOff(nb)
+        nb.badgeT.Visible = false nb.badgeBar.Visible = false
+        nb.lb.Text = NAVNAME[nb.kind]
+        nb.ic.Position = UDim2.new(0, 9, 0, 9)
+    end
+    function U.setBadge(pct, phase)
+        if not pct then
+            badgeOff(U.yapiNav) badgeOff(U.resimNav)
+            U.badgeKind = nil
+            U.badgeT, U.badgeBar = U.yapiNav.badgeT, U.yapiNav.badgeBar
+            return
+        end
+        local nb = (U.badgeKind == "resim") and U.resimNav or U.yapiNav
+        badgeOff(nb == U.yapiNav and U.resimNav or U.yapiNav)
+        U.badgeT, U.badgeBar = nb.badgeT, nb.badgeBar
+        nb.badgeT.Visible = not U.sideOpen
+        nb.badgeT.Text = "%" .. pct
+        nb.badgeBar.Visible = true
+        nb.badgeBar.Size = UDim2.new(0, math.floor(30 * math.clamp(pct / 100, 0, 1)), 0, 2)
+        nb.lb.Text = NAVNAME[nb.kind] .. " · %" .. pct .. (phase and (" · " .. phase) or "")
+        nb.ic.Position = UDim2.new(0, 9, 0, 5)
+    end
+    frame(side, UDim2.new(1, 0, 0, 10))
+    -- tema: kapaliyken ay dugmesi, acikken Acik / Koyu secimi
+    local themeRow = frame(side, UDim2.new(1, 0, 0, 32))
+    local themeBtn = new("TextButton", {Size = UDim2.new(0, 32, 0, 32), Position = UDim2.new(0, 3, 0, 0), BorderSizePixel = 0, AutoButtonColor = false, Text = ""}, themeRow)
+    corner(themeBtn, 8) th(themeBtn, {BackgroundColor3 = "soft"})
+    icon(themeBtn, "ay", 16, "text", {Position = UDim2.new(0, 8, 0, 8)})
+    local themeSeg = frame(themeRow, UDim2.new(1, 0, 1, 0), "soft", {Visible = false})
+    corner(themeSeg, 8) pad(themeSeg, 3) hlist(themeSeg, 3)
+    local tsB = {}
+    local function setTheme(t)
+        U.theme = t Settings.theme74 = t pcall(saveSettings)
+        applyTheme()
+        if U.onTheme then for _, f in ipairs(U.onTheme) do pcall(f) end end
+    end
+    U.onTheme = {}
+    local function tsRefresh()
+        for _, x in ipairs(tsB) do
+            local on = x.v == U.theme
+            x.b.BackgroundTransparency = on and 0 or 1
+            th(x.b, {BackgroundColor3 = "panel", TextColor3 = on and "text" or "muted"})
+        end
+    end
+    for _, d in ipairs({{"light", "Açık"}, {"dark", "Koyu"}}) do
+        local b = new("TextButton", {Size = UDim2.new(0.5, -2, 1, 0), BorderSizePixel = 0, AutoButtonColor = false, Text = d[2], TextSize = 11, Font = Enum.Font.GothamMedium, LayoutOrder = nextOrder()}, themeSeg)
+        corner(b, 6)
+        tsB[#tsB + 1] = {b = b, v = d[1]}
+        b.MouseButton1Click:Connect(function() setTheme(d[1]) end)
+    end
+    U.onTheme[#U.onTheme + 1] = tsRefresh
+    tsRefresh()
+    themeBtn.MouseButton1Click:Connect(function() setTheme(U.theme == "dark" and "light" or "dark") end)
+    -- kullanici: avatar, ad, ayarlar disli
+    local userRow = frame(side, UDim2.new(1, 0, 0, 36))
+    local av = new("ImageLabel", {Size = UDim2.new(0, 30, 0, 30), Position = UDim2.new(0, 4, 0, 3), BorderSizePixel = 0,
+        Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(LocalPlayer.UserId) .. "&w=48&h=48"}, userRow)
+    th(av, {BackgroundColor3 = "soft"}) corner(av, 999)
+    sideLabel(text(userRow, LocalPlayer.DisplayName, 12, "text", Enum.Font.GothamMedium, {Position = UDim2.new(0, 42, 0, 2), Size = UDim2.new(1, -80, 0, 16), TextTruncate = Enum.TextTruncate.AtEnd}))
+    sideLabel(text(userRow, "Mr.Luk", 10, "muted", nil, {Position = UDim2.new(0, 42, 0, 19), Size = UDim2.new(1, -80, 0, 12)}))
+    local gear = new("TextButton", {Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(1, -30, 0, 4), BackgroundTransparency = 1, Text = "", Visible = false}, userRow)
+    icon(gear, "ayar", 18, "muted", {Position = UDim2.new(0, 5, 0, 5)})
+    gear.MouseButton1Click:Connect(function() U.go("ayar") end)
+    U.sideLabels[#U.sideLabels + 1] = gear
+    function U.setSide(open)
+        U.sideOpen = open and true or false
+        side.Size = UDim2.new(0, open and U.SWX or 52, 0, U.SH)
+        -- genisleyen menu panellerin ustune binmez: paneller saga kayar, menu kuculunce geri gelir
+        local off = open and (U.SWX - 52) or 0
+        U.sideOff = off
+        U.holder.Position = UDim2.new(0, 60 + off, 0.5, 0)
+        U.toast.Position = UDim2.new(0, 60 + off, 0.5, -U.SH / 2)
+        fitScale()
+        headShort.Visible = not open
+        for _, l in ipairs(U.sideLabels) do l.Visible = open end
+        for _, d in ipairs(U.sideDivs or {}) do d.Visible = not open end
+        themeBtn.Visible = not open themeSeg.Visible = open
+        if U.badgeBar.Visible then U.badgeT.Visible = not open end
+        if not open then U.sideTouch = false end
+    end
+
+    local function setNavActive(kind)
+        for _, n in ipairs(U.navBtns) do
+            local on = (n.kind == kind)
+            n.b.BackgroundTransparency = on and 0 or 1
+            th(n.lb, {TextColor3 = on and "text" or "muted"})
+            for _, d in ipairs(n.ic:GetDescendants()) do
+                if d:IsA("UIStroke") then th(d, {Color = on and "text" or "muted"})
+                elseif d:IsA("Frame") and d.BackgroundTransparency < 1 and U.th[d] and U.th[d].BackgroundColor3 ~= "soft" then th(d, {BackgroundColor3 = on and "text" or "muted"}) end
+            end
+        end
+    end
+    function U.closePanel()
+        U.holder.Visible = false
+        U.blHolder.Visible = false
+        U.curNav = nil
+        setNavActive(nil)
+        fitScale()
+        U.dodgeSoon()
+    end
+    local closeUI = function() U.closePanel() end
+
+    -- ------------------------------------------------------------ panel iskeleti
+    local function headerBase(parent, title, sub, brandOnly, onClose)
+        local h = frame(parent, UDim2.new(1, 0, 0, 0), nil, {AutomaticSize = Enum.AutomaticSize.Y})
+        h.InputBegan:Connect(function(inp) U.dragStart(inp) end)
+        pad(h, 14, 18, 14, 12)
+        vlist(h, 0)
+        local top = frame(h, UDim2.new(1, 0, 0, 34))
+        local tl = frame(top, UDim2.new(1, -40, 0, 18))
+        hlist(tl, 0)
+        local b1 = text(tl, "Mr.Luk", 14, "brand", Enum.Font.GothamBold, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0)})
+        if not brandOnly then text(tl, "  ·  " .. title, 14, "text", Enum.Font.GothamMedium, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0)}) end
+        local sl = text(top, sub or "", 11, "muted", nil, {Position = UDim2.new(0, 0, 0, 20), Size = UDim2.new(1, -40, 0, 14)})
+        local x = new("TextButton", {Size = UDim2.new(0, 30, 0, 30), Position = UDim2.new(1, -30, 0, 0), BorderSizePixel = 0, AutoButtonColor = false, Text = ""}, top)
+        corner(x, 8) th(x, {BackgroundColor3 = "soft"})
+        icon(x, "x", 16, "text", {Position = UDim2.new(0, 7, 0, 7)})
+        x.MouseButton1Click:Connect(onClose or closeUI)
+        return h, sl
+    end
+
+    local function makePage(name, opts)
+        local p = frame(U.holder, UDim2.new(1, 0, 1, 0), "panel", {Visible = false, Name = "M74_" .. name})
+        corner(p, 12)
+        local h, sl = headerBase(p, opts.title, opts.sub, opts.brandOnly)
+        if opts.step then
+            local segs = frame(h, UDim2.new(1, 0, 0, 3))
+            segs.Position = UDim2.new(0, 0, 0, 0)
+            hlist(segs, 6)
+            for i = 1, opts.total do
+                local sg = frame(segs, UDim2.new(1 / opts.total, -6 + 6 / opts.total, 1, 0), i <= opts.step and "text" or "line")
+                corner(sg, 2)
+            end
+            local sp = frame(h, UDim2.new(1, 0, 0, 12)) sp.LayoutOrder = segs.LayoutOrder - 1
+            text(h, "Adım " .. opts.step .. " / " .. opts.total .. " · " .. opts.label, 11, "text", nil, {Size = UDim2.new(1, 0, 0, 26), TextYAlignment = Enum.TextYAlignment.Bottom})
+        end
+        h.Size = UDim2.new(1, 0, 0, 0)
+        local headLine = frame(p, UDim2.new(1, 0, 0, 1), "line")
+        local body = new("ScrollingFrame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+            CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder()}, p)
+        th(body, {ScrollBarImageColor3 = "muted"})
+        pad(body, 14, 14, 14, 14)
+        vlist(body, 12)
+        local footLine = frame(p, UDim2.new(1, 0, 0, 1), "line")
+        local foot = frame(p, UDim2.new(1, 0, 0, 66))
+        pad(foot, 14, 12, 14, 14)
+        hlist(foot, 10)
+        local L = vlist(p, 0)
+        -- govde yuksekligi: panel - baslik - ayak
+        local function resize()
+            local hh = h.AbsoluteSize.Y / math.max(U.scale.Scale, 0.01)
+            body.Size = UDim2.new(1, 0, 0, U.PH - hh - 2 - (foot.Visible and 66 or 0))
+        end
+        h:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+        task.defer(resize)
+        local pg = {frame = p, body = body, foot = foot, footLine = footLine, sub = sl, resize = resize, name = name}
+        U.pages[name] = pg
+        return pg
+    end
+    -- ayak dugmeleri esit dagitilir
+    local function footBtns(pg, list)
+        local fixedW, flexN = 0, 0
+        for _, d in ipairs(list) do if d.w then fixedW = fixedW + d.w else flexN = flexN + 1 end end
+        local out = {}
+        for _, d in ipairs(list) do
+            local w = d.w and UDim2.new(0, d.w, 1, 0) or UDim2.new(1 / flexN, -(fixedW + 10 * (#list - 1)) / flexN, 1, 0)
+            out[#out + 1] = button(pg.foot, d.t, d.k, w, d.f)
+        end
+        return (table.unpack or unpack)(out)
+    end
+
+    -- SPRB 78: sayfayi gostermeden hazirla (Resim sayfasi Yapi yukle mantigini kullanir ama oraya gecmez)
+    U.ensurePage = function(name)
+        if not U.pages[name] and U.builders[name] then
+            local okB, eB = pcall(U.builders[name])
+            if not okB then pcall(function() SPRB_Log("yeni arayuz sayfa hatasi (" .. tostring(name) .. "): " .. tostring(eB)) SPRB_LogFlush() end) end
+            local pg = U.pages[name]
+            if pg and U.curNav ~= (NAVOF[name] or name) then pg.frame.Visible = false end
+        end
+        return U.pages[name]
+    end
+    U.go = function(name)
+        if name == "yapi" then name = U.yStep or "y1" end
+        if name == "kaydet" then name = U.kStep or "k1" end
+        if name == "resim" then name = U.rStep or "r1" end
+        if not U.pages[name] and U.builders[name] then
+            local okB, eB = pcall(U.builders[name])
+            if not okB then pcall(function() SPRB_Log("yeni arayuz sayfa hatasi (" .. tostring(name) .. "): " .. tostring(eB)) SPRB_LogFlush() end) end
+        end
+        for n, pg in pairs(U.pages) do pg.frame.Visible = (n == name) end
+        local pg = U.pages[name]
+        local nav = NAVOF[name] or name
+        U.curNav = nav
+        if not U.holder.Visible then U.holder.Visible = true fitScale() end
+        if name:sub(1, 1) == "y" and #name == 2 then U.yStep = name end
+        if name:sub(1, 1) == "k" and #name == 2 then U.kStep = name end
+        if name:sub(1, 1) == "r" and #name == 2 then U.rStep = name end
+        setNavActive(nav)
+        if pg and pg.onShow then pcall(pg.onShow) end
+        if pg then task.defer(pg.resize) end
+        U.dodgeSoon()
+    end
+
+    -- ------------------------------------------------------------ yapi verisi
+    local function buildStats()
+        if not currentBuild or not next(currentBuild) then return nil end
+        local key = tostring(currentBuild) .. "|" .. tostring(Settings.buildScale or 1)
+        if U.statKey == key and U.stat then
+            for _, it in ipairs(U.stat.list) do it.have = getRealBlockCount(it.name) end
+        else
+            local list = {}
+            for bn, blocks in pairs(currentBuild) do
+                if type(blocks) == "table" and #blocks > 0 then
+                    local regular = isRegularBlock(bn)
+                    local need = 0
+                    for _, bi in pairs(blocks) do
+                        local sz = nil
+                        if regular and type(bi) == "table" and bi.Size and bi.Size ~= "" then
+                            local okv, v = pcall(strV3, bi.Size)
+                            if okv and v then sz = v * (Settings.buildScale or 1) end
+                        end
+                        need = need + (regular and calcSlots(sz) or 1)
+                    end
+                    local b1 = blocks[1]
+                    local col = nil
+                    if type(b1) == "table" then
+                        local cs = b1.Col or b1.Color or b1.col or b1.color
+                        if type(cs) == "string" then col = strCol(cs) end
+                    end
+                    list[#list + 1] = {name = bn, need = need, count = #blocks, have = getRealBlockCount(bn), col = col, regular = regular}
+                end
+            end
+            table.sort(list, function(a, b) return a.need > b.need end)
+            U.stat = {list = list}
+            U.statKey = key
+        end
+        local tot, have, cnt, miss = 0, 0, 0, 0
+        for _, it in ipairs(U.stat.list) do
+            tot = tot + it.need cnt = cnt + it.count
+            have = have + math.min(it.have, it.need)
+            if it.have < it.need then miss = miss + 1 end
+        end
+        U.stat.tot, U.stat.have, U.stat.cnt, U.stat.miss = tot, have, cnt, miss
+        U.stat.pct = tot > 0 and math.floor(have / tot * 100) or 0
+        return U.stat
+    end
+    local function buildLoaded() return currentBuild ~= nil and next(currentBuild) ~= nil and U.selName ~= nil and SPRB_SelName == U.selName end
+
+    -- ------------------------------------------------------------ OZELLIKLER
+    U.builders["hub"] = function()
+        local pg = makePage("hub", {brandOnly = true, sub = "6 özellik"})
+        local sr = frame(pg.body, UDim2.new(1, 0, 0, 36), "soft")
+        corner(sr, 10)
+        icon(sr, "ara", 14, "muted", {Position = UDim2.new(0, 12, 0, 11)})
+        local sb = new("TextBox", {Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 34, 0, 0), BackgroundTransparency = 1, Text = "",
+            PlaceholderText = "Özellik ara...", TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, sr)
+        th(sb, {TextColor3 = "text", PlaceholderColor3 = "muted"})
+        local cards = {}
+        local function fcard(kind, title, desc, page)
+            local c = new("TextButton", {Size = UDim2.new(1, 0, 0, 78), BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, pg.body)
+            th(c, {BackgroundColor3 = "card"}) corner(c, 10) stroke(c, "line")
+            local tile = frame(c, UDim2.new(0, 76, 0, 58), "soft", {Position = UDim2.new(0, 9, 0, 10)})
+            corner(tile, 8)
+            icon(tile, kind, 32, "text", {Position = UDim2.new(0, 22, 0, 13)})
+            text(c, title, 13, "text", Enum.Font.GothamMedium, {Position = UDim2.new(0, 97, 0, 18), Size = UDim2.new(1, -160, 0, 16)})
+            text(c, desc, 11, "muted", nil, {Position = UDim2.new(0, 97, 0, 42), Size = UDim2.new(1, -110, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd})
+            local badge = text(c, "Aktif", 10, "text", nil, {Position = UDim2.new(1, -54, 0, 12), Size = UDim2.new(0, 44, 0, 20), TextXAlignment = Enum.TextXAlignment.Center})
+            th(badge, {TextColor3 = "text", BackgroundColor3 = "soft"}) badge.BackgroundTransparency = 0 corner(badge, 6)
+            c.MouseButton1Click:Connect(function() U.go(page) end)
+            cards[#cards + 1] = {c = c, key = (title .. " " .. desc):lower()}
+        end
+        fcard("yapi", "Yapı yükle", ".Build dosyasından arsana kur", "yapi")
+        fcard("kaydet", "Yapı kaydet", "Senin ya da başkasının yapısını kaydet", "kaydet")
+        fcard("sekil", "Şekil yapıcı", "Küre, koni, silindir gibi şekiller kur", "sekil")
+        fcard("resim", "Resim yükleyici", "Resmi bloklarla arsana kur", "resim")
+        fcard("altin", "Altın farmı", "Mağara aşamalarından altın toplar", "altin")
+        fcard("client", "Client Settings", "Hız, zıplama, FOV, uçma, noclip", "client")
+        sb:GetPropertyChangedSignal("Text"):Connect(function()
+            local q = sb.Text:lower()
+            for _, it in ipairs(cards) do it.c.Visible = (q == "" or it.key:find(q, 1, true) ~= nil) end
+        end)
+        footBtns(pg, {{t = "Yapı yükle ile devam et", k = "pri", f = function() U.go("yapi") end}})
+    end
+
+    -- ------------------------------------------------------------ BLOK LISTESI (sag panel)
+    -- oyunun kendi envanterindeki blok resmi (BuildGui); bulunamazsa nil
+    local function gameIcon(holder, name)
+        local ok, res = pcall(function()
+            local pgui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            local bg = pgui and pgui:FindFirstChild("BuildGui")
+            local inv = bg and bg:FindFirstChild("InventoryFrame")
+            local sf = inv and inv:FindFirstChild("ScrollingFrame")
+            local tile = sf and sf:FindFirstChild(name)
+            if not tile then return nil end
+            local best = nil
+            for _, d in ipairs(tile:GetDescendants()) do if d:IsA("ViewportFrame") then best = d break end end
+            if not best then
+                local area = -1
+                for _, d in ipairs(tile:GetDescendants()) do
+                    if (d:IsA("ImageLabel") or d:IsA("ImageButton")) and d.Image ~= "" then
+                        local a = d.AbsoluteSize.X * d.AbsoluteSize.Y
+                        if a > area then area = a best = d end
+                    end
+                end
+            end
+            if not best then return nil end
+            local c = best:Clone()
+            for _, d in ipairs(c:GetDescendants()) do
+                if d:IsA("LuaSourceContainer") or d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") or d:IsA("UIAspectRatioConstraint") then d:Destroy() end
+            end
+            c.AnchorPoint = Vector2.new(0.5, 0.5) c.Position = UDim2.new(0.5, 0, 0.5, 0) c.Size = UDim2.new(1, -4, 1, -4)
+            c.BackgroundTransparency = 1 c.Visible = true
+            pcall(function() c.ImageTransparency = 0 end)
+            c.Parent = holder
+            return c
+        end)
+        return ok and res or nil
+    end
+    local function blockViewport(parent, it)
+        local vf = new("ViewportFrame", {Size = UDim2.new(0, 48, 0, 48), BorderSizePixel = 0, Ambient = Color3.fromRGB(170, 170, 170),
+            LightColor = Color3.fromRGB(255, 255, 255), LightDirection = Vector3.new(-1, -2, -0.6), LayoutOrder = nextOrder()}, parent)
+        th(vf, {BackgroundColor3 = "soft"})
+        corner(vf, 10)
+        pcall(function()
+            local model, size = nil, Vector3.new(2, 2, 2)
+            local tmpl = BuildingParts and BuildingParts:FindFirstChild(it.name)
+            if tmpl then
+                model = tmpl:Clone()
+                for _, d in ipairs(model:GetDescendants()) do
+                    if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("ModuleScript") or d:IsA("Sound") then d:Destroy() end
+                end
+                if it.regular and it.col and model:FindFirstChild("PPart") then pcall(function() model.PPart.Color = it.col end) end
+                local cf, sz = model:GetBoundingBox()
+                size = sz
+                model:PivotTo(cf:Inverse() * model:GetPivot())
+            else
+                local nm = it.name:lower()
+                local p = Instance.new("Part")
+                p.Size = Vector3.new(2, 2, 2) p.Anchored = true p.CFrame = CFrame.new()
+                p.Color = it.col or Color3.fromRGB(163, 162, 165)
+                if nm:find("glass") then p.Material = Enum.Material.Glass p.Transparency = 0.35
+                elseif nm:find("neon") then p.Material = Enum.Material.Neon
+                elseif nm:find("metal") or nm:find("steel") or nm:find("titanium") then p.Material = Enum.Material.DiamondPlate
+                elseif nm:find("wood") then p.Material = Enum.Material.WoodPlanks
+                elseif nm:find("concrete") then p.Material = Enum.Material.Concrete
+                elseif nm:find("brick") then p.Material = Enum.Material.Brick
+                elseif nm:find("marble") then p.Material = Enum.Material.Marble
+                elseif nm:find("stone") or nm:find("obsidian") then p.Material = Enum.Material.Slate
+                elseif nm:find("ice") then p.Material = Enum.Material.Ice
+                elseif nm:find("grass") then p.Material = Enum.Material.Grass
+                elseif nm:find("sand") then p.Material = Enum.Material.Sand
+                else p.Material = Enum.Material.SmoothPlastic end
+                model = p
+            end
+            model.Parent = vf
+            local r = math.max(size.X, size.Y, size.Z)
+            local cam = Instance.new("Camera")
+            cam.FieldOfView = 40
+            cam.CFrame = CFrame.new(Vector3.new(1, 0.85, 1).Unit * r * 2.6, Vector3.new())
+            cam.Parent = vf
+            vf.CurrentCamera = cam
+        end)
+        return vf
+    end
+    U.buildBL = function()
+        U.blBuilt = true
+        local p = U.blHolder
+        local L = vlist(p, 0) L.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        local h, subL = headerBase(p, "Blok listesi", "", false, function() U.showBL(false) end)
+        h.LayoutOrder = 1
+        local hb = frame(p, UDim2.new(1, 0, 0, 1), "line") hb.LayoutOrder = 2
+        local g1 = frame(p, UDim2.new(1, 0, 0, 12)) g1.LayoutOrder = 3
+        local sr = frame(p, UDim2.new(1, -28, 0, 36), "soft") sr.LayoutOrder = 4
+        corner(sr, 10)
+        icon(sr, "ara", 14, "muted", {Position = UDim2.new(0, 12, 0, 11)})
+        local sb = new("TextBox", {Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 34, 0, 0), BackgroundTransparency = 1, Text = "",
+            PlaceholderText = "Blok ara...", TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, sr)
+        th(sb, {TextColor3 = "text", PlaceholderColor3 = "muted"})
+        local list = new("ScrollingFrame", {Size = UDim2.new(1, 0, 0, U.PH - 100 - 48 - 47), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+            CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = 5}, p)
+        th(list, {ScrollBarImageColor3 = "muted"})
+        pad(list, 14, 12, 14, 14) vlist(list, 10)
+        local fl = frame(p, UDim2.new(1, 0, 0, 1), "line") fl.LayoutOrder = 6
+        local foot = frame(p, UDim2.new(1, 0, 0, 46)) foot.LayoutOrder = 7
+        pad(foot, 14, 0)
+        local fr0, fa, fb = kv(foot, "Sende olan", "-", 12, "text")
+        fr0.Size = UDim2.new(1, 0, 1, 0)
+        local function blResize()
+            local hh = h.AbsoluteSize.Y / math.max(U.scale.Scale, 0.01)
+            list.Size = UDim2.new(1, 0, 0, U.PH - hh - 1 - 12 - 36 - 1 - 46)
+        end
+        h:GetPropertyChangedSignal("AbsoluteSize"):Connect(blResize)
+        task.defer(blResize)
+        -- satirlar parca parca kurulur: once ekrana sigan kadar, kaydirdikca 10'ar tane daha
+        U.blIcons, U.blData, U.blBuiltN = {}, {}, 0
+        local function clearRows()
+            for _, c in ipairs(list:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+            U.blIcons, U.blBuiltN = {}, 0
+        end
+        local function buildRow(it)
+            local c = card(list, 10)
+            local top = frame(c, UDim2.new(1, 0, 0, 48))
+            local hold = frame(top, UDim2.new(0, 48, 0, 48), "soft", {ClipsDescendants = true})
+            corner(hold, 10)
+            U.blIcons[#U.blIcons + 1] = {h = hold, it = it}
+            text(top, it.name, 12, "text", Enum.Font.GothamMedium, {Position = UDim2.new(0, 60, 0, 6), Size = UDim2.new(1, -120, 0, 16)})
+            text(top, fmtN(it.have) .. " / " .. fmtN(it.need) .. " sende", 10, "muted", nil, {Position = UDim2.new(0, 60, 0, 28), Size = UDim2.new(1, -120, 0, 14)})
+            local ok = it.have >= it.need
+            text(top, ok and "Hazır" or "Eksik", 11, ok and "green" or "orange", Enum.Font.GothamMedium, {Position = UDim2.new(1, -60, 0, 16), Size = UDim2.new(0, 60, 0, 16), TextXAlignment = Enum.TextXAlignment.Right})
+            local note = frame(c, UDim2.new(1, 0, 0, 30), "soft")
+            corner(note, 8)
+            text(note, ok and "Eksik yok" or (Settings.infBlockEnabled and ("INF üretecek: " .. fmtN(it.need - it.have)) or ("Eksik: " .. fmtN(it.need - it.have) .. " (INF kapalı)")), 11, "muted", nil,
+                {Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Center})
+        end
+        local function buildMore(n)
+            local stop = math.min(#U.blData, U.blBuiltN + n)
+            for i = U.blBuiltN + 1, stop do buildRow(U.blData[i]) end
+            U.blBuiltN = stop
+            task.delay(0.05, U.renderIcons)
+        end
+        local function applyFilter()
+            local st = U.blStat
+            clearRows()
+            U.blData = {}
+            if not st then return end
+            local q = sb.Text:lower()
+            for _, it in ipairs(st.list) do
+                if q == "" or it.name:lower():find(q, 1, true) then U.blData[#U.blData + 1] = it end
+            end
+            buildMore(10)
+        end
+        function U.fillBL()
+            local st = buildStats()
+            U.blStat = st
+            if not st then clearRows() if subL then subL.Text = "Yapı seçilmedi" end fb.Text = "-" return end
+            if subL then subL.Text = #st.list .. " tür · " .. fmtN(st.tot) .. " blok gerekli" end
+            fb.Text = "%" .. st.pct .. (Settings.infBlockEnabled and st.miss > 0 and " · eksik INF ile" or "")
+            if sb.Text ~= "" then sb.Text = "" else applyFilter() end
+        end
+        -- blok resimleri bir kez ve sadece ekranda gorunen satirlar icin hazirlanir; sonra hic guncellenmez
+        function U.renderIcons()
+            if not U.blHolder.Visible then return end
+            local top, bottom = list.AbsolutePosition.Y, list.AbsolutePosition.Y + list.AbsoluteSize.Y + 80
+            for _, ic in ipairs(U.blIcons) do
+                if not ic.done and ic.h.Parent then
+                    local y = ic.h.AbsolutePosition.Y
+                    if y < bottom and y + 48 > top - 80 then
+                        ic.done = true
+                        if not gameIcon(ic.h, ic.it.name) then
+                            local vf = blockViewport(ic.h, ic.it)
+                            vf.Size = UDim2.new(1, 0, 1, 0)
+                        end
+                    end
+                end
+            end
+        end
+        list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+            if U.blBuiltN < #U.blData then
+                local canvasH = list.AbsoluteCanvasSize.Y
+                if list.CanvasPosition.Y + list.AbsoluteSize.Y >= canvasH - 160 then buildMore(10) end
+            end
+            U.renderIcons()
+        end)
+        sb:GetPropertyChangedSignal("Text"):Connect(applyFilter)
+        function U._showBL(on)
+            U.blHolder.Visible = on
+            if on then U.fillBL() else clearRows() U.blData = {} end
+            fitScale()
+            U.dodgeSoon()
+        end
+    end
+
+    function U.showBL(on)
+        if on and not U.blBuilt then U.buildBL() end
+        if U._showBL then U._showBL(on) end
+    end
+    -- ------------------------------------------------------------ YAPI YUKLE 1: dosya sec
+    local function infRow(parent)
+        local c = new("TextButton", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, parent)
+        th(c, {BackgroundColor3 = "card"}) corner(c, 10) stroke(c, "line") pad(c, 12)
+        local box = frame(c, UDim2.new(0, 20, 0, 20), "pri") corner(box, 5)
+        local ck = icon(box, "check", 16, "priText", {Position = UDim2.new(0, 2, 0, 2)})
+        local inner = frame(c, UDim2.new(1, -30, 0, 0), nil, {Position = UDim2.new(0, 30, 0, 0), AutomaticSize = Enum.AutomaticSize.Y})
+        vlist(inner, 6)
+        text(inner, "Sonsuz bloklar (INF)", 12, "text", Enum.Font.GothamMedium)
+        wraptext(inner, "Eksik blokları yapıdan önce kendiliğinden üretir. O türden elinde en az birkaç tane olması yeter.")
+        local function refresh()
+            local on = Settings.infBlockEnabled == true
+            th(box, {BackgroundColor3 = on and "pri" or "card"})
+            ck.Visible = on
+            local s = box:FindFirstChildOfClass("UIStroke") or stroke(box, "line", 1.5, true)
+            s.Enabled = not on
+        end
+        c.MouseButton1Click:Connect(function()
+            if not callBtn("InfBlockToggle") then Settings.infBlockEnabled = not Settings.infBlockEnabled pcall(saveSettings) end
+            task.wait(0.05)
+            refresh()
+            if U.refreshStats then U.refreshStats() end
+        end)
+        refresh()
+        return c, refresh
+    end
+    U.builders["y1"] = function()
+        local pg = makePage("y1", {title = "Yapı yükle", sub = "Kayıtlı bir yapıyı arsana kur", step = 1, total = 4, label = "Dosya seç"})
+        label(pg.body, "YAPI DOSYASI")
+        local pick = frame(pg.body, UDim2.new(1, 0, 0, 44))
+        corner(pick, 10) stroke(pick, "line", nil, true)
+        local pickL = text(pick, "Bir .Build dosyası seç", 12, "muted", nil, {Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -110, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd})
+        local gz = button(pick, "Gözat", "sec", UDim2.new(0, 84, 0, 32))
+        gz.Position = UDim2.new(1, -90, 0, 6)
+        local lst = card(pg.body, 6, 8)
+        lst.Visible = false
+        local lsr = frame(lst, UDim2.new(1, 0, 0, 34), "soft") corner(lsr, 8)
+        icon(lsr, "ara", 14, "muted", {Position = UDim2.new(0, 10, 0, 10)})
+        local lsb = new("TextBox", {Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 32, 0, 0), BackgroundTransparency = 1, Text = "",
+            PlaceholderText = "Dosya ara...", TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, lsr)
+        th(lsb, {TextColor3 = "text", PlaceholderColor3 = "muted"})
+        local lscroll = new("ScrollingFrame", {Size = UDim2.new(1, 0, 0, 230), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+            CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder()}, lst)
+        th(lscroll, {ScrollBarImageColor3 = "muted"})
+        vlist(lscroll, 2)
+        local refreshBtn = button(lst, "Listeyi yenile", "ghost", UDim2.new(1, 0, 0, 28))
+        local statC = card(pg.body, 12)
+        local _, _, pctL = kv(statC, "Kurulabilirlik", "—", 12)
+        local _, barFill = bar(statC)
+        local infoL = wraptext(statC, "Önce bir dosya seç")
+        divider(statC)
+        local cntRow, cntL = kv(statC, "0 blok · 0 tür", "", 11)
+        cntL.TextColor3 = T("muted") th(cntL, {TextColor3 = "muted"})
+        local blBtn = new("TextButton", {Size = UDim2.new(0, 110, 1, 0), Position = UDim2.new(1, -110, 0, 0), BackgroundTransparency = 1, Text = "Blok listesi  ›",
+            TextSize = 11, Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Right}, cntRow)
+        th(blBtn, {TextColor3 = "text"})
+        blBtn.MouseButton1Click:Connect(function() if buildLoaded() then U.showBL(not U.blHolder.Visible) end end)
+        local _, infRefresh = infRow(pg.body)
+        local errL = wraptext(pg.body, "", 11, "orange")
+        errL.Visible = false
+        local _, nextB = footBtns(pg, {{t = "Geri", k = "sec", w = 92, f = function() U.go("hub") end},
+            {t = "Devam", k = "pri", f = function() if buildLoaded() then U.go("y2") end end}})
+        U.refreshStats = function()
+            local st = buildLoaded() and buildStats() or nil
+            if not st then
+                pctL.Text = "—" barFill.Size = UDim2.new(0, 0, 1, 0)
+                infoL.Text = U.loading and ("Yükleniyor: " .. tostring(U.selName)) or "Önce bir dosya seç"
+                cntL.Text = "0 blok · 0 tür"
+                setEnabled(nextB, false)
+                return
+            end
+            local okAll = st.pct >= 100 or Settings.infBlockEnabled
+            pctL.Text = "%" .. (Settings.infBlockEnabled and 100 or st.pct)
+            th(pctL, {TextColor3 = okAll and "green" or "orange"})
+            barFill.Size = UDim2.new(math.clamp((Settings.infBlockEnabled and 100 or st.pct) / 100, 0, 1), 0, 1, 0)
+            th(barFill, {BackgroundColor3 = okAll and "green" or "orange"})
+            if st.miss == 0 then infoL.Text = "Gereken " .. fmtN(st.tot) .. " bloğun hepsi sende var"
+            elseif Settings.infBlockEnabled then infoL.Text = "Gereken " .. fmtN(st.tot) .. " blok · " .. st.miss .. " tür INF ile tamamlanacak"
+            else infoL.Text = st.miss .. " türde eksik var (" .. fmtN(st.tot - st.have) .. " blok). INF'i aç ya da blok listesine bak." end
+            cntL.Text = fmtN(st.cnt) .. " blok · " .. #st.list .. " tür"
+            setEnabled(nextB, true)
+            if U.blHolder.Visible then U.fillBL() end
+        end
+        local function fillFiles()
+            for _, c in ipairs(lscroll:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+            local ok, files = pcall(getSavedBuilds)
+            if not ok or type(files) ~= "table" then files = {} end
+            local q = lsb.Text:lower()
+            local n = 0
+            for _, fn in ipairs(files) do
+                if q == "" or tostring(fn):lower():find(q, 1, true) then
+                    n = n + 1
+                    local b = new("TextButton", {Size = UDim2.new(1, -6, 0, 32), BorderSizePixel = 0, AutoButtonColor = false, Text = "   " .. tostring(fn),
+                        TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = n, TextTruncate = Enum.TextTruncate.AtEnd}, lscroll)
+                    corner(b, 8)
+                    th(b, {BackgroundColor3 = (fn == U.selName) and "soft" or "card", TextColor3 = "text"})
+                    b.MouseButton1Click:Connect(function() U.selectFile(fn) end)
+                end
+            end
+            if n == 0 then
+                local b = new("TextButton", {Size = UDim2.new(1, -6, 0, 32), BackgroundTransparency = 1, Text = "Dosya bulunamadı", TextSize = 11, Font = Enum.Font.Gotham, AutoButtonColor = false}, lscroll)
+                th(b, {TextColor3 = "muted"})
+            end
+        end
+        lsb:GetPropertyChangedSignal("Text"):Connect(fillFiles)
+        gz.MouseButton1Click:Connect(function()
+            lst.Visible = not lst.Visible
+            if lst.Visible then fillFiles() end
+        end)
+        refreshBtn.MouseButton1Click:Connect(function()
+            pcall(invalidateSearchCache)
+            _buildFilesCache = nil
+            fillFiles()
+        end)
+        U.selectFile = function(fn)
+            lst.Visible = false
+            U.selName = fn
+            U.loading = true
+            pickL.Text = tostring(fn) th(pickL, {TextColor3 = "text"})
+            errL.Visible = false
+            U.refreshStats()
+            local dd = SPRB_W74D.FileDD
+            if dd and dd.cb then
+                task.spawn(dd.cb, fn)
+            else
+                local fi = oldGui("FileInput") if fi then fi.Text = fn end
+            end
+            local t0 = tick()
+            while tick() - t0 < 60 and U.selName == fn do
+                if SPRB_SelName == fn and currentBuild and next(currentBuild) then break end
+                if SPRB_LoadPct then infoL.Text = "Yükleniyor: " .. tostring(fn) .. " %" .. tostring(SPRB_LoadPct) end   -- SPRB 78
+                local st = StatusLabelRef and StatusLabelRef.Text or ""
+                if st:find("not found") or st:find("error") then
+                    errL.Text = "Dosya açılamadı: " .. trim(st) errL.Visible = true
+                    break
+                end
+                task.wait(0.15)
+            end
+            U.loading = false
+            if U.selName == fn then U.refreshStats() end
+        end
+        pg.onShow = function() infRefresh() U.refreshStats() end
+    end
+
+    -- ------------------------------------------------------------ YAPI YUKLE 2: on izleme ve konum
+    U.builders["y2"] = function()
+        local pg = makePage("y2", {title = "Yapı yükle", sub = "Kayıtlı bir yapıyı arsana kur", step = 2, total = 4, label = "Ön izleme ve konum"})
+        local pc = card(pg.body, 10)
+        local prow = frame(pc, UDim2.new(1, 0, 0, 30))
+        text(prow, "Arsada ön izleme", 12, "text", nil, {Size = UDim2.new(1, -120, 1, 0)})
+        local pbtn = new("TextButton", {Size = UDim2.new(0, 110, 0, 30), Position = UDim2.new(1, -110, 0, 0), BorderSizePixel = 0, AutoButtonColor = false,
+            Text = "Göster", TextSize = 11, Font = Enum.Font.GothamMedium}, prow)
+        corner(pbtn, 8)
+        local function prevRefresh()
+            if previewActive then pbtn.Text = "Gösteriliyor" th(pbtn, {BackgroundColor3 = "okBg", TextColor3 = "okText"})
+            else pbtn.Text = "Göster" th(pbtn, {BackgroundColor3 = "soft", TextColor3 = "text"}) end
+        end
+        pbtn.MouseButton1Click:Connect(function()
+            if not buildLoaded() then return end
+            if not callBtn("PreviewBtn") then
+                if previewActive then pcall(clearPreview) else pcall(createPreview, currentBuild, selectedObjectName) end
+            end
+            task.wait(0.3) prevRefresh()
+        end)
+        -- on izleme hizi (kaydirici) ve blok cercevesi
+        local SPEEDS = {0.5, 1, 1.5, 2, 3, 4}
+        SPRB_PrevSpeed74 = tonumber(Settings.prevSpeed74) or 1
+        SPRB_PrevOutline74 = Settings.prevOutline74 == true
+        local function spIdx() local bi, bd = 2, 1e9 for i, v in ipairs(SPEEDS) do local d = math.abs(v - SPRB_PrevSpeed74) if d < bd then bd = d bi = i end end return bi end
+        local _sr, _sa, spV = kv(pc, "Ön izleme hızı", "", 11, "text")
+        local track = new("TextButton", {Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder()}, pc)
+        local tbar = frame(track, UDim2.new(1, -16, 0, 4), "bar", {Position = UDim2.new(0, 8, 0.5, -2)})
+        corner(tbar, 2)
+        local tfill = frame(tbar, UDim2.new(0, 0, 1, 0), "barFill") corner(tfill, 2)
+        local knob = frame(track, UDim2.new(0, 16, 0, 16), "pri", {AnchorPoint = Vector2.new(0.5, 0.5)})
+        corner(knob, 8)
+        local ks = stroke(knob, "panel", 2)
+        local function spRefresh()
+            local i = spIdx()
+            local rel = (i - 1) / (#SPEEDS - 1)
+            knob.Position = UDim2.new(rel, 8 - 16 * rel, 0.5, 0)
+            tfill.Size = UDim2.new(rel, 0, 1, 0)
+            spV.Text = tostring(SPEEDS[i]):gsub("%.", ",") .. "x"
+        end
+        local function spSet(x)
+            local rel = math.clamp((x - tbar.AbsolutePosition.X) / math.max(1, tbar.AbsoluteSize.X), 0, 1)
+            local i = math.floor(rel * (#SPEEDS - 1) + 0.5) + 1
+            if SPEEDS[i] ~= SPRB_PrevSpeed74 then
+                SPRB_PrevSpeed74 = SPEEDS[i] Settings.prevSpeed74 = SPRB_PrevSpeed74
+            end
+            spRefresh()
+        end
+        track.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                U.slide = true spSet(inp.Position.X)
+            end
+        end)
+        U.conns[#U.conns + 1] = UserInputService.InputChanged:Connect(function(inp)
+            if U.slide and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then spSet(inp.Position.X) end
+        end)
+        U.conns[#U.conns + 1] = UserInputService.InputEnded:Connect(function(inp)
+            if U.slide and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then U.slide = false pcall(saveSettings) end
+        end)
+        spRefresh()
+        local ob = new("TextButton", {Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, LayoutOrder = nextOrder()}, pc)
+        local obox = frame(ob, UDim2.new(0, 18, 0, 18), "card", {Position = UDim2.new(0, 0, 0, 2)})
+        corner(obox, 5)
+        local obs = stroke(obox, "line", 1.5, true)
+        local ock = icon(obox, "check", 14, "priText", {Position = UDim2.new(0, 2, 0, 2)})
+        text(ob, "Blok çerçevelerini göster", 11, "text", nil, {Position = UDim2.new(0, 28, 0, 0), Size = UDim2.new(1, -28, 1, 0)})
+        local function obRefresh()
+            th(obox, {BackgroundColor3 = SPRB_PrevOutline74 and "pri" or "card"})
+            obs.Enabled = not SPRB_PrevOutline74
+            ock.Visible = SPRB_PrevOutline74
+        end
+        ob.MouseButton1Click:Connect(function()
+            SPRB_PrevOutline74 = not SPRB_PrevOutline74 Settings.prevOutline74 = SPRB_PrevOutline74 pcall(saveSettings)
+            obRefresh()
+            if previewActive and currentBuild then pcall(createPreview, currentBuild, selectedObjectName) end
+        end)
+        obRefresh()
+        label(pg.body, "KONUM")
+        local grid = frame(pg.body, UDim2.new(1, 0, 0, 116))
+        new("UIGridLayout", {CellSize = UDim2.new(1 / 3, -6, 0, 54), CellPadding = UDim2.new(0, 8, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, grid)
+        U.step = tonumber(Settings.ui74Step) or 1
+        local offL
+        local function updOff()
+            offL.Text = string.format("X %s · Y %s · Z %s", tostring(Settings.buildOffsetX or 0), tostring(Settings.buildOffsetY or 0), tostring(Settings.buildOffsetZ or 0))
+            for _, ax in ipairs({"X", "Y", "Z"}) do
+                local o = oldGui(ax .. "Off") if o then o.Text = tostring(Settings["buildOffset" .. ax] or 0) end
+            end
+        end
+        local function move(ax, sign)
+            local k = "buildOffset" .. ax
+            local v = (tonumber(Settings[k]) or 0) + sign * U.step
+            v = math.floor(v * 100 + 0.5) / 100
+            Settings[k] = v
+            pcall(saveSettings)
+            updOff()
+            if previewActive and currentBuild then pcall(createPreview, currentBuild, selectedObjectName) end
+        end
+        local function posBtn(lbl, ic, ax, sign)
+            local b = new("TextButton", {BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, grid)
+            th(b, {BackgroundColor3 = "card"}) corner(b, 8) stroke(b, "line")
+            icon(b, ic, 16, "text", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 9)})
+            text(b, lbl, 11, "text", nil, {Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 14), TextXAlignment = Enum.TextXAlignment.Center})
+            b.MouseButton1Click:Connect(function() move(ax, sign) end)
+        end
+        posBtn("Yukarı", "up", "Y", 1) posBtn("Sol", "left", "X", -1) posBtn("İleri", "fwd", "Z", -1)
+        posBtn("Aşağı", "dn", "Y", -1) posBtn("Sağ", "right", "X", 1) posBtn("Geri", "back", "Z", 1)
+        local _r1, _r2 = nil, nil
+        _r1, _r2, offL = kv(pg.body, "Başlangıçtan uzaklık", "", 11, "text")
+        local function stepper(parent, lblTxt, getS, onMinus, onPlus)
+            local r = frame(parent, UDim2.new(1, 0, 0, 32))
+            text(r, lblTxt, 11, "text", nil, {Size = UDim2.new(1, -130, 1, 0)})
+            local box = frame(r, UDim2.new(0, 124, 0, 32), nil, {Position = UDim2.new(1, -124, 0, 0)})
+            corner(box, 8) stroke(box, "line", nil, true)
+            local m = new("TextButton", {Size = UDim2.new(0, 34, 1, 0), BackgroundTransparency = 1, Text = "–", TextSize = 14, Font = Enum.Font.GothamMedium}, box)
+            th(m, {TextColor3 = "text"})
+            local v = text(box, getS(), 11, "text", nil, {Position = UDim2.new(0, 34, 0, 0), Size = UDim2.new(1, -68, 1, 0), TextXAlignment = Enum.TextXAlignment.Center})
+            local p = new("TextButton", {Size = UDim2.new(0, 34, 1, 0), Position = UDim2.new(1, -34, 0, 0), BackgroundTransparency = 1, Text = "+", TextSize = 14, Font = Enum.Font.GothamMedium}, box)
+            th(p, {TextColor3 = "text"})
+            m.MouseButton1Click:Connect(function() onMinus() v.Text = getS() end)
+            p.MouseButton1Click:Connect(function() onPlus() v.Text = getS() end)
+            return r, v
+        end
+        local STEPS = {0.25, 0.5, 1, 2, 4, 8, 16}
+        local function stepIdx() for i, s in ipairs(STEPS) do if math.abs(s - U.step) < 1e-6 then return i end end return 3 end
+        stepper(pg.body, "Her basışta", function() return tostring(U.step) .. " stud" end,
+            function() U.step = STEPS[math.max(1, stepIdx() - 1)] Settings.ui74Step = U.step end,
+            function() U.step = STEPS[math.min(#STEPS, stepIdx() + 1)] Settings.ui74Step = U.step end)
+        label(pg.body, "BOYUT")
+        local function setScale(v)
+            v = math.clamp(math.floor(v * 100 + 0.5) / 100, 0.05, 20)
+            Settings.buildScale = v pcall(saveSettings)
+            local o = oldGui("BuildScale") if o then o.Text = tostring(v) end
+            if previewActive and currentBuild then pcall(createPreview, currentBuild, selectedObjectName) end
+        end
+        local _, scV = stepper(pg.body, "Ölçek", function() return "%" .. math.floor((Settings.buildScale or 1) * 100 + 0.5) end,
+            function() setScale((Settings.buildScale or 1) - ((Settings.buildScale or 1) > 1 and 0.25 or 0.05)) end,
+            function() setScale((Settings.buildScale or 1) + ((Settings.buildScale or 1) >= 1 and 0.25 or 0.05)) end)
+        button(pg.body, "Konumu sıfırla", "sec", UDim2.new(1, 0, 0, 40), function()
+            Settings.buildOffsetX, Settings.buildOffsetY, Settings.buildOffsetZ = 0, 0, 0
+            setScale(1) scV.Text = "%100"
+            updOff()
+        end)
+        footBtns(pg, {{t = "Geri", k = "sec", w = 92, f = function() U.go("y1") end}, {t = "Devam", k = "pri", f = function() U.go("y3") end}})
+        pg.onShow = function()
+            updOff() prevRefresh()
+            scV.Text = "%" .. math.floor((Settings.buildScale or 1) * 100 + 0.5)
+        end
+    end
+
+    -- ------------------------------------------------------------ YAPI YUKLE 3: kur
+    local PH = {[""] = {1, "Hazırlık"}, ["hazirlik/INF"] = {1, "Hazırlık"}, ["ozel parcalar"] = {2, "Özel parçalar"}, ["bloklar"] = {3, "Bloklar konuyor"},
+        ["olcek/eslestirme"] = {4, "Ölçekleniyor"}, ["olcek"] = {4, "Ölçekleniyor"}, ["boya"] = {5, "Boyanıyor"}, ["son ayarlar"] = {6, "Son ayarlar"}}
+    local function presetIdx(key)
+        for i, p in ipairs(SPRB_PRESETS or {}) do if p.key == key then return i end end
+        return nil
+    end
+    U.builders["y3"] = function()
+        local pg = makePage("y3", {title = "Yapı yükle", sub = "Kayıtlı bir yapıyı arsana kur", step = 3, total = 4, label = "Kur"})
+        local c = card(pg.body, 12)
+        local nameL = text(c, "-", 13, "text", Enum.Font.GothamBold, {TextTruncate = Enum.TextTruncate.AtEnd})
+        local _, _, pctL = kv(c, "Kurulabilirlik", "—", 12)
+        local _, bf = bar(c)
+        local infoL = wraptext(c, "")
+        divider(c)
+        local _, _, cntL = kv(c, "Blok sayısı", "", 11)
+        local _, infRefresh = infRow(pg.body)
+        local hc = card(pg.body, 10)
+        text(hc, "Hız", 12, "text")
+        local seg = frame(hc, UDim2.new(1, 0, 0, 34))
+        hlist(seg, 6)
+        local segB = {}
+        local function segRefresh()
+            local m = SPRB_PresetMatch and SPRB_PresetMatch() or "ozel"
+            for _, sbx in ipairs(segB) do
+                local on = (m == sbx.key)
+                th(sbx.b, {BackgroundColor3 = on and "soft" or "card", TextColor3 = on and "text" or "muted"})
+                sbx.s.Color = on and T("text") or T("line")
+                th(sbx.s, {Color = on and "text" or "line"})
+                sbx.b.Font = on and Enum.Font.GothamBold or Enum.Font.GothamMedium
+            end
+        end
+        for _, d in ipairs({{"kotuping", "Önerilen"}, {"yavas", "Yavaş · güvenli"}}) do
+            local b = new("TextButton", {Size = UDim2.new(0.5, -3, 1, 0), BorderSizePixel = 0, AutoButtonColor = false, Text = d[2], TextSize = 12, LayoutOrder = nextOrder()}, seg)
+            corner(b, 8)
+            local s = stroke(b, "line", nil, true)
+            segB[#segB + 1] = {b = b, s = s, key = d[1]}
+            b.MouseButton1Click:Connect(function()
+                local i = presetIdx(d[1])
+                if i then callBtn("SPRB_Preset" .. i) end
+                task.wait(0.1) segRefresh()
+            end)
+        end
+        wraptext(hc, "Önerilen: en iyi FPS ve hız. Yavaş: kötü sunucuda takılmasın diye bloklar daha yavaş konur.")
+        local goB = button(pg.body, "YAPI YAP", "pri", UDim2.new(1, 0, 0, 46))
+        goB.TextSize = 14
+        local prog = card(pg.body, 10)
+        local _, phL, ppL = kv(prog, "Hazır", "", 12, "text")
+        local _, pf = bar(prog)
+        local pinfo = wraptext(prog, "")
+        prog.Visible = false
+        local stopB = button(pg.body, "Durdur", "sec", UDim2.new(1, 0, 0, 40), function()
+            U.stopped = true
+            callBtn("StopBuildBtn")
+        end)
+        stopB.Visible = false
+        footBtns(pg, {{t = "Geri", k = "sec", f = function() U.go("y2") end}})
+        local function cardRefresh()
+            nameL.Text = tostring(U.selName or "-")
+            local st = buildLoaded() and buildStats() or nil
+            if st then
+                local p = Settings.infBlockEnabled and 100 or st.pct
+                local ok = p >= 100
+                pctL.Text = "%" .. p th(pctL, {TextColor3 = ok and "green" or "orange"})
+                bf.Size = UDim2.new(p / 100, 0, 1, 0) th(bf, {BackgroundColor3 = ok and "green" or "orange"})
+                infoL.Text = (st.miss == 0) and ("Gereken " .. fmtN(st.tot) .. " bloğun hepsi var")
+                    or (Settings.infBlockEnabled and ("Gereken " .. fmtN(st.tot) .. " bloğun hepsi var (" .. st.miss .. " tür INF ile tamamlanacak)")
+                    or (st.miss .. " türde eksik var. INF açık değilse eksikler konmaz."))
+                cntL.Text = fmtN(st.cnt) .. " blok · " .. #st.list .. " tür"
+            else
+                pctL.Text = "—" bf.Size = UDim2.new(0, 0, 1, 0) infoL.Text = "Önce 1. adımda bir dosya seç" cntL.Text = ""
+            end
+            setEnabled(goB, st ~= nil and not U.building)
+        end
+        U.cardRefresh = cardRefresh
+        local function myFolderCount()
+            local f = BlocksFolder and BlocksFolder:FindFirstChild(LocalPlayer.Name)
+            if f ~= U.myF then
+                for _, cn in ipairs(U.myC or {}) do pcall(function() cn:Disconnect() end) end
+                U.myF, U.myC, U.myN = f, {}, 0
+                if f then
+                    U.myN = #f:GetChildren()
+                    U.myC[1] = f.ChildAdded:Connect(function() U.myN = U.myN + 1 end)
+                    U.myC[2] = f.ChildRemoved:Connect(function() U.myN = math.max(0, U.myN - 1) end)
+                end
+            end
+            return U.myN or 0
+        end
+        U.myCount = myFolderCount
+        U.startBuild = function()
+            if U.building then return false end
+            if not buildLoaded() then return false end
+            if U.goodl and U.goodl.Mode then prog.Visible = true pinfo.Text = "Önce altın farmını kapat" return end
+            if U.blHolder.Visible then U.showBL(false) end
+            U.prog, U.phName, U.phT, U.pmax = 0, nil, tick(), 0
+            local fi = oldGui("FileInput") if fi then fi.Text = U.selName end
+            SPRB_R74 = {} SPRB_Phase74 = nil
+            U.stopped = false U.building = true U.sawBusy = false U.tok0 = SPRB_BuildToken
+            U.t0 = tick() U.n0 = myFolderCount()
+            local st = buildStats() U.total = st and st.cnt or 0
+            prog.Visible = true stopB.Visible = true
+            setEnabled(goB, false) goB.Text = "Yapılıyor..."
+            callBtn("BuildBtn")
+            return true
+        end
+        goB.MouseButton1Click:Connect(function()
+            if goB:GetAttribute("off") or U.building then return end
+            U.badgeKind = nil
+            U.startBuild()
+        end)
+        local function finish()
+            U.building = false
+            stopB.Visible = false
+            goB.Text = "YAPI YAP"
+            cardRefresh()
+            U.result = {name = U.selName, t = tick() - (U.t0 or tick()), placed = math.max(0, myFolderCount() - (U.n0 or 0)), total = U.total or 0,
+                onPlot = myFolderCount(), stopped = U.stopped or stopBuild == true, at = os.date("%H:%M:%S"), r = SPRB_R74 or {},
+                errors = SPRB_LogStats and SPRB_LogStats.errors or 0, timeouts = SPRB_LogStats and SPRB_LogStats.timeouts or 0}
+            local fromR = U.badgeKind == "resim"
+            U.setBadge(nil)
+            if fromR then
+                if not (U.holder.Visible and U.curNav == "resim") then
+                    U.rStep = "r4"
+                    U.showToast(U.result.stopped and "Resim durduruldu" or "Resim kuruldu", tostring(U.result.name or "") .. " · " .. fmtT(U.result.t), "r4")
+                    fitScale()
+                end
+            elseif U.holder.Visible and U.curNav == "yapi" then
+                U.go("y4")
+            else
+                U.yStep = "y4"
+                if U.pages.y4 then U.pages.y4.frame.Visible = false end
+                U.showToast(U.result.stopped and "Yapı durduruldu" or "Yapı tamamlandı", tostring(U.result.name or "") .. " · " .. fmtT(U.result.t), "y4")
+                fitScale()
+            end
+        end
+        -- ilerleme takibi: her asamanin kendi payi var; gercek veriyle (konan blok, oturmada kalan istek) ve zamanla yavas yavas ilerler
+        local RANGES = {[""] = {0, 8, 25}, ["hazirlik/INF"] = {0, 8, 25}, ["ozel parcalar"] = {8, 22, 25}, ["bloklar"] = {22, 60, 40},
+            ["olcek/eslestirme"] = {60, 86, 45}, ["olcek"] = {60, 86, 45}, ["boya"] = {86, 91, 10}, ["son ayarlar"] = {91, 99, 15}}
+        local function progNow(placed)
+            local phase = tostring(SPRB_Phase74 or "")
+            if phase ~= U.phName then U.phName = phase U.phT = tick() U.pmax = 0 end
+            local r = RANGES[phase] or RANGES[""]
+            local sub = 0
+            if phase == "bloklar" then
+                sub = math.clamp(placed / math.max(1, U.total or 1), 0, 1)
+            elseif phase == "olcek/eslestirme" or phase == "olcek" then
+                local st = StatusLabelRef and StatusLabelRef.Text or ""
+                local p = tonumber(st:match("(%d+) pending"))
+                if p then
+                    U.pmax = math.max(U.pmax or 0, p)
+                    if U.pmax > 0 then sub = (1 - p / U.pmax) * 0.95 end
+                end
+            end
+            local creep = 0.9 * (1 - math.exp(-(tick() - (U.phT or tick())) / r[3]))
+            local v = r[1] + (r[2] - r[1]) * math.max(sub, creep)
+            U.prog = math.max(U.prog or 0, math.min(99, v))
+            return U.prog
+        end
+        U.conns[#U.conns + 1] = RunService.Heartbeat:Connect(function()
+            if not U.building then return end
+            if tick() - (U.pollT or 0) < 0.5 then return end
+            U.pollT = tick()
+            local busy = isBuilding or SPRB_BuildPending
+            if busy or SPRB_BuildToken ~= U.tok0 then U.sawBusy = true end
+            local placed = math.max(0, myFolderCount() - (U.n0 or 0))
+            local el = tick() - (U.t0 or tick())
+            do
+                local bp = math.floor(progNow(placed))
+                local bph = PH[tostring(SPRB_Phase74 or "")]
+                U.setBadge(bp, bph and bph[2] or nil)
+            end
+            if U.root.Visible and pg.frame.Visible then
+                local pct = math.floor(progNow(placed))
+                local ph = PH[tostring(SPRB_Phase74 or "")]
+                phL.Text = ph and (ph[2] .. " · aşama " .. ph[1] .. "/6") or "Hazırlanıyor"
+                ppL.Text = "%" .. pct
+                pf.Size = UDim2.new(math.clamp(pct / 100, 0, 1), 0, 1, 0)
+                pinfo.Text = fmtN(placed) .. " / " .. fmtN(U.total or 0) .. " blok kondu · " .. fmtT(el)
+            else
+                progNow(placed)
+            end
+            if not busy and U.sawBusy then
+                ppL.Text = "%100" pf.Size = UDim2.new(1, 0, 1, 0)
+                finish()
+            elseif not busy and el > 6 then
+                U.building = false
+                stopB.Visible = false goB.Text = "YAPI YAP" cardRefresh()
+                pinfo.Text = "Yapı başlamadı: " .. trim(StatusLabelRef and StatusLabelRef.Text or "")
+            end
+        end)
+        pg.onShow = function() infRefresh() segRefresh() cardRefresh() prog.Visible = U.building or prog.Visible end
+    end
+
+    -- ------------------------------------------------------------ YAPI YUKLE 4: sonuc
+    U.builders["y4"] = function()
+        local pg = makePage("y4", {title = "Yapı yükle", sub = "Kayıtlı bir yapıyı arsana kur", step = 4, total = 4, label = "Sonuç"})
+        local box = frame(pg.body, UDim2.new(1, 0, 0, 0), "okBg", {AutomaticSize = Enum.AutomaticSize.Y})
+        corner(box, 10) pad(box, 14) vlist(box, 4)
+        local bt = text(box, "Yapı tamamlandı", 13, "okText", Enum.Font.GothamMedium)
+        local bs = text(box, "", 11, "okText")
+        local sc = card(pg.body, 0, 12)
+        local warn = frame(pg.body, UDim2.new(1, 0, 0, 0), "warnBg", {AutomaticSize = Enum.AutomaticSize.Y})
+        corner(warn, 10) pad(warn, 12)
+        local wl = wraptext(warn, "", 11, "warnText")
+        footBtns(pg, {{t = "Tamam", k = "pri", f = function() U.go("y1") end}})
+        pg.onShow = function()
+            local r = U.result or {}
+            local ok = not r.stopped
+            th(box, {BackgroundColor3 = ok and "okBg" or "warnBg"})
+            th(bt, {TextColor3 = ok and "okText" or "warnText"}) th(bs, {TextColor3 = ok and "okText" or "warnText"})
+            bt.Text = ok and "Yapı tamamlandı" or "Yapı durduruldu"
+            bs.Text = tostring(r.name or "-") .. " · " .. tostring(r.at or "") .. (ok and "'de bitti" or "'de durdu")
+            for _, ch in ipairs(sc:GetChildren()) do if ch:IsA("Frame") then ch:Destroy() end end
+            local rows = {
+                {"Konulan blok", fmtN(r.placed or 0)},
+                {"Yapıdaki blok", fmtN(r.total or 0)},
+                {"Arsadaki blok", fmtN(r.onPlot or 0)},
+                {"Süre", fmtT(r.t or 0)},
+                {"Ortalama hız", (r.t and r.t > 0) and (fmtN((r.placed or 0) / r.t) .. " blok/sn") or "-"},
+                {"Hata / zaman aşımı", tostring(r.errors or 0) .. " / " .. tostring(r.timeouts or 0)},
+            }
+            local R = r.r or {}
+            if R.pTot and R.pTot > 0 then rows[#rows + 1] = {"Açılan piston", fmtN(R.pOpen or 0) .. " / " .. fmtN(R.pTot)} end
+            if R.sTot and R.sTot > 0 then rows[#rows + 1] = {"Tabela yazısı", fmtN(R.sOk or 0) .. " / " .. fmtN(R.sTot)} end
+            if R.cTot and R.cTot > 0 then rows[#rows + 1] = {"Boya", fmtN(R.cOk or 0) .. " / " .. fmtN(R.cTot)} end
+            for i, rw in ipairs(rows) do
+                local f = frame(sc, UDim2.new(1, 0, 0, 34))
+                text(f, rw[1], 11, "muted", nil, {Size = UDim2.new(1, 0, 1, 0)})
+                text(f, rw[2], 11, "text", nil, {Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Right})
+                if i < #rows then local d = frame(f, UDim2.new(1, 0, 0, 1), "line") d.Position = UDim2.new(0, 0, 1, -1) end
+            end
+            local msgs = {}
+            if R.pTot and (R.pOpen or 0) < R.pTot then msgs[#msgs + 1] = fmtN(R.pTot - (R.pOpen or 0)) .. " piston açılamadı. Bu yapıda pistonların önü kapalı olabilir." end
+            if R.cTot and (R.cOk or 0) < R.cTot then msgs[#msgs + 1] = fmtN(R.cTot - (R.cOk or 0)) .. " blok doğru renge boyanamadı (sunucu cevap vermedi)." end
+            if R.sTot and (R.sOk or 0) < R.sTot then msgs[#msgs + 1] = fmtN(R.sTot - (R.sOk or 0)) .. " tabelanın yazısı tutmadı." end
+            msgs[#msgs + 1] = "Ayrıntılar SPRB_log.txt dosyasında."
+            wl.Text = table.concat(msgs, "\n")
+            th(warn, {BackgroundColor3 = (#msgs > 1) and "warnBg" or "soft"}) th(wl, {TextColor3 = (#msgs > 1) and "warnText" or "muted"})
+        end
+    end
+
+    -- ------------------------------------------------------------ YAPI KAYDET
+    local TEAMTR = {white = "Beyaz", black = "Siyah", blue = "Mavi", green = "Yeşil", red = "Kırmızı", yellow = "Sarı", magenta = "Mor", purple = "Mor", orange = "Turuncu", pink = "Pembe", camo = "Kamuflaj"}
+    local function teamName(t)
+        local n = tostring(t.Name):lower()
+        for k, v in pairs(TEAMTR) do if n:find(k, 1, true) then return v .. " takım" end end
+        return tostring(t.Name)
+    end
+    local function blocksOf(p)
+        local f = BlocksFolder and BlocksFolder:FindFirstChild(p.Name)
+        return f and #f:GetChildren() or 0
+    end
+    local function avatar(parent, p, size)
+        local img = new("ImageLabel", {Size = UDim2.new(0, size, 0, size), BorderSizePixel = 0, LayoutOrder = nextOrder(),
+            Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(p.UserId) .. "&w=48&h=48"}, parent)
+        th(img, {BackgroundColor3 = "soft"})
+        corner(img, 999)
+        return img
+    end
+    local function radio(parent, on)
+        local r = frame(parent, UDim2.new(0, 20, 0, 20))
+        corner(r, 10)
+        stroke(r, on and "text" or "line", 2, true)
+        if on then local d = frame(r, UDim2.new(0, 8, 0, 8), "text", {Position = UDim2.new(0, 6, 0, 6)}) corner(d, 4) end
+        return r
+    end
+    U.builders["k1"] = function()
+        local KH = {title = "Yapı kaydet", sub = "Oyundaki bir yapıyı dosyaya kaydet", total = 3}
+        local pg = makePage("k1", {title = KH.title, sub = KH.sub, step = 1, total = 3, label = "Neyi kaydedeceğini seç"})
+        U.kTab = "p"
+        local seg = frame(pg.body, UDim2.new(1, 0, 0, 38), "soft")
+        corner(seg, 10) pad(seg, 4) hlist(seg, 4)
+        local tabs = {}
+        local sr = frame(pg.body, UDim2.new(1, 0, 0, 36), "soft") corner(sr, 10)
+        icon(sr, "ara", 14, "muted", {Position = UDim2.new(0, 12, 0, 11)})
+        local sb = new("TextBox", {Size = UDim2.new(1, -40, 1, 0), Position = UDim2.new(0, 34, 0, 0), BackgroundTransparency = 1, Text = "",
+            PlaceholderText = "Oyundaki oyuncularda ara...", TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, sr)
+        th(sb, {TextColor3 = "text", PlaceholderColor3 = "muted"})
+        local listF = frame(pg.body, UDim2.new(1, 0, 0, 0), nil, {AutomaticSize = Enum.AutomaticSize.Y})
+        vlist(listF, 8)
+        local goB = footBtns(pg, {{t = "Önce birini seç", k = "pri", f = function() if U.kSel then U.go("k2") end end}})
+        local function fill()
+            for _, c in ipairs(listF:GetChildren()) do if c:IsA("TextButton") or c:IsA("TextLabel") then c:Destroy() end end
+            local q = sb.Text:lower()
+            local n = 0
+            if U.kTab == "p" then
+                sb.PlaceholderText = "Oyundaki oyuncularda ara..."
+                local pl = Players:GetPlayers()
+                table.sort(pl, function(a, b)
+                    if a == b then return false end
+                    if a == LocalPlayer then return true end
+                    if b == LocalPlayer then return false end
+                    return a.Name:lower() < b.Name:lower()
+                end)
+                for _, p in ipairs(pl) do
+                    if q == "" or p.Name:lower():find(q, 1, true) or p.DisplayName:lower():find(q, 1, true) then
+                        n = n + 1
+                        local on = U.kSel and U.kSel.kind == "p" and U.kSel.p == p
+                        local r = new("TextButton", {Size = UDim2.new(1, 0, 0, 60), BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = n}, listF)
+                        th(r, {BackgroundColor3 = "card"}) corner(r, 10) stroke(r, on and "text" or "line") pad(r, 9)
+                        local av = avatar(r, p, 40) av.Position = UDim2.new(0, 0, 0, 1)
+                        text(r, p.DisplayName .. (p == LocalPlayer and "  (sen)" or ""), 12, "text", Enum.Font.GothamMedium, {Position = UDim2.new(0, 50, 0, 4), Size = UDim2.new(1, -84, 0, 16)})
+                        text(r, "@" .. p.Name .. " · " .. fmtN(blocksOf(p)) .. " blok", 11, "muted", nil, {Position = UDim2.new(0, 50, 0, 24), Size = UDim2.new(1, -84, 0, 14)})
+                        local rd = radio(r, on) rd.Position = UDim2.new(1, -20, 0, 11)
+                        r.MouseButton1Click:Connect(function()
+                            U.kSel = {kind = "p", p = p, name = p.DisplayName, sub = "Oyuncu · @" .. p.Name .. " · " .. fmtN(blocksOf(p)) .. " blok"}
+                            fill()
+                        end)
+                    end
+                end
+            else
+                sb.PlaceholderText = "Takımlarda ara..."
+                local ok, teams = pcall(function() return game:GetService("Teams"):GetTeams() end)
+                for _, t in ipairs(ok and teams or {}) do
+                    local nm = teamName(t)
+                    if q == "" or nm:lower():find(q, 1, true) then
+                        n = n + 1
+                        local members, total = {}, 0
+                        for _, p in ipairs(Players:GetPlayers()) do
+                            if p.TeamColor == t.TeamColor then members[#members + 1] = p total = total + blocksOf(p) end
+                        end
+                        local on = U.kSel and U.kSel.kind == "t" and U.kSel.t == t
+                        local r = new("TextButton", {Size = UDim2.new(1, 0, 0, 52), BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = n}, listF)
+                        th(r, {BackgroundColor3 = "card"}) corner(r, 10) stroke(r, on and "text" or "line") pad(r, 9)
+                        local sq = new("Frame", {Size = UDim2.new(0, 28, 0, 28), Position = UDim2.new(0, 4, 0, 3), BorderSizePixel = 0, BackgroundColor3 = t.TeamColor.Color}, r)
+                        corner(sq, 6)
+                        text(r, nm, 12, (#members > 0) and "text" or "muted", Enum.Font.GothamMedium, {Position = UDim2.new(0, 44, 0, 1), Size = UDim2.new(1, -78, 0, 16)})
+                        text(r, #members .. " oyuncu · " .. fmtN(total) .. " blok", 11, "muted", nil, {Position = UDim2.new(0, 44, 0, 20), Size = UDim2.new(1, -78, 0, 14)})
+                        local rd = radio(r, on) rd.Position = UDim2.new(1, -20, 0, 7)
+                        r.MouseButton1Click:Connect(function()
+                            if #members == 0 then return end
+                            U.kSel = {kind = "t", t = t, members = members, name = nm, sub = "Takım · " .. #members .. " oyuncu · " .. fmtN(total) .. " blok"}
+                            fill()
+                        end)
+                    end
+                end
+            end
+            if n == 0 then wraptext(listF, "Bulunamadı") end
+            goB.Text = U.kSel and (tostring(U.kSel.name) .. " ile devam et") or "Önce birini seç"
+            setEnabled(goB, U.kSel ~= nil)
+        end
+        for _, d in ipairs({{"p", "Oyuncular"}, {"t", "Takımlar"}}) do
+            local b = new("TextButton", {Size = UDim2.new(0.5, -2, 1, 0), BorderSizePixel = 0, AutoButtonColor = false, Text = d[2], TextSize = 12, Font = Enum.Font.GothamMedium, LayoutOrder = nextOrder()}, seg)
+            corner(b, 8)
+            tabs[#tabs + 1] = {b = b, k = d[1]}
+            b.MouseButton1Click:Connect(function()
+                U.kTab = d[1]
+                for _, tb in ipairs(tabs) do
+                    local on = tb.k == U.kTab
+                    tb.b.BackgroundTransparency = on and 0 or 1
+                    th(tb.b, {BackgroundColor3 = "dis", TextColor3 = on and "text" or "muted"})
+                end
+                fill()
+            end)
+        end
+        for _, tb in ipairs(tabs) do
+            local on = tb.k == U.kTab
+            tb.b.BackgroundTransparency = on and 0 or 1
+            th(tb.b, {BackgroundColor3 = "dis", TextColor3 = on and "text" or "muted"})
+        end
+        sb:GetPropertyChangedSignal("Text"):Connect(fill)
+        U.conns[#U.conns + 1] = Players.PlayerAdded:Connect(function() if pg.frame.Visible then fill() end end)
+        U.conns[#U.conns + 1] = Players.PlayerRemoving:Connect(function(p)
+            if U.kSel and U.kSel.p == p then U.kSel = nil end
+            if pg.frame.Visible then task.defer(fill) end
+        end)
+        pg.onShow = fill
+    end
+    U.builders["k2"] = function()
+        local pg = makePage("k2", {title = "Yapı kaydet", sub = "Oyundaki bir yapıyı dosyaya kaydet", step = 2, total = 3, label = "Dosya adı"})
+        local selC = frame(pg.body, UDim2.new(1, 0, 0, 62), "card") corner(selC, 10) stroke(selC, "line")
+        local selIcon = frame(selC, UDim2.new(0, 40, 0, 40), nil, {Position = UDim2.new(0, 11, 0, 11)})
+        local selN = text(selC, "", 12, "text", Enum.Font.GothamMedium, {Position = UDim2.new(0, 62, 0, 14), Size = UDim2.new(1, -140, 0, 16)})
+        local selS = text(selC, "", 11, "muted", nil, {Position = UDim2.new(0, 62, 0, 34), Size = UDim2.new(1, -140, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd})
+        local ch = new("TextButton", {Size = UDim2.new(0, 70, 1, 0), Position = UDim2.new(1, -80, 0, 0), BackgroundTransparency = 1, Text = "Değiştir", TextSize = 12, Font = Enum.Font.GothamMedium,
+            TextXAlignment = Enum.TextXAlignment.Right}, selC)
+        th(ch, {TextColor3 = "text"})
+        ch.MouseButton1Click:Connect(function() U.go("k1") end)
+        label(pg.body, "DOSYA ADI")
+        local nameB = textbox(pg.body, "", "dosya adı")
+        wraptext(pg.body, "SOPERA_WORKSPACE klasörüne .Build dosyası olarak kaydedilir; Yapı yükle ekranından hemen geri yüklenebilir.")
+        local errL = wraptext(pg.body, "", 11, "orange") errL.Visible = false
+        local saveB
+        local _ , sB = footBtns(pg, {{t = "Geri", k = "sec", w = 92, f = function() U.go("k1") end}, {t = "Kaydet", k = "pri", f = function() U.doSave() end}})
+        saveB = sB
+        U.doSave = function()
+            if saveB:GetAttribute("off") then return end
+            local sel = U.kSel
+            if not sel then U.go("k1") return end
+            local fn = trim(nameB.Text):gsub("%.[Bb][Uu][Ii][Ll][Dd]$", "")
+            fn = fn:gsub("[\\/:%*%?\"<>|]", "_")
+            if fn == "" then errL.Text = "Bir dosya adı yaz" errL.Visible = true return end
+            errL.Visible = false
+            setEnabled(saveB, false) saveB.Text = "Kaydediliyor..."
+            local t0 = tick()
+            local oldSel = selectedPlayer
+            local ok, data = pcall(function()
+                if sel.kind == "t" then
+                    SPRB_SaveTeam74 = sel.t.TeamColor
+                    local first = nil
+                    for _, p in ipairs(sel.members) do if p.Parent and BlocksFolder:FindFirstChild(p.Name) then first = p break end end
+                    selectedPlayer = first or sel.members[1]
+                else
+                    SPRB_SaveTeam74 = nil
+                    selectedPlayer = sel.p
+                end
+                return copyBuild()
+            end)
+            SPRB_SaveTeam74 = nil
+            selectedPlayer = oldSel
+            local count = 0
+            if ok and type(data) == "table" then for _, bl in pairs(data) do if type(bl) == "table" then count = count + #bl end end end
+            local res = {ok = false, name = sel.name, file = fn, at = os.date("%H:%M:%S")}
+            if not ok then res.err = tostring(data)
+            elseif count == 0 then res.err = "Bu yapıda blok bulunamadı"
+            else
+                local ok2, sOk = pcall(saveBuildToFile, fn, data)
+                if ok2 and sOk then
+                    res.ok = true res.count = count
+                    res.path = FOLDER_PREFIX .. fn .. ".Build"
+                    pcall(function() res.size = #readfile(res.path) end)
+                    _buildFilesCache = nil
+                else
+                    res.err = ok2 and "Dosyaya yazılamadı" or tostring(sOk)
+                end
+            end
+            res.t = tick() - t0
+            U.saveRes = res
+            saveB.Text = "Kaydet" setEnabled(saveB, true)
+            pcall(function() SPRB_Log(string.format("yapi kaydet (yeni arayuz): %s | %s | %d blok | %s", tostring(sel.name), fn, count, res.ok and "tamam" or tostring(res.err))) SPRB_LogFlush() end)
+            U.go("k3")
+        end
+        pg.onShow = function()
+            local sel = U.kSel
+            for _, c in ipairs(selIcon:GetChildren()) do c:Destroy() end
+            if not sel then return end
+            if sel.kind == "p" then local av = avatar(selIcon, sel.p, 40) av.Position = UDim2.new(0, 0, 0, 0)
+            else local sq = new("Frame", {Size = UDim2.new(0, 32, 0, 32), Position = UDim2.new(0, 4, 0, 4), BorderSizePixel = 0, BackgroundColor3 = sel.t.TeamColor.Color}, selIcon) corner(sq, 6) end
+            selN.Text = tostring(sel.name) selS.Text = tostring(sel.sub)
+            if U.lastSel ~= sel then
+                U.lastSel = sel
+                local base = (sel.kind == "p") and sel.p.Name or tostring(sel.t.Name)
+                nameB.Text = base:lower():gsub("[^%w_%-]", "_")
+            end
+        end
+    end
+    U.builders["k3"] = function()
+        local pg = makePage("k3", {title = "Yapı kaydet", sub = "Oyundaki bir yapıyı dosyaya kaydet", step = 3, total = 3, label = "Sonuç"})
+        local top = card(pg.body, 10, 24)
+        top:FindFirstChildOfClass("UIListLayout").HorizontalAlignment = Enum.HorizontalAlignment.Center
+        local circ = frame(top, UDim2.new(0, 42, 0, 42), "okBg") corner(circ, 21)
+        local ck = icon(circ, "check", 20, "okText", {Position = UDim2.new(0, 11, 0, 11)})
+        local tt = text(top, "Yapı kaydedildi", 13, "text", Enum.Font.GothamBold, {TextXAlignment = Enum.TextXAlignment.Center})
+        local ts = text(top, "", 11, "muted", nil, {TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, AutomaticSize = Enum.AutomaticSize.Y})
+        local sc = card(pg.body, 0, 12)
+        local pathC = frame(pg.body, UDim2.new(1, 0, 0, 44), "card") corner(pathC, 10) stroke(pathC, "line")
+        local pathL = text(pathC, "", 11, "text", nil, {Position = UDim2.new(0, 12, 0, 0), Size = UDim2.new(1, -90, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd})
+        local cp = new("TextButton", {Size = UDim2.new(0, 70, 1, 0), Position = UDim2.new(1, -78, 0, 0), BackgroundTransparency = 1, Text = "Kopyala", TextSize = 11, Font = Enum.Font.GothamBold,
+            TextXAlignment = Enum.TextXAlignment.Right}, pathC)
+        th(cp, {TextColor3 = "text"})
+        cp.MouseButton1Click:Connect(function()
+            local r = U.saveRes
+            if r and r.path then pcall(setclipboard, r.path) cp.Text = "Kopyalandı" task.delay(1.5, function() cp.Text = "Kopyala" end) end
+        end)
+        local againB = footBtns(pg, {{t = "Başka bir yapı kaydet", k = "pri", f = function() U.kSel = nil U.go("k1") end}})
+        pg.onShow = function()
+            local r = U.saveRes or {}
+            th(circ, {BackgroundColor3 = r.ok and "okBg" or "warnBg"})
+            ck.Visible = r.ok == true
+            tt.Text = r.ok and "Yapı kaydedildi" or "Kaydedilemedi"
+            ts.Text = r.ok and (tostring(r.file) .. ".Build olarak kaydedildi") or tostring(r.err or "")
+            for _, c in ipairs(sc:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+            local rows = {{"Kaydedilme saati", tostring(r.at or "-")}, {"Kimin yapısı", tostring(r.name or "-")}}
+            if r.ok then
+                rows[#rows + 1] = {"Kaydedilen blok", fmtN(r.count or 0)}
+                rows[#rows + 1] = {"Dosya boyutu", r.size and string.format("%.1f MB", r.size / 1048576):gsub("%.", ",") or "-"}
+                rows[#rows + 1] = {"Süre", fmtT(r.t or 0)}
+            end
+            for i, rw in ipairs(rows) do
+                local f = frame(sc, UDim2.new(1, 0, 0, 34))
+                text(f, rw[1], 11, "muted", nil, {Size = UDim2.new(1, 0, 1, 0)})
+                text(f, rw[2], 11, "text", nil, {Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Right})
+                if i < #rows then local d = frame(f, UDim2.new(1, 0, 0, 1), "line") d.Position = UDim2.new(0, 0, 1, -1) end
+            end
+            pathC.Visible = r.ok == true
+            pathL.Text = tostring(r.path or "")
+            againB.Text = r.ok and "Başka bir yapı kaydet" or "Tekrar dene"
+        end
+    end
+
+    -- ------------------------------------------------------------ AYARLAR
+    local function switch(parent, getOn, onToggle)
+        local b = new("TextButton", {Size = UDim2.new(0, 40, 0, 24), BorderSizePixel = 0, AutoButtonColor = false, Text = ""}, parent)
+        corner(b, 12)
+        local s = stroke(b, "line", nil, true)
+        local k = frame(b, UDim2.new(0, 18, 0, 18)) corner(k, 9) k.BackgroundTransparency = 0
+        local function refresh()
+            local on = getOn()
+            th(b, {BackgroundColor3 = on and "pri" or "soft"})
+            s.Enabled = not on
+            th(k, {BackgroundColor3 = on and "priText" or "muted"})
+            k.Position = on and UDim2.new(1, -21, 0, 3) or UDim2.new(0, 3, 0, 3)
+        end
+        b.MouseButton1Click:Connect(function() onToggle() refresh() end)
+        refresh()
+        return b, refresh
+    end
+    local function seg3(parent, opts, getSel, onSel)
+        local f = frame(parent, UDim2.new(1, 0, 0, 38), "soft")
+        corner(f, 10) pad(f, 4) hlist(f, 4)
+        local bs = {}
+        local function refresh()
+            local cur = getSel()
+            for _, x in ipairs(bs) do
+                local on = x.v == cur
+                x.b.BackgroundTransparency = on and 0 or 1
+                th(x.b, {BackgroundColor3 = "dis", TextColor3 = on and "text" or "muted"})
+            end
+        end
+        for _, o in ipairs(opts) do
+            local b = new("TextButton", {Size = UDim2.new(1 / #opts, -4 + 4 / #opts, 1, 0), BorderSizePixel = 0, AutoButtonColor = false, Text = o[2], TextSize = 11,
+                Font = Enum.Font.GothamMedium, LayoutOrder = nextOrder()}, f)
+            corner(b, 8)
+            bs[#bs + 1] = {b = b, v = o[1]}
+            b.MouseButton1Click:Connect(function() onSel(o[1]) refresh() end)
+        end
+        refresh()
+        return f, refresh
+    end
+    local function srow(parent, title, sub)
+        local c = frame(parent, UDim2.new(1, 0, 0, 62), "card")
+        corner(c, 10) stroke(c, "line")
+        text(c, title, 12, "text", nil, {Position = UDim2.new(0, 12, 0, 13), Size = UDim2.new(1, -110, 0, 16)})
+        text(c, sub, 11, "muted", nil, {Position = UDim2.new(0, 12, 0, 33), Size = UDim2.new(1, -110, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd})
+        return c
+    end
+    U.builders["ayar"] = function()
+        local pg = makePage("ayar", {title = "Ayarlar", sub = "Yapı ve arayüz ayarları"})
+        local zc = card(pg.body, 10)
+        text(zc, "Arsa taşması", 12, "text")
+        text(zc, "Arsanın kenarından taşan bloklar ne olsun", 11, "muted")
+        seg3(zc, {{"off", "Olduğu gibi dene"}, {"push", "İçeri it"}, {"skip", "Taşanı koyma"}}, function() return SPRB_ZONE_MODE end, function(v)
+            SPRB_ZONE_MODE = v Settings.zoneMode = v pcall(saveSettings)
+        end)
+        local r1 = srow(pg.body, "Yapı sırasında bloklarımı gizle", "FPS düşmesin diye, sadece senin ekranında")
+        local s1 = switch(r1, function() return SPRB_OPT and SPRB_OPT.hideBuild == true end, function()
+            SPRB_OPT = SPRB_OPT or {}
+            SPRB_OPT.hideBuild = not SPRB_OPT.hideBuild Settings.optHideBuild = SPRB_OPT.hideBuild pcall(saveSettings)
+        end)
+        s1.Position = UDim2.new(1, -52, 0, 19)
+        local r2 = srow(pg.body, "Görünme hızı", "Kare başına gösterilen parça (100 - 50000)")
+        local inp = new("TextBox", {Size = UDim2.new(0, 72, 0, 32), Position = UDim2.new(1, -84, 0, 15), BorderSizePixel = 0, BackgroundTransparency = 1,
+            Text = tostring(SPRB_ShowRate or 1000), TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Right, ClearTextOnFocus = false}, r2)
+        th(inp, {TextColor3 = "text"}) corner(inp, 8) stroke(inp, "line", nil, true) pad(inp, 10, 0)
+        inp.FocusLost:Connect(function()
+            local v = tonumber(inp.Text)
+            if v then SPRB_ShowRate = math.clamp(math.floor(v), 100, 50000) Settings.showRate = SPRB_ShowRate pcall(saveSettings) end
+            inp.Text = tostring(SPRB_ShowRate)
+            local o = oldGui("ShowRateInput") if o then o.Text = tostring(SPRB_ShowRate) end
+        end)
+        local r3 = srow(pg.body, "Mobil mod", "Telefonda pencere ekrana sığacak kadar küçülür")
+        local s3 = switch(r3, function() return Settings.mobileMode == true end, function()
+            Settings.mobileMode = not Settings.mobileMode pcall(saveSettings) fitScale()
+        end)
+        s3.Position = UDim2.new(1, -52, 0, 19)
+        local r4 = srow(pg.body, "Menüyü sola sabitle", "Kapatınca menüyü başlığından sürükleyebilirsin")
+        local s4 = switch(r4, function() return Settings.ui74Pin ~= false end, function()
+            Settings.ui74Pin = not (Settings.ui74Pin ~= false) pcall(saveSettings) fitScale() U.dodgeSoon()
+        end)
+        s4.Position = UDim2.new(1, -52, 0, 19)
+        local r5 = srow(pg.body, "Saat / FPS / ping göster", "Sağ üstteki küçük kutu")
+        local s5 = switch(r5, function() return Settings.ui74Stats ~= false end, function()
+            Settings.ui74Stats = not (Settings.ui74Stats ~= false) pcall(saveSettings)
+            if U.statsBox then U.statsBox.Visible = Settings.ui74Stats ~= false end
+        end)
+        s5.Position = UDim2.new(1, -52, 0, 19)
+        local lc = card(pg.body, 10)
+        text(lc, "Log kaydı", 12, "text")
+        local lsub = text(lc, "", 11, "muted")
+        local function lmode() local m = Settings.logMode80 return (m == "tam" or m == "kapali") and m or "hafif" end
+        local LSUB = {tam = "Her aşamada dosyaya yazar (en ayrıntılı takip)", hafif = "Aynı kayıt, ama dosyaya sadece yapı bitince yazar",
+            kapali = "Hiç kayıt tutmaz (sorun olursa sebebi görülemez)"}
+        local _, lRefresh = seg3(lc, {{"tam", "Tam"}, {"hafif", "Hafif"}, {"kapali", "Kapalı"}}, lmode, function(v)
+            Settings.logMode80 = v SPRB_LogMode = v pcall(saveSettings) lsub.Text = LSUB[v]
+        end)
+        lsub.Text = LSUB[lmode()]
+        local dc = card(pg.body, 10)
+        text(dc, "Dil / Language / Idioma (yeni)", 12, "text")
+        local _, dRefresh = seg3(dc, {{"tr", "Türkçe"}, {"en", "English"}, {"es", "Español"}}, function() return U.dil end, function(v) U.setDil(v) end)
+        U.onDil[#U.onDil + 1] = dRefresh
+        local tc = card(pg.body, 10)
+        text(tc, "Tema", 12, "text")
+        local _, tRefresh = seg3(tc, {{"dark", "Koyu"}, {"light", "Açık"}}, function() return U.theme end, function(v) setTheme(v) end)
+        U.onTheme[#U.onTheme + 1] = tRefresh
+        footBtns(pg, {{t = "Scripti kapat", k = "sec", f = function() pcall(terminateScript, ScreenGui) end}})
+        pg.onShow = function() inp.Text = tostring(SPRB_ShowRate or 1000) tRefresh() lRefresh() lsub.Text = LSUB[lmode()] end
+    end
+
+    -- ------------------------------------------------------------ ALTIN FARMI (GOODL): calisma kismi (sayfadan bagimsiz)
+    local GF = {sel = (Settings.goodlSel74 == "block") and "block" or "gold", status = "kapalı", err = false,
+        sessT = nil, sessGold = 0, sessBlocks = 0}
+    local G = {Mode = nil, Token = 0, Loading = false, Conn = nil, Refs = nil, AutoClaim = true, ClaimChest = false,
+        StartStage = 2, ChestClaimStage = 2, ChestClaimDelay = 1}
+    GF.G = G
+    U.goodl = G
+    U.everySec = {}
+    local function gUI(fn) if U.gUI and U.gUI[fn] then pcall(U.gUI[fn]) end end
+    local function setSt(t, err) GF.status = t GF.err = err and true or false gUI("status") end
+    local function findGoldStat()
+        local function isNum(v) return v:IsA("IntValue") or v:IsA("NumberValue") end
+        local d = LocalPlayer:FindFirstChild("Data")
+        local g = d and d:FindFirstChild("Gold")
+        if g and isNum(g) then return g end
+        local Leader = LocalPlayer:FindFirstChild("leaderstats")
+        local pools = {}
+        if Leader then pools[#pools + 1] = Leader:GetChildren() end
+        pools[#pools + 1] = LocalPlayer:GetDescendants()
+        for _, pool in ipairs(pools) do
+            for _, key in ipairs({"gold", "money", "cash", "coin", "para", "candy", "eker", "gem"}) do
+                for _, v in ipairs(pool) do
+                    if isNum(v) and string.find(string.lower(v.Name), key, 1, true) then return v end
+                end
+            end
+        end
+        if Leader then for _, v in ipairs(Leader:GetChildren()) do if isNum(v) then return v end end end
+        return nil
+    end
+    local goldStarted = false
+    local function ensureGoldStat()
+        if goldStarted then return end
+        goldStarted = true
+        task.spawn(function()
+            for _ = 1, 60 do
+                GF.stat = findGoldStat()
+                if GF.stat then break end
+                task.wait(0.5)
+            end
+            if not GF.stat then gUI("metrics") return end
+            local last = GF.stat.Value
+            local dirty = false
+            U.conns[#U.conns + 1] = GF.stat.Changed:Connect(function(new)
+                if type(new) ~= "number" then return end
+                if new > last and G.Mode ~= nil then
+                    Settings.goldGain74 = (tonumber(Settings.goldGain74) or 0) + (new - last)
+                    GF.sessGold = GF.sessGold + (new - last)
+                    if not dirty then dirty = true task.delay(3, function() dirty = false pcall(saveSettings) end) end
+                end
+                last = new
+            end)
+            -- altin blok sayaci (Data.GoldBlock)
+            local gb = BlockData and BlockData:FindFirstChild("GoldBlock")
+            if gb and (gb:IsA("IntValue") or gb:IsA("NumberValue")) then
+                local lb = gb.Value
+                U.conns[#U.conns + 1] = gb.Changed:Connect(function(new)
+                    if type(new) ~= "number" then return end
+                    if new > lb and G.Mode ~= nil then GF.sessBlocks = GF.sessBlocks + (new - lb) end
+                    lb = new
+                end)
+            end
+            gUI("metrics")
+        end)
+    end
+    local function waitPath(parent, timeout, ...)
+        local cur = parent
+        for _, nm in ipairs({...}) do cur = cur and cur:WaitForChild(nm, timeout) end
+        return cur
+    end
+    local function loadRefs()
+        if G.Refs then return G.Refs end
+        local OtherData = waitPath(LocalPlayer, 10, "OtherData")
+        local EndData = OtherData and OtherData:WaitForChild("End", 10)
+        local Stages = waitPath(Workspace, 10, "BoatStages", "NormalStages")
+        local Chest = Stages and waitPath(Stages, 10, "TheEnd", "GoldenChest", "Trigger")
+        local Claim = waitPath(Workspace, 10, "ClaimRiverResultsGold")
+        if not (OtherData and EndData and Stages and Chest and Claim) then return nil end
+        G.Refs = {OtherData = OtherData, EndData = EndData, Stages = Stages, ChestTrigger = Chest, ClaimRemote = Claim}
+        return G.Refs
+    end
+    local function alive(tok, hum) return G.Token == tok and G.Mode ~= nil and hum.Parent ~= nil and hum.Health > 0 end
+    local function collectStage(refs, tok, ch, hum, n)
+        local stage = refs.Stages:FindFirstChild("CaveStage" .. n)
+        local collect = stage and stage:FindFirstChild("DarknessPart")
+        local stageData = refs.OtherData:FindFirstChild("Stage" .. (n - 1))
+        if not (collect and stageData) then return end
+        repeat
+            task.wait()
+            ch:PivotTo(collect.CFrame * CFrame.new(0, 0, -20))
+            for _, bp in ipairs(ch:GetChildren()) do
+                if bp:IsA("BasePart") then pcall(function() bp.Velocity, bp.RotVelocity = Vector3.zero, Vector3.zero end) end
+            end
+        until stageData.Value ~= "" or not alive(tok, hum)
+    end
+    local function touchChest(refs, tok, ch, hum)
+        task.spawn(function()
+            repeat
+                local old = refs.ChestTrigger.CFrame
+                refs.ChestTrigger.CFrame = ch:GetPivot()
+                task.wait()
+                refs.ChestTrigger.CFrame = old
+            until refs.EndData.Value ~= "" or not alive(tok, hum)
+        end)
+    end
+    local function farm(tok)
+        local refs = G.Refs
+        local ch = LocalPlayer.Character
+        if not refs or not ch then return end
+        local hum = ch:WaitForChild("Humanoid", 10)
+        if not hum or not ch:WaitForChild("HumanoidRootPart", 10) then return end
+        for n = G.StartStage, 10 do
+            if not alive(tok, hum) then return end
+            setSt("aşama " .. n .. " toplanıyor...")
+            collectStage(refs, tok, ch, hum, n)
+            if not alive(tok, hum) then return end
+            if n ~= G.ChestClaimStage then
+                if G.AutoClaim then refs.ClaimRemote:FireServer() end
+            elseif G.ClaimChest then
+                task.spawn(function()
+                    task.wait(G.ChestClaimDelay)
+                    if alive(tok, hum) then touchChest(refs, tok, ch, hum) end
+                end)
+            elseif G.AutoClaim then
+                refs.ClaimRemote:FireServer()
+            end
+        end
+        if G.Token == tok then
+            setSt("tur bitti, sıfırlanıyor...")
+            ch:BreakJoints()
+        end
+    end
+    function GF.stop()
+        G.Token = G.Token + 1
+        G.Mode = nil
+        if G.Conn then G.Conn:Disconnect() G.Conn = nil end
+        Settings.goodl74 = "off" pcall(saveSettings)
+        setSt("kapalı")
+        gUI("refresh")
+        pcall(function()
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if hum then hum.Health = 0 end
+        end)
+    end
+    function U.startGoodl(mode, isRestore)
+        if G.Loading then return end
+        if G.Mode == mode then GF.stop() return end
+        if U.building or isBuilding or SPRB_BuildPending then setSt("yapı sürerken başlatılamaz", true) gUI("refresh") return end
+        local was = G.Mode ~= nil
+        if not was then
+            G.Loading = true
+            setSt("oyun verisi aranıyor...")
+            local refs = loadRefs()
+            G.Loading = false
+            if not refs then
+                setSt("bu haritada altın farmı verisi bulunamadı", true)
+                if not isRestore then Settings.goodl74 = "off" pcall(saveSettings) end
+                gUI("refresh")
+                return
+            end
+        end
+        ensureGoldStat()
+        G.Mode = mode
+        G.ClaimChest = (mode == "block")
+        Settings.goodl74 = mode pcall(saveSettings)
+        setSt(mode == "gold" and "çalışıyor (sadece altın)" or "çalışıyor (altın + blok)")
+        if not was then
+            GF.sessT, GF.sessGold, GF.sessBlocks = tick(), 0, 0
+            G.Token = G.Token + 1
+            local tok = G.Token
+            G.Conn = LocalPlayer.CharacterAdded:Connect(function() task.spawn(farm, tok) end)
+            U.conns[#U.conns + 1] = G.Conn
+            task.spawn(farm, tok)
+        end
+        gUI("refresh")
+    end
+    if Settings.goodl74 == "gold" or Settings.goodl74 == "block" then
+        task.spawn(U.startGoodl, Settings.goodl74, true)
+    end
+
+    -- farm tercihleri (sadece bu ekran; kapatinca/script kapaninca geri alinir)
+    GF.mutedS, GF.texS, GF.matS = {}, {}, {}
+    local function eachDesc(root, fn)
+        local list = root:GetDescendants()
+        for i, d in ipairs(list) do
+            fn(d)
+            if i % 4000 == 0 then task.wait() end
+        end
+    end
+    local PREF = {}
+    PREF.farmSilent74 = function(on)
+        if on then
+            local function mute(s) if s:IsA("Sound") and not GF.mutedS[s] then GF.mutedS[s] = s.Volume s.Volume = 0 end end
+            for _, r in ipairs({Workspace, game:GetService("SoundService")}) do eachDesc(r, mute) end
+            GF.muteC = {}
+            for _, r in ipairs({Workspace, game:GetService("SoundService")}) do
+                GF.muteC[#GF.muteC + 1] = r.DescendantAdded:Connect(function(s) if s:IsA("Sound") then task.defer(mute, s) end end)
+            end
+        else
+            for _, c in ipairs(GF.muteC or {}) do pcall(function() c:Disconnect() end) end
+            GF.muteC = nil
+            for s, v in pairs(GF.mutedS) do pcall(function() s.Volume = v end) end
+            GF.mutedS = {}
+        end
+    end
+    PREF.farmHideBlocks74 = function(on)
+        if SPRB_SetOthersHidden then pcall(SPRB_SetOthersHidden, on) end
+    end
+    PREF.farmHideStages74 = function(on)
+        local st = Workspace:FindFirstChild("BoatStages")
+        if not st then return end
+        eachDesc(st, function(d)
+            if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then pcall(function() d.LocalTransparencyModifier = on and 1 or 0 end) end
+        end)
+    end
+    PREF.farmNoTex74 = function(on)
+        if on then
+            pcall(function() GF.decor = Workspace.Terrain.Decoration Workspace.Terrain.Decoration = false end)
+            for _, top in ipairs(Workspace:GetChildren()) do
+                if top.Name ~= "Blocks" and top ~= Workspace.Terrain and not Players:GetPlayerFromCharacter(top) and top.Name ~= "SPRB_Preview" then
+                    eachDesc(top, function(d)
+                        if d:IsA("Decal") or d:IsA("Texture") then
+                            if not GF.texS[d] then GF.texS[d] = true pcall(function() d.LocalTransparencyModifier = 1 end) end
+                        elseif d:IsA("BasePart") and not GF.matS[d] then
+                            local m = d.Material
+                            if m ~= Enum.Material.SmoothPlastic and m ~= Enum.Material.Neon and m ~= Enum.Material.Glass and m ~= Enum.Material.ForceField then
+                                GF.matS[d] = m pcall(function() d.Material = Enum.Material.SmoothPlastic end)
+                            end
+                        end
+                    end)
+                end
+            end
+        else
+            if GF.decor ~= nil then pcall(function() Workspace.Terrain.Decoration = GF.decor end) end
+            for d in pairs(GF.texS) do pcall(function() d.LocalTransparencyModifier = 0 end) end
+            local n = 0
+            for d, m in pairs(GF.matS) do
+                pcall(function() d.Material = m end)
+                n = n + 1 if n % 4000 == 0 then task.wait() end
+            end
+            GF.texS, GF.matS = {}, {}
+        end
+    end
+    PREF.noRender74 = function(on)
+        pcall(function() RunService:Set3dRenderingEnabled(not on) end)
+    end
+    function GF.setPref(key, on)
+        Settings[key] = on and true or false
+        pcall(saveSettings)
+        if PREF[key] then task.spawn(function() pcall(PREF[key], on) end) end
+    end
+    function GF.restoreAll()
+        pcall(function() RunService:Set3dRenderingEnabled(true) end)
+        for _, k in ipairs({"farmSilent74", "farmHideStages74", "farmNoTex74"}) do
+            if Settings[k] then pcall(PREF[k], false) end
+        end
+    end
+    task.delay(2, function()
+        if not (U.root and U.root.Parent) then return end
+        for _, k in ipairs({"farmSilent74", "farmHideBlocks74", "farmHideStages74", "farmNoTex74", "noRender74"}) do
+            if Settings[k] == true then pcall(PREF[k], true) end
+        end
+    end)
+
+    -- ------------------------------------------------------------ ALTIN FARMI sayfasi
+    local function prefRow(parent, title, sub, key)
+        local r = frame(parent, UDim2.new(1, 0, 0, sub and 44 or 36))
+        text(r, title, 12, "text", nil, {Position = UDim2.new(0, 0, 0, sub and 4 or 0), Size = UDim2.new(1, -60, 0, sub and 16 or 36)})
+        if sub then text(r, sub, 10, "muted", nil, {Position = UDim2.new(0, 0, 0, 23), Size = UDim2.new(1, -60, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd}) end
+        local sw = switch(r, function() return Settings[key] == true end, function() GF.setPref(key, not (Settings[key] == true)) end)
+        sw.Position = UDim2.new(1, -40, 0.5, -12)
+        return r
+    end
+    local function hms(sec)
+        sec = math.max(0, math.floor(sec or 0))
+        return string.format("%02dsa %02ddk %02dsn", math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60)
+    end
+    U.builders["altin"] = function()
+        local pg = makePage("altin", {title = "Altın farmı", sub = "Mağara aşamalarından otomatik altın"})
+        local mc = card(pg.body, 10)
+        text(mc, "Mod", 12, "text")
+        local _, segRf = seg3(mc, {{"gold", "Sadece altın"}, {"block", "Altın + blok"}}, function() return GF.sel end, function(v)
+            GF.sel = v Settings.goodlSel74 = v pcall(saveSettings)
+            if G.Mode and G.Mode ~= v then task.spawn(U.startGoodl, v) end
+        end)
+        local startB = button(mc, "Başlat", "pri", UDim2.new(1, 0, 0, 40), function()
+            if G.Mode then GF.stop() else U.startGoodl(GF.sel) end
+        end)
+        local stL = text(mc, "", 11, "muted")
+        label(pg.body, "TERCİHLER")
+        local pc = card(pg.body, 2)
+        prefRow(pc, "Sessiz mod", "Oyunun seslerini kapatır", "farmSilent74")
+        prefRow(pc, "Oyuncu bloklarını gizle", "Diğer oyuncuların yapıları görünmez", "farmHideBlocks74")
+        prefRow(pc, "Harita aşamalarını gizle", "Farm yine çalışır, sadece görünmez", "farmHideStages74")
+        prefRow(pc, "Dokuları kaldır", "Haritanın desenleri kalkar, FPS artar", "farmNoTex74")
+        prefRow(pc, "3D çizimi kapat", "Ekranda sadece arayüz kalır", "noRender74")
+        local af = frame(pc, UDim2.new(1, 0, 0, 30))
+        text(af, "Anti-AFK", 12, "text", nil, {Size = UDim2.new(1, -80, 1, 0)})
+        text(af, "her zaman açık", 11, "green", Enum.Font.GothamMedium, {Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Right})
+        label(pg.body, "FARM BİLGİLERİ")
+        local mt = card(pg.body, 8)
+        local _, _, mSure = kv(mt, "Çalışma süresi", "-", 12, "text")
+        local _, _, mGold = kv(mt, "Toplanan altın", "+0", 12, "text")
+        local _, _, mBlk = kv(mt, "Altın blok", "+0", 12, "text")
+        local _, _, mHour = kv(mt, "Saatlik", "~0 /sa", 12, "muted")
+        local _, _, mDay = kv(mt, "24 saatte", "~0", 12, "muted")
+        divider(mt)
+        local _, _, mTot = kv(mt, "Toplam (bütün zamanlar)", "+0", 11, "brand")
+        wraptext(pg.body, "Kapatınca karakter sıfırlanır. Sadece BoatStages haritasında çalışır. Farm açıkken yapı yapılamaz.")
+        U.gUI = {}
+        U.gUI.status = function()
+            stL.Text = "Durum: " .. tostring(GF.status)
+            th(stL, {TextColor3 = GF.err and "orange" or (G.Mode and "green" or "muted")})
+        end
+        U.gUI.refresh = function()
+            startB.Text = G.Mode and "Durdur" or "Başlat"
+            th(startB, G.Mode and {BackgroundColor3 = "soft", TextColor3 = "text"} or {BackgroundColor3 = "pri", TextColor3 = "priText"})
+            segRf()
+            U.gUI.status()
+        end
+        U.gUI.metrics = function()
+            local el = GF.sessT and (tick() - GF.sessT) or 0
+            mSure.Text = GF.sessT and hms(el) or "-"
+            mGold.Text = "+" .. fmtN(GF.sessGold)
+            mBlk.Text = "+" .. fmtN(GF.sessBlocks)
+            local ph = el > 30 and (GF.sessGold / (el / 3600)) or 0
+            mHour.Text = "~" .. fmtN(ph) .. " /sa"
+            mDay.Text = "~" .. fmtN(ph * 24)
+            mTot.Text = GF.stat and ("+" .. fmtN(tonumber(Settings.goldGain74) or 0)) or "?"
+        end
+        U.everySec[#U.everySec + 1] = function() if pg.frame.Visible and U.root.Visible then U.gUI.metrics() end end
+        pg.onShow = function() ensureGoldStat() U.gUI.refresh() U.gUI.metrics() end
+    end
+
+    -- ------------------------------------------------------------ CLIENT SETTINGS
+    local CS = {ws = tonumber(Settings.cs74ws), jp = tonumber(Settings.cs74jp), fov = tonumber(Settings.cs74fov),
+        flySpeed = tonumber(Settings.cs74fs) or 50, flyKey = Settings.cs74fk, ncKey = Settings.cs74nk, infJump = Settings.cs74ij == true,
+        fly = false, noclip = false}
+    if CS.flyKey == nil then CS.flyKey = "H" end
+    if CS.ncKey == nil then CS.ncKey = "N" end
+    U.cs = CS
+    local function hum() local ch = LocalPlayer.Character return ch and ch:FindFirstChildOfClass("Humanoid"), ch end
+    local function applyHum()
+        local h = hum()
+        if not h then return end
+        if CS.ws and h.WalkSpeed ~= CS.ws then h.WalkSpeed = CS.ws end
+        if CS.jp then
+            pcall(function() if not h.UseJumpPower then h.UseJumpPower = true end end)
+            if h.JumpPower ~= CS.jp then h.JumpPower = CS.jp end
+        end
+    end
+    local function applyFov()
+        local cam = Workspace.CurrentCamera
+        if CS.fov and cam and cam.FieldOfView ~= CS.fov then cam.FieldOfView = CS.fov end
+    end
+    local function hookHum(ch)
+        for _, c in ipairs(CS.hc or {}) do pcall(function() c:Disconnect() end) end
+        CS.hc = {}
+        if not ch then return end
+        task.spawn(function()
+            local h = ch:WaitForChild("Humanoid", 10)
+            if not h then return end
+            applyHum()
+            CS.hc[1] = h:GetPropertyChangedSignal("WalkSpeed"):Connect(function() if CS.ws and h.WalkSpeed ~= CS.ws then task.defer(applyHum) end end)
+            CS.hc[2] = h:GetPropertyChangedSignal("JumpPower"):Connect(function() if CS.jp and h.JumpPower ~= CS.jp then task.defer(applyHum) end end)
+        end)
+    end
+    local function setNoclip(on)
+        CS.noclip = on
+        if CS.ncConn then CS.ncConn:Disconnect() CS.ncConn = nil end
+        if on then
+            CS.ncConn = RunService.Stepped:Connect(function()
+                local ch = LocalPlayer.Character
+                if not ch then return end
+                for _, p in ipairs(ch:GetChildren()) do
+                    if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+                end
+            end)
+        else
+            local ch = LocalPlayer.Character
+            if ch then
+                for _, nm in ipairs({"HumanoidRootPart", "Torso", "UpperTorso", "LowerTorso", "Head"}) do
+                    local p = ch:FindFirstChild(nm) if p and p:IsA("BasePart") then p.CanCollide = true end
+                end
+            end
+        end
+        if U.csUI then pcall(U.csUI.refresh) end
+    end
+    local function setFly(on)
+        if CS.flyConn then CS.flyConn:Disconnect() CS.flyConn = nil end
+        if CS.bv then pcall(function() CS.bv:Destroy() end) CS.bv = nil end
+        if CS.bg then pcall(function() CS.bg:Destroy() end) CS.bg = nil end
+        local h, ch = hum()
+        local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+        if on and h and hrp then
+            CS.fly = true
+            local bv = Instance.new("BodyVelocity")
+            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9) bv.Velocity = Vector3.new() bv.Parent = hrp
+            local bg = Instance.new("BodyGyro")
+            bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9) bg.P = 9e4 bg.CFrame = hrp.CFrame bg.Parent = hrp
+            CS.bv, CS.bg = bv, bg
+            h.PlatformStand = true
+            CS.flyConn = RunService.RenderStepped:Connect(function()
+                local cam = Workspace.CurrentCamera
+                if not (cam and h.Parent and hrp.Parent) then return end
+                local up = 0
+                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then up = up + 1 end
+                if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then up = up - 1 end
+                local md = h.MoveDirection
+                local look = cam.CFrame.LookVector
+                local v = md * CS.flySpeed
+                if md.Magnitude > 0.1 then
+                    local flat = Vector3.new(look.X, 0, look.Z)
+                    if flat.Magnitude > 0.01 then v = v + Vector3.new(0, look.Y * CS.flySpeed * md:Dot(flat.Unit), 0) end
+                end
+                bv.Velocity = v + Vector3.new(0, up * CS.flySpeed, 0)
+                bg.CFrame = cam.CFrame
+            end)
+        else
+            CS.fly = false
+            if h then h.PlatformStand = false end
+        end
+        if U.csUI then pcall(U.csUI.refresh) end
+    end
+    CS.setFly, CS.setNoclip = setFly, setNoclip
+    hookHum(LocalPlayer.Character)
+    U.conns[#U.conns + 1] = LocalPlayer.CharacterAdded:Connect(function(ch)
+        CS.fly = false
+        if CS.flyConn then CS.flyConn:Disconnect() CS.flyConn = nil end
+        hookHum(ch)
+        if U.csUI then pcall(U.csUI.refresh) end
+    end)
+    pcall(function()
+        if CS.fov then applyFov() end
+        U.conns[#U.conns + 1] = Workspace.CurrentCamera:GetPropertyChangedSignal("FieldOfView"):Connect(function() if CS.fov then task.defer(applyFov) end end)
+    end)
+    pcall(function()
+        U.conns[#U.conns + 1] = UserInputService.JumpRequest:Connect(function()
+            if CS.infJump then local h = hum() if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end end
+        end)
+    end)
+    U.conns[#U.conns + 1] = UserInputService.InputBegan:Connect(function(inp, gp)
+        if inp.UserInputType ~= Enum.UserInputType.Keyboard then return end
+        if U.waitKey then
+            local w = U.waitKey
+            U.waitKey = nil
+            local name = (inp.KeyCode == Enum.KeyCode.Escape) and "" or inp.KeyCode.Name
+            CS[w.field] = name
+            Settings[w.setting] = name
+            pcall(saveSettings)
+            if U.csUI then pcall(U.csUI.refresh) end
+            return
+        end
+        if gp or UserInputService:GetFocusedTextBox() then return end
+        local k = inp.KeyCode.Name
+        if CS.flyKey ~= "" and k == CS.flyKey then setFly(not CS.fly)
+        elseif CS.ncKey ~= "" and k == CS.ncKey then setNoclip(not CS.noclip) end
+    end)
+    -- anti-AFK: her zaman acik (oyun "hareketsizsin" deyince sanal tik)
+    pcall(function()
+        U.conns[#U.conns + 1] = LocalPlayer.Idled:Connect(function()
+            pcall(function()
+                local vu = game:GetService("VirtualUser")
+                vu:CaptureController()
+                vu:ClickButton2(Vector2.new())
+            end)
+        end)
+    end)
+
+    -- genel kaydirici
+    local function slider(parent, title, minV, maxV, stepV, getV, setV, fmt)
+        local r = frame(parent, UDim2.new(1, 0, 0, 44))
+        local _, _, vL = kv(r, title, "", 12, "text")
+        local track = new("TextButton", {Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 0, 22), BackgroundTransparency = 1, Text = "", AutoButtonColor = false}, r)
+        local tbar = frame(track, UDim2.new(1, -16, 0, 4), "bar", {Position = UDim2.new(0, 8, 0.5, -2)})
+        corner(tbar, 2)
+        local tfill = frame(tbar, UDim2.new(0, 0, 1, 0), "barFill") corner(tfill, 2)
+        local knob = frame(track, UDim2.new(0, 16, 0, 16), "pri", {AnchorPoint = Vector2.new(0.5, 0.5)})
+        corner(knob, 8)
+        stroke(knob, "panel", 2)
+        local obj = {}
+        function obj.refresh()
+            local v = getV()
+            local rel = math.clamp((v - minV) / (maxV - minV), 0, 1)
+            knob.Position = UDim2.new(rel, 8 - 16 * rel, 0.5, 0)
+            tfill.Size = UDim2.new(rel, 0, 1, 0)
+            vL.Text = fmt and fmt(v) or tostring(v)
+        end
+        function obj.set(x)
+            local rel = math.clamp((x - tbar.AbsolutePosition.X) / math.max(1, tbar.AbsoluteSize.X), 0, 1)
+            local v = minV + math.floor(rel * (maxV - minV) / stepV + 0.5) * stepV
+            setV(v)
+            obj.refresh()
+        end
+        track.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                if obj.guard and not obj.guard() then return end   -- SPRB 81: once uyari
+                U.slideObj = obj obj.set(inp.Position.X)
+            end
+        end)
+        obj.refresh()
+        return obj
+    end
+    U.conns[#U.conns + 1] = UserInputService.InputChanged:Connect(function(inp)
+        if U.slideObj and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then U.slideObj.set(inp.Position.X) end
+    end)
+    U.conns[#U.conns + 1] = UserInputService.InputEnded:Connect(function(inp)
+        if U.slideObj and (inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch) then U.slideObj = nil pcall(saveSettings) end
+    end)
+    U.builders["client"] = function()
+        local pg = makePage("client", {title = "Client Settings", sub = "Karakter ve kamera ayarları (sadece sende)"})
+        local c1 = card(pg.body, 6)
+        local sliders = {}
+        sliders[1] = slider(c1, "Yürüme hızı", 16, 200, 1, function() local h = hum() return CS.ws or (h and math.floor(h.WalkSpeed)) or 16 end,
+            function(v) CS.ws = v Settings.cs74ws = v applyHum() end)
+        sliders[2] = slider(c1, "Zıplama gücü", 50, 300, 1, function() local h = hum() return CS.jp or (h and math.floor(h.JumpPower)) or 50 end,
+            function(v) CS.jp = v Settings.cs74jp = v applyHum() end)
+        sliders[3] = slider(c1, "Görüş açısı (FOV)", 40, 120, 1, function() local cam = Workspace.CurrentCamera return CS.fov or (cam and math.floor(cam.FieldOfView)) or 70 end,
+            function(v) CS.fov = v Settings.cs74fov = v applyFov() end, function(v) return v .. "°" end)
+        local c2 = card(pg.body, 2)
+        local function keyRow(parent, title, getOn, onToggle, field, setting)
+            local r = frame(parent, UDim2.new(1, 0, 0, 38))
+            text(r, title, 12, "text", nil, {Size = UDim2.new(1, -110, 1, 0)})
+            local kb = new("TextButton", {Size = UDim2.new(0, 40, 0, 26), Position = UDim2.new(1, -92, 0.5, -13), BorderSizePixel = 0, AutoButtonColor = false,
+                Text = "", TextSize = 11, Font = Enum.Font.GothamBold}, r)
+            th(kb, {BackgroundColor3 = "soft", TextColor3 = "text"}) corner(kb, 6) stroke(kb, "line", nil, true)
+            local sw, swRf = switch(r, getOn, onToggle)
+            sw.Position = UDim2.new(1, -40, 0.5, -12)
+            local o = {}
+            function o.refresh()
+                swRf()
+                if U.waitKey and U.waitKey.field == field then kb.Text = "..." else
+                    local k = CS[field] or ""
+                    kb.Text = (k == "") and "–" or (#k > 5 and k:sub(1, 5) or k)
+                end
+            end
+            kb.MouseButton1Click:Connect(function() U.waitKey = {field = field, setting = setting} o.refresh() end)
+            o.refresh()
+            return o
+        end
+        local rows = {}
+        rows[1] = keyRow(c2, "Uçma", function() return CS.fly end, function() setFly(not CS.fly) end, "flyKey", "cs74fk")
+        sliders[4] = slider(c2, "Uçma hızı", 10, 600, 5, function() return CS.flySpeed end, function(v) CS.flySpeed = v Settings.cs74fs = v end)
+        rows[2] = keyRow(c2, "Duvardan geçme (noclip)", function() return CS.noclip end, function() setNoclip(not CS.noclip) end, "ncKey", "cs74nk")
+        local ij = frame(c2, UDim2.new(1, 0, 0, 38))
+        text(ij, "Sonsuz zıplama", 12, "text", nil, {Size = UDim2.new(1, -60, 1, 0)})
+        local ijs, ijRf = switch(ij, function() return CS.infJump end, function() CS.infJump = not CS.infJump Settings.cs74ij = CS.infJump pcall(saveSettings) end)
+        ijs.Position = UDim2.new(1, -40, 0.5, -12)
+        local af = frame(c2, UDim2.new(1, 0, 0, 34))
+        text(af, "Anti-AFK", 12, "text", nil, {Size = UDim2.new(1, -80, 1, 0)})
+        text(af, "her zaman açık", 11, "green", Enum.Font.GothamMedium, {Size = UDim2.new(1, 0, 1, 0), TextXAlignment = Enum.TextXAlignment.Right})
+        wraptext(pg.body, "Tuş kutusuna tıklayıp bir tuşa bas; o tuşla da açılıp kapanır. Esc tuşu siler. Uçarken W A S D yön, boşluk yukarı, Ctrl aşağı.")
+        local rb = button(pg.body, "Karakteri sıfırla", "sec", UDim2.new(1, 0, 0, 40), function()
+            local h = hum() if h then h.Health = 0 end
+        end)
+        th(rb, {BackgroundColor3 = "warnBg", TextColor3 = "warnText"})
+        U.csUI = {refresh = function() for _, x in ipairs(rows) do x.refresh() end ijRf() end}
+        pg.onShow = function() for _, s in ipairs(sliders) do s.refresh() end U.csUI.refresh() end
+    end
+
+    -- ------------------------------------------------------------ saat · FPS · ping kutusu (sag ust)
+    do
+        local box = new("Frame", {Name = "M74_Stats", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 14), Size = UDim2.new(0, 0, 0, 34),
+            AutomaticSize = Enum.AutomaticSize.X, BorderSizePixel = 0, Visible = Settings.ui74Stats ~= false}, ScreenGui)
+        th(box, {BackgroundColor3 = "panel"}) corner(box, 10) stroke(box, "line", nil, true)
+        pad(box, 12, 0, 12, 0) hlist(box, 10)
+        U.statsBox = box
+        icon(box, "saat", 14, "muted")
+        local tL = text(box, "--:--", 11, "text", Enum.Font.GothamMedium, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0)})
+        frame(box, UDim2.new(0, 1, 0, 14), "line")
+        local fd = frame(box, UDim2.new(0, 7, 0, 7), "green") corner(fd, 4)
+        local fL = text(box, "-- FPS", 11, "text", Enum.Font.GothamMedium, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0)})
+        frame(box, UDim2.new(0, 1, 0, 14), "line")
+        local pd = frame(box, UDim2.new(0, 7, 0, 7), "green") corner(pd, 4)
+        local pL = text(box, "-- ms", 11, "text", Enum.Font.GothamMedium, {AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.new(0, 0, 1, 0)})
+        local frames, last = 0, tick()
+        U.conns[#U.conns + 1] = RunService.Heartbeat:Connect(function()
+            frames = frames + 1
+            local now = tick()
+            if now - last < 1 then return end
+            local fps = frames / (now - last)
+            frames, last = 0, now
+            if box.Visible then
+                tL.Text = os.date("%H:%M")
+                fL.Text = math.floor(fps + 0.5) .. " FPS"
+                th(fd, {BackgroundColor3 = fps >= 50 and "green" or (fps >= 25 and "orange" or "warnText")})
+                local ping = nil
+                pcall(function() ping = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() end)
+                if not ping then pcall(function() ping = LocalPlayer:GetNetworkPing() * 2000 end) end
+                ping = math.floor((ping or 0) + 0.5)
+                pL.Text = ping .. " ms"
+                th(pd, {BackgroundColor3 = ping <= 150 and "green" or (ping <= 300 and "orange" or "warnText")})
+            end
+            for _, f in ipairs(U.everySec) do pcall(f) end
+        end)
+    end
+
+    -- ------------------------------------------------------------ SEKIL YAPICI
+    local SHAPES = {{"sphere", "Küre"}, {"donut", "Simit"}, {"cube", "Küp"}, {"pyramid", "Piramit"}, {"cylinder", "Silindir"}, {"cone", "Koni"}, {"floors", "Katlar"}, {"gear", "Dişli"}, {"star", "Yıldız kafesi"}, {"tornado", "Tornado"}, {"flower", "Çiçek"}, {"crystal", "Kristal"}, {"tsunami", "Tsunami"}}
+    local PTR = {["radius"] = "Yarıçap", ["segments"] = "Parça sayısı", ["thickness"] = "Kalınlık", ["major radius"] = "Büyük yarıçap", ["minor radius"] = "Küçük yarıçap",
+        ["major segs"] = "Büyük parça", ["minor segs"] = "Küçük parça", ["size"] = "Boyut", ["layers"] = "Kat", ["block size"] = "Blok boyutu", ["base"] = "Taban",
+        ["height"] = "Yükseklik", ["sub dens"] = "Alt sıklık", ["tip reduc%"] = "Uç küçültme %", ["w overlap"] = "Bindirme", ["sections"] = "Bölüm",
+        ["width"] = "Genişlik", ["depth"] = "Derinlik", ["floor h"] = "Kat yüksekliği", ["gap"] = "Aralık", ["cube size"] = "Küp boyutu",
+        ["tooth len mul"] = "Diş uzunluğu", ["tooth h mul"] = "Diş yüksekliği", ["height offset"] = "Yükseklik farkı"}
+    local function ptr(l) local k = trim(tostring(l)):gsub(":$", ""):lower() return PTR[k] or trim(tostring(l)):gsub(":$", "") end
+    U.builders["sekil"] = function()
+        local pg = makePage("sekil", {title = "Şekil yapıcı", sub = "Basit şekiller kur"})
+        U.shape = U.shape or "sphere"
+        U.shapeBlock = U.shapeBlock or "WoodBlock"
+        local function dd(parent)
+            local b = new("TextButton", {Size = UDim2.new(1, 0, 0, 40), BorderSizePixel = 0, BackgroundTransparency = 1, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, parent)
+            corner(b, 10) stroke(b, "line", nil, true)
+            local inner = frame(b, UDim2.new(1, -40, 1, 0), nil, {Position = UDim2.new(0, 12, 0, 0)})
+            hlist(inner, 10)
+            icon(b, "down", 12, "text", {Position = UDim2.new(1, -26, 0, 14)})
+            local lst = card(parent, 2, 6)
+            lst.Visible = false
+            return b, inner, lst
+        end
+        label(pg.body, "BLOK")
+        local bB, bIn, bL = dd(pg.body)
+        local bLbl = text(bIn, U.shapeBlock, 12, "text", nil, {Size = UDim2.new(1, 0, 1, 0)})
+        local bsr = frame(bL, UDim2.new(1, 0, 0, 32), "soft") corner(bsr, 8)
+        local bsb = new("TextBox", {Size = UDim2.new(1, -20, 1, 0), Position = UDim2.new(0, 10, 0, 0), BackgroundTransparency = 1, Text = "", PlaceholderText = "Blok ara...",
+            TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, bsr)
+        th(bsb, {TextColor3 = "text", PlaceholderColor3 = "muted"})
+        local bScroll = new("ScrollingFrame", {Size = UDim2.new(1, 0, 0, 200), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+            CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder()}, bL)
+        th(bScroll, {ScrollBarImageColor3 = "muted"}) vlist(bScroll, 2)
+        local function fillBlocks()
+            for _, c in ipairs(bScroll:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+            local opts = {}
+            local d = SPRB_W74D.ShapeBlockDD
+            if d and d.getOpts then local ok, o = pcall(d.getOpts) if ok and type(o) == "table" then opts = o end end
+            local q = bsb.Text:lower()
+            for i, nm in ipairs(opts) do
+                nm = type(nm) == "table" and (nm.name or nm.display) or tostring(nm)
+                if q == "" or nm:lower():find(q, 1, true) then
+                    local b = new("TextButton", {Size = UDim2.new(1, -6, 0, 30), BorderSizePixel = 0, AutoButtonColor = false, Text = "   " .. nm, TextSize = 12, Font = Enum.Font.Gotham,
+                        TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i}, bScroll)
+                    corner(b, 8) th(b, {BackgroundColor3 = (nm == U.shapeBlock) and "soft" or "card", TextColor3 = "text"})
+                    b.MouseButton1Click:Connect(function()
+                        U.shapeBlock = nm bLbl.Text = nm bL.Visible = false
+                        if d and d.cb then task.spawn(d.cb, nm) end
+                    end)
+                end
+            end
+        end
+        bsb:GetPropertyChangedSignal("Text"):Connect(fillBlocks)
+        bB.MouseButton1Click:Connect(function() bL.Visible = not bL.Visible if bL.Visible then fillBlocks() end end)
+        label(pg.body, "ŞEKİL")
+        local sB, sIn, sL = dd(pg.body)
+        local curIcon, curLbl
+        local params = nil
+        local function shapeName(k) for _, s in ipairs(SHAPES) do if s[1] == k then return s[2] end end return k end
+        local fileB
+        local function fillParams()
+            for _, c in ipairs(params:GetChildren()) do if not c:IsA("UIGridLayout") then c:Destroy() end end
+            if not params:FindFirstChildOfClass("UIGridLayout") then
+                new("UIGridLayout", {CellSize = UDim2.new(0.5, -5, 0, 56), CellPadding = UDim2.new(0, 10, 0, 10), SortOrder = Enum.SortOrder.LayoutOrder}, params)
+            end
+            local fr = SPRB_W74S and SPRB_W74S[U.shape]
+            local entries = {}
+            for _, e in ipairs(SPRB_W74N) do
+                if (fr and e.parent == fr) or e.raw == "Height Offset:" then entries[#entries + 1] = e end
+            end
+            for i, e in ipairs(entries) do
+                local cell = frame(params, nil, nil, {LayoutOrder = i})
+                text(cell, ptr(e.label), 11, "muted", nil, {Size = UDim2.new(1, 0, 0, 14)})
+                local tb = textbox(cell, tostring(e.get()), "", UDim2.new(1, 0, 0, 36))
+                tb.Position = UDim2.new(0, 0, 0, 20)
+                tb.FocusLost:Connect(function()
+                    local v = tonumber(((tb.Text or ""):gsub(",", ".")))   -- SPRB 85: dis parantez (gsub'in 2. donusu taban olmasin)
+                    if v then v = math.clamp(v, e.min or -1e9, e.max or 1e9) pcall(e.set, v) end
+                    tb.Text = tostring(e.get())
+                end)
+            end
+            if #entries == 0 then wraptext(params, "Bu şeklin ölçüleri bulunamadı") end
+        end
+        local function setShape(k, fromUser)
+            U.shape = k
+            for _, c in ipairs(sIn:GetChildren()) do if not c:IsA("UIListLayout") then c:Destroy() end end
+            curIcon = icon(sIn, k, 18, "text", {Position = UDim2.new(0, 0, 0, 11)})
+            curLbl = text(sIn, shapeName(k), 12, "text", nil, {Size = UDim2.new(0, 200, 1, 0)})
+            local d = SPRB_W74D.ShapeTypeDD
+            if fromUser and d and d.cb then pcall(d.cb, k) end
+            local fi = oldGui("ShapeFileInput")
+            if fileB then fileB.Text = fi and fi.Text or k end
+            fillParams()
+        end
+        for _, s in ipairs(SHAPES) do
+            local b = new("TextButton", {Size = UDim2.new(1, 0, 0, 34), BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, sL)
+            corner(b, 8)
+            local inner = frame(b, UDim2.new(1, -20, 1, 0), nil, {Position = UDim2.new(0, 10, 0, 0)})
+            hlist(inner, 10)
+            icon(inner, s[1], 18, "text")
+            text(inner, s[2], 12, "text", nil, {Size = UDim2.new(0, 200, 1, 0)})
+            local ck = icon(b, "check", 14, "text", {Position = UDim2.new(1, -26, 0, 10)})
+            local function rf() th(b, {BackgroundColor3 = (U.shape == s[1]) and "soft" or "panel"}) ck.Visible = U.shape == s[1] end
+            rf()
+            U.onTheme[#U.onTheme + 1] = rf
+            b.MouseButton1Click:Connect(function()
+                setShape(s[1], true) sL.Visible = false
+            end)
+            b:SetAttribute("shape", s[1])
+            U.shapeRows = U.shapeRows or {}
+            U.shapeRows[#U.shapeRows + 1] = rf
+        end
+        th(sL, {BackgroundColor3 = "panel"})
+        label(pg.body, "ÖLÇÜLER")
+        params = frame(pg.body, UDim2.new(1, 0, 0, 0), nil, {AutomaticSize = Enum.AutomaticSize.Y})
+        sB.MouseButton1Click:Connect(function()
+            sL.Visible = not sL.Visible
+            for _, rf in ipairs(U.shapeRows or {}) do rf() end
+        end)
+        label(pg.body, "DOSYA ADI")
+        fileB = textbox(pg.body, U.shape, "dosya adı")
+        fileB.FocusLost:Connect(function() local fi = oldGui("ShapeFileInput") if fi then fi.Text = fileB.Text end end)
+        wraptext(pg.body, "Şekil önce ön izlemede görünür; beğenince kurabilirsin.")
+        local pvB = footBtns(pg, {{t = "Preview", k = "sec", w = 110, f = function()
+            local fi = oldGui("ShapeFileInput") if fi then fi.Text = fileB.Text end
+            callBtn("ShPreviewBtn")
+            task.wait(0.3)
+            local ob = oldGui("ShPreviewBtn")
+            if ob and pvB then pvB.Text = (tostring(ob.Text):find("temizle") and "Temizle" or "Preview") end
+        end}, {t = "Şekli kur", k = "pri", f = function()
+            local fi = oldGui("ShapeFileInput") if fi then fi.Text = fileB.Text end
+            callBtn("ShSaveBtn")
+            if pvB then pvB.Text = "Preview" end
+        end}})
+        pg.onShow = function() setShape(U.shape, false) end
+    end
+
+    -- ------------------------------------------------------------ RESIM YUKLEYICI (SPRB 76, 79: 4 adim)
+    -- ortak durum (4 sayfa birlikte kullanir)
+    local RS = {busy = false, lastKey = nil, lastFile = nil, info = nil}
+    U.RS = RS
+    local function rS(k, def) local v = Settings[k] if v == nil then return def end return v end
+    local function rSet(k, v) Settings[k] = v RS.dirty = true end
+    local function rSave() pcall(saveSettings) end
+    RS.rSetT = function(k, v) rSet(k, v) end   -- test icin
+    local function rOpts(write)
+        local src = rS("img76Src", "")
+        local nm = rS("img76Name", "")
+        if trim(nm) == "" then nm = "Resim_" .. tostring(src):gsub("^.*[/\\]", ""):gsub("%?.*$", ""):gsub("%.%a+$", "") end
+        return {src = src, res = rS("img76Res", 96), cell = rS("img76Cell", 0.4), depth = rS("img76Depth", 0.4), colors = rS("img76Colors2", 126),
+            neon = rS("img76NeonOn", false) and rS("img76Neon", "orta") or nil, neonStar = rS("img76NeonStar", false),
+            protect = rS("img76Protect", true), dither = rS("img76Dither", false), mode = rS("img76Mode", "katman"), orient = rS("img76Orient", "duvar"),
+            relief = rS("img76Relief", false), bri = rS("img76Bri", 0), con = rS("img76Con", 0), sat = rS("img76Sat", 100),
+            bg = rS("img76Bg", false), bgTol = rS("img76BgTol", 20), block = rS("img76Block", "PlasticBlock"), sub = rS("img76Sub", true),
+            rotX = rS("img76RotX", 0), rotY = rS("img76RotY", 0), rotZ = rS("img76RotZ", 0), scale = rS("img76Scale", 100),
+            mirX = rS("img76MirX", false), mirY = rS("img76MirY", false), mirZ = rS("img76MirZ", false), name = nm, write = write}
+    end
+    -- SPRB 80: resim hazirlama adimlarinin yuzdeleri
+    local RSPCT = {{"^Hazırlanıyor", 2}, {"^Resim hazırlanıyor", 5}, {"açılıyor", 15}, {"hafızadan", 30}, {"^Küçültülüyor", 30}, {"^Renk paleti", 45},
+        {"^Parçalar birleştiriliyor", 60}, {"^Dosya yazılıyor", 80}, {"yükleniyor", 88}}
+    function RS.pctOf(s)
+        s = tostring(s or "")
+        local lp = tonumber(s:match("%(dosya %%(%d+)%)"))
+        if lp then return 88 + math.floor(lp * 0.11) end
+        for _, x in ipairs(RSPCT) do if s:find(x[1]) then return x[2] end end
+        return nil
+    end
+    local function rKey(o)
+        local ks = {}
+        for k, v in pairs(o) do if k ~= "write" then ks[#ks + 1] = k .. "=" .. tostring(v) end end
+        table.sort(ks)
+        return table.concat(ks, "|")
+    end
+    -- tahmini sure: son yapinin gercek hizina gore (yoksa ~145 blok/sn)
+    local function rEst(parts)
+        local rate = 145
+        if U.result and (U.result.placed or 0) > 300 and (U.result.t or 0) > 1 then rate = U.result.placed / U.result.t end
+        return parts / math.max(20, rate)
+    end
+    -- write=false: sadece hesapla; write=true: dosyayi yaz ve otobuild'e yukle (sekme degismez)
+    local function rPrepare(write, status, done)
+        if RS.busy then return end
+        local I = SPRB_Img76
+        local o = rOpts(write)
+        local key = rKey(o)
+        if write and key == RS.lastKey and RS.lastFile and U.selName == RS.lastFile and buildLoaded() then
+            if done then task.spawn(done, true, RS.info) end
+            return
+        end
+        RS.busy = true
+        -- SPRB 80: hazirlama yuzdesi (adimlara gore) + Resim simgesinde rozet
+        local myBadge = not U.building
+        if myBadge then U.badgeKind = "resim" end
+        local function pstat(s, col)
+            local pc = RS.pctOf(s)
+            if pc then
+                RS.prepPct = math.max(RS.prepPct or 0, pc)
+                s = "%" .. RS.prepPct .. " · " .. s
+                if myBadge and not U.building then U.badgeKind = "resim" U.setBadge(RS.prepPct, "hazırlanıyor") end
+                if RS.onPct then pcall(RS.onPct, RS.prepPct) end
+            end
+            status(s, col)
+        end
+        local function endBadge()
+            RS.prepPct = nil
+            if RS.onPct then pcall(RS.onPct, nil) end
+            if myBadge and not U.building then U.setBadge(nil) end
+        end
+        RS.prepPct = 0
+        pstat("Hazırlanıyor...", "muted")
+        task.spawn(function()
+            local ok, info, err = pcall(I.run, o, function(s) pstat(s, "muted") end)
+            if not ok or not info then
+                RS.busy = false
+                endBadge()
+                status(not ok and ("Hata: " .. tostring(info)) or tostring(err), "orange")
+                if done then done(false, nil, not ok and tostring(info) or tostring(err)) end
+                return
+            end
+            RS.info = info
+            if write and info.file then
+                pcall(invalidateSearchCache)
+                _buildFilesCache = nil
+                pstat("Otobuild'e yükleniyor...", "muted")
+                local lw = true
+                task.spawn(function()
+                    while lw do
+                        local lp = tonumber(SPRB_LoadPct)
+                        if lp then pstat("Otobuild'e yükleniyor... (dosya %" .. math.floor(lp) .. ")", "muted") end
+                        task.wait(0.25)
+                    end
+                end)
+                U.ensurePage("y1")
+                -- SPRB 82: ayni adla yeniden yazildi; eski yuklu veri "hazir" sayilmasin, yeni dosya beklensin
+                SPRB_SelName, SPRB_SelBuild, SPRB_SelLen = nil, nil, nil
+                if U.selectFile then U.selectFile(info.file) end
+                lw = false
+                RS.busy = false
+                endBadge()
+                if buildLoaded() and U.selName == info.file then
+                    RS.lastKey, RS.lastFile = key, info.file
+                    status(info.file .. " hazır · " .. fmtN(info.parts) .. " parça", "green")
+                    if done then done(true, info) end
+                else
+                    status("Dosya yüklenemedi", "orange")
+                    if done then done(false) end
+                end
+                return
+            end
+            RS.busy = false
+            endBadge()
+            status(string.format("%.1f sn'de hazırlandı", info.secs), "muted")
+            if done then done(true, info) end
+        end)
+    end
+    local function rSwitch(pg, title, sub, key, def, after)
+        local c = srow(pg.body, title, sub)
+        local b = switch(c, function() return rS(key, def) == true end, function() rSet(key, not (rS(key, def) == true)) rSave() if after then after() end end)
+        b.Position = UDim2.new(1, -52, 0, 19)
+        return c
+    end
+    -- SPRB 82: arsa tasmasinda hizli duzeltme (boyut ya da 90 derece dondurme)
+    local function fitInfo(ok, info, err)
+        if ok then return info end
+        if err and tostring(err):find("sığmıyor") then return SPRB_Img76 and SPRB_Img76.last end
+        return nil
+    end
+    local function fitUI(parent, after)
+        local box = frame(parent, UDim2.new(1, 0, 0, 0), nil, {AutomaticSize = Enum.AutomaticSize.Y, Visible = false})
+        vlist(box, 6)
+        local t = wraptext(box, "", 11, "orange")
+        local cur
+        local b1 = button(box, "", "sec", UDim2.new(1, 0, 0, 32), function()
+            if not (cur and cur.suggestScale) then return end
+            rSet("img76Scale", math.max(10, cur.suggestScale)) rSave()
+            box.Visible = false
+            if after then after("scale") end
+        end)
+        local b2 = button(box, "", "sec", UDim2.new(1, 0, 0, 32), function()
+            if not (cur and cur.rotY) then return end
+            rSet("img76RotY", cur.rotY)
+            if cur.rotScale then rSet("img76Scale", math.max(10, cur.rotScale)) end
+            rSave()
+            box.Visible = false
+            if after then after(cur.rotScale and "scale" or "rot") end
+        end)
+        return function(info)
+            cur = info
+            if not info or info.fits ~= false then box.Visible = false return end
+            box.Visible = true
+            t.Text = string.format("Arsaya sığmıyor (%.0f x %.0f stud).", info.sizeW or 0, info.sizeH or 0)
+            b1.Text = string.format("Sığacak boyuta ayarla (%%%d)", math.max(10, info.suggestScale or 10))
+            b2.Visible = info.rotY ~= nil
+            if info.rotY then
+                b2.Text = info.rotFits and "90° döndür (bu boyutta sığar)" or string.format("90° döndür + ölçek %%%d (daha az küçülür)", math.max(10, info.rotScale or 10))
+            end
+        end
+    end
+    local function rThumb(img, info)
+        img.Visible = false
+        pcall(function()
+            local W, H = info.W, info.H
+            local buf = buffer.create(W * H * 4)
+            for k = 1, W * H do
+                local i = info.idx[k]
+                if i and i > 0 then
+                    local p, o = info.pal[i], (k - 1) * 4
+                    buffer.writeu8(buf, o, p[1]) buffer.writeu8(buf, o + 1, p[2]) buffer.writeu8(buf, o + 2, p[3]) buffer.writeu8(buf, o + 3, 255)
+                end
+            end
+            local ei = game:GetService("AssetService"):CreateEditableImage({Size = Vector2.new(W, H)})
+            ei:WritePixelsBuffer(Vector2.zero, Vector2.new(W, H), buf)
+            if U.img76Ei then pcall(function() U.img76Ei:Destroy() end) end
+            U.img76Ei = ei
+            img.ImageContent = Content.fromObject(ei)
+            img.Visible = true
+        end)
+    end
+
+    -- ADIM 1: resim sec
+    U.builders["r1"] = function()
+        local I = SPRB_Img76
+        local pg = makePage("r1", {title = "Resim yükleyici", sub = "Resmi bloklarla arsana kur", step = 1, total = 4, label = "Resim seç"})
+        label(pg.body, "RESİM LİNKİ YA DA DOSYA")
+        local srow2 = frame(pg.body, UDim2.new(1, 0, 0, 40))
+        local srcB = textbox(srow2, rS("img76Src", ""), "https://... ya da resim.png")
+        srcB.Size = UDim2.new(1, -84, 0, 40)
+        local clr = button(srow2, "Temizle", "sec", UDim2.new(0, 76, 0, 40), function() srcB.Text = "" rSet("img76Src", "") rSave() end)
+        clr.Position = UDim2.new(1, -76, 0, 0)
+        srcB.FocusLost:Connect(function() rSet("img76Src", trim(srcB.Text)) rSave() end)
+        local fl = card(pg.body, 2, 6) fl.Visible = false
+        local flS = new("ScrollingFrame", {Size = UDim2.new(1, 0, 0, 150), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+            CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder()}, fl)
+        th(flS, {ScrollBarImageColor3 = "muted"}) vlist(flS, 2)
+        button(pg.body, "Klasördeki resimler", "ghost", UDim2.new(1, 0, 0, 30), function()
+            fl.Visible = not fl.Visible
+            if not fl.Visible then return end
+            for _, c in ipairs(flS:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+            local ok, list = pcall(I.listFiles)
+            list = ok and list or {}
+            for i, n in ipairs(list) do
+                local b = new("TextButton", {Size = UDim2.new(1, -6, 0, 30), BorderSizePixel = 0, AutoButtonColor = false, Text = "   " .. n, TextSize = 12,
+                    Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i, TextTruncate = Enum.TextTruncate.AtEnd}, flS)
+                corner(b, 8) th(b, {BackgroundColor3 = "card", TextColor3 = "text"})
+                b.MouseButton1Click:Connect(function()
+                    srcB.Text = n rSet("img76Src", n)
+                    if trim(rS("img76Name", "")) == "" then rSet("img76Name", "Resim_" .. n:gsub("%.%a+$", "")) end
+                    fl.Visible = false rSave()
+                end)
+            end
+            if #list == 0 then
+                local b = new("TextButton", {Size = UDim2.new(1, -6, 0, 30), BackgroundTransparency = 1, Text = "SOPERA_WORKSPACE/SPRB_Resim klasörü boş",
+                    TextSize = 11, Font = Enum.Font.Gotham, AutoButtonColor = false}, flS)
+                th(b, {TextColor3 = "muted"})
+            end
+        end)
+        wraptext(pg.body, "Link verirsen resim indirilir (sadece resim, kod değil). Dosya için resmi SOPERA_WORKSPACE/SPRB_Resim klasörüne koy.")
+        local pc = card(pg.body, 8)
+        text(pc, "Parametreler", 12, "text", Enum.Font.GothamMedium, {Size = UDim2.new(1, 0, 0, 16), LayoutOrder = nextOrder()})
+        slider(pc, "Çözünürlük (yükseklik, piksel)", 16, 720, 4, function() return rS("img76Res", 96) end, function(v) rSet("img76Res", v) end)
+        local colS = slider(pc, "Renk sayısı", 0, 256, 2, function() return rS("img76Colors2", 126) end, function(v) rSet("img76Colors2", v) end,
+            function(v) return v == 0 and "Sınırsız (çok blok)" or tostring(v) end)
+        -- SPRB 81: kaydirmadan once bir kez uyari (bir daha gosterme secenegiyle)
+        local cw = frame(pc, UDim2.new(1, 0, 0, 0), "soft", {AutomaticSize = Enum.AutomaticSize.Y, Visible = false})
+        corner(cw, 8) pad(cw, 10) vlist(cw, 8)
+        local cwT = wraptext(cw, "Renk sayısı arttıkça blok sayısı ve kurma süresi artar; azaldıkça renk geçişleri basamaklı görünür. Önerilen: 126.", 11, "orange")
+        local cwB = frame(cw, UDim2.new(1, 0, 0, 32))
+        local b1 = button(cwB, "Tamam", "pri", UDim2.new(0.5, -4, 0, 32), function() U.colWarned = true cw.Visible = false end)
+        local b2 = button(cwB, "Bir daha gösterme", "sec", UDim2.new(0.5, -4, 0, 32), function()
+            U.colWarned = true Settings.img76ColWarnOff = true rSave() cw.Visible = false
+        end)
+        b2.Position = UDim2.new(0.5, 4, 0, 0)
+        colS.guard = function()
+            if U.colWarned or Settings.img76ColWarnOff then return true end
+            cw.Visible = true
+            return false
+        end
+        rSwitch(pg, "Nadir renkleri koru", "Küçük ama farklı renkler kaybolmasın", "img76Protect", true)
+        rSwitch(pg, "Renk yayma", "Az renkle yumuşak geçiş (biraz daha çok blok)", "img76Dither", false)
+        local stL
+        local thumbC = card(pg.body, 8)
+        local thumb = new("ImageLabel", {Size = UDim2.new(1, 0, 0, 170), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Visible = false,
+            LayoutOrder = nextOrder(), ResampleMode = Enum.ResamplerMode.Pixelated}, thumbC)
+        local _, _, infL = kv(thumbC, "Sonuç", "—", 12)
+        stL = wraptext(thumbC, "Resmi seçip Yükle'ye bas.")
+        local function status(t, col) stL.Text = t th(stL, {TextColor3 = col or "muted"}) end
+        local fitUpd
+        local function load1()
+            rPrepare(false, status, function(ok, info, err)
+                fitUpd(fitInfo(ok, info, err))
+                if not ok then return end
+                infL.Text = fmtN(info.parts) .. " parça · " .. info.colors .. " renk · " .. info.W .. "x" .. info.H
+                rThumb(thumb, info)
+            end)
+        end
+        fitUpd = fitUI(thumbC, load1)
+        button(pg.body, "Yükle", "pri", UDim2.new(1, 0, 0, 42), function()
+            rSet("img76Src", trim(srcB.Text)) rSave()
+            load1()
+        end)
+        footBtns(pg, {{t = "İptal", k = "sec", w = 92, f = function() U.closePanel() end}, {t = "Devam", k = "pri", f = function()
+            rSet("img76Src", trim(srcB.Text)) rSave()
+            if trim(srcB.Text) == "" then status("Önce bir resim linki ya da dosya seç", "orange") return end
+            U.go("r2")
+        end}})
+        pg.onShow = function() srcB.Text = rS("img76Src", "") end
+    end
+
+    -- ADIM 2: onizle ve konumla
+    U.builders["r2"] = function()
+        local pg = makePage("r2", {title = "Resim yükleyici", sub = "Resmi bloklarla arsana kur", step = 2, total = 4, label = "Önizle ve konumla"})
+        local pc = card(pg.body, 8)
+        local _, _, pvL = kv(pc, "Dünyada önizle", "", 12, "text")
+        local pvB = button(pc, "Göster", "sec", UDim2.new(1, 0, 0, 34))
+        local hideB = button(pc, "Gizle", "ghost", UDim2.new(1, 0, 0, 28)) hideB.Visible = false
+        local stL = wraptext(pc, "")
+        local function status(t, col) stL.Text = t th(stL, {TextColor3 = col or "muted"}) end
+        -- SPRB 82: boyut disindaki ayarlar onizlemeyi kurmaz; "Yenile" ile bir kez kurulur
+        local function pvRefresh()
+            if not previewActive then RS.pvStale = false end
+            local st = previewActive and RS.pvStale
+            pvB.Text = previewActive and (st and "Yenile" or "Gizle") or "Göster"
+            pvL.Text = previewActive and (st and "Ayar değişti" or "Gösteriliyor") or "Gizli"
+            hideB.Visible = st == true
+            if st then status("Ayar değişti, görmek için Yenile'ye bas", "orange") end
+        end
+        -- SPRB 83: onizleme dosyaya dokunmaz (hafizadaki bloklardan). Varsayilan: tek parca pano.
+        local function cfBlock(cf, size, col)
+            return {CFrame = {cf:GetComponents()}, Size = string.format("%.5f, %.5f, %.5f", size.X, size.Y, size.Z), Color = col}
+        end
+        local function pvBlocks(info)
+            local groups = {}
+            for _, b in ipairs(info.blocks or {}) do
+                local m = (info.material == "Auto") and tostring(b.Material or "PlasticBlock") or tostring(info.material or "PlasticBlock")
+                local g = groups[m] if not g then g = {} groups[m] = g end
+                g[#g + 1] = b
+            end
+            local prs = convertAsuToPRS(groups)
+            if not prs then return false end
+            return createPreview(prs, nil)
+        end
+        local function pvGrid(info)   -- yedek: en fazla ~24x24 parcalik hafif onizleme
+            local I = SPRB_Img76
+            local cf, size = I.panelCF(info)
+            local W, H = info.W, info.H
+            local nx = math.max(1, math.min(W, 24))
+            local ny = math.max(1, math.min(H, math.floor(24 * H / math.max(W, 1) + 0.5)))
+            local px = I.panelPixel(info, false)
+            local list = {}
+            for gy = 0, ny - 1 do
+                local r0, r1 = math.floor(gy * H / ny), math.max(math.floor(gy * H / ny), math.floor((gy + 1) * H / ny) - 1)
+                for gx = 0, nx - 1 do
+                    local c0, c1 = math.floor(gx * W / nx), math.max(math.floor(gx * W / nx), math.floor((gx + 1) * W / nx) - 1)
+                    local sr, sg, sb, n = 0, 0, 0, 0
+                    local stR, stC = math.max(1, math.floor((r1 - r0 + 1) / 6)), math.max(1, math.floor((c1 - c0 + 1) / 6))
+                    for rr = r0, r1, stR do
+                        for cc = c0, c1, stC do
+                            local R, G, B, A = px(rr, cc)
+                            if A > 0 then sr, sg, sb, n = sr + R, sg + G, sb + B, n + 1 end
+                        end
+                    end
+                    if n > 0 then
+                        local lx = ((c0 + c1 + 1) / 2 - W / 2) / W * size.X
+                        local ly = (H / 2 - (r0 + r1 + 1) / 2) / H * size.Y
+                        list[#list + 1] = cfBlock(cf * CFrame.new(lx, ly, 0), Vector3.new(size.X * (c1 - c0 + 1) / W, size.Y * (r1 - r0 + 1) / H, size.Z),
+                            string.format("%.4f,%.4f,%.4f", sr / n / 255, sg / n / 255, sb / n / 255))
+                    end
+                end
+            end
+            return createPreview({PlasticBlock = list}, nil), #list
+        end
+        local function pvPanel(info)
+            local I = SPRB_Img76
+            local front, how = I.panelTexture(info, false)
+            if not front then return false, how end
+            local back = I.panelTexture(info, true)
+            local cf, size = I.panelCF(info)
+            if not createPreview({PlasticBlock = {cfBlock(cf, size, "1,1,1")}}, nil) then return false, "kurulamadı" end
+            local m = PreviewFolder:GetChildren()[1]
+            local pp = m and m:FindFirstChild("PPart")
+            if not pp then return false, "parça yok" end
+            for _, d in ipairs(m:GetDescendants()) do if d:IsA("BasePart") then d.Transparency = 1 end end
+            local function face(nf, apply)
+                local g = Instance.new("SurfaceGui")
+                g.Face = nf g.LightInfluence = 0 g.Adornee = pp
+                pcall(function() g.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud g.PixelsPerStud = 10 end)
+                local l = Instance.new("ImageLabel")
+                l.Size = UDim2.new(1, 0, 1, 0) l.BackgroundTransparency = 1
+                pcall(function() l.ResampleMode = Enum.ResamplerMode.Pixelated end)
+                l.Parent = g
+                pcall(apply, l)
+                g.Parent = pp
+            end
+            face(Enum.NormalId.Back, front)
+            if back then face(Enum.NormalId.Front, back) end
+            pcall(function()
+                local sb = Instance.new("SelectionBox")
+                sb.Adornee = pp sb.LineThickness = 0.05 sb.Transparency = 0.5 sb.Color3 = Color3.fromRGB(255, 255, 255)
+                sb.Parent = m
+            end)
+            return true, how
+        end
+        local function showPv(info)
+            RS.pvStale = false
+            RS.pv = {rot = {info.rot[1], info.rot[2], info.rot[3]}, lift = info.lift}
+            if rS("img76PvBlocks", false) then
+                local ok = pvBlocks(info)
+                status(ok and ("Gerçek bloklarla gösteriliyor · " .. fmtN(info.parts) .. " parça") or "Önizleme kurulamadı", ok and "muted" or "orange")
+                return
+            end
+            local ok, how = pvPanel(info)
+            if ok then
+                status("Önizleme: tek parça pano (" .. fmtN(info.parts) .. " bloğun hali)", "muted")
+                return
+            end
+            local ok2, n = pvGrid(info)
+            status(ok2 and ("Hafif önizleme · " .. tostring(n) .. " parça (pano desteklenmedi: " .. tostring(how) .. ")") or "Önizleme kurulamadı", ok2 and "muted" or "orange")
+        end
+        RS.showPvTest = showPv
+        local fitUpd
+        local function showPreview()
+            rPrepare(false, status, function(ok, info, err)
+                fitUpd(fitInfo(ok, info, err))
+                if ok and info then pcall(showPv, info) end
+                pvRefresh()
+            end)
+        end
+        -- SPRB 83: donme degisince onizleme tek parca gibi doner (yeniden kurulmaz)
+        local function rotApply()
+            if not (previewActive and RS.pv) then return false end
+            local o, nw = RS.pv.rot, {rS("img76RotX", 0), rS("img76RotY", 0), rS("img76RotZ", 0)}
+            if o[1] == nw[1] and o[2] == nw[2] and o[3] == nw[3] then return true end
+            local Ro = CFrame.Angles(math.rad(o[1]), math.rad(o[2]), math.rad(o[3]))
+            local Rn = CFrame.Angles(math.rad(nw[1]), math.rad(nw[2]), math.rad(nw[3]))
+            local okC, okR, dy = pcall(function() return SPRB_PreviewRotate(Vector3.new(0, RS.pv.lift, 0), Rn * Ro:Inverse(), 4) end)
+            if okC and okR then
+                RS.pv.rot = nw
+                RS.pv.lift = RS.pv.lift + (tonumber(dy) or 0)
+                return true
+            end
+            return false
+        end
+        RS.rotApply = rotApply
+        local function rotChanged()
+            if not previewActive then return end
+            if RS.rotBusy then RS.rotAgain = true return end
+            RS.rotBusy = true
+            task.spawn(function()
+                repeat
+                    RS.rotAgain = false
+                    if not rotApply() then RS.pvStale = true pvRefresh() break end
+                    task.wait(0.05)
+                until not RS.rotAgain
+                RS.rotBusy = false
+            end)
+        end
+        fitUpd = fitUI(pc, function(kind)
+            if RS.r2Refresh then pcall(RS.r2Refresh) end
+            if kind == "rot" and previewActive and RS.pv then rotChanged() return end
+            showPreview()
+        end)
+        pvB.MouseButton1Click:Connect(function()
+            if previewActive and not RS.pvStale then pcall(clearPreview) pvRefresh() return end
+            showPreview()
+        end)
+        hideB.MouseButton1Click:Connect(function() pcall(clearPreview) pvRefresh() status("") end)
+        rSwitch(pg, "Gerçek bloklarla göster", "Kapalıyken önizleme tek parça pano olur, kasmaz", "img76PvBlocks", false, function()
+            if previewActive then showPreview() end
+        end)
+        -- ayar degisince: boyut (olcek / hucre) ise kisa bekleyisten sonra yeniden kurulur, digerleri "Yenile" bekler
+        local function changed(full)
+            if full ~= true then
+                if previewActive then RS.pvStale = true pvRefresh() end
+                return
+            end
+            RS.chTok = (RS.chTok or 0) + 1
+            local tok = RS.chTok
+            task.delay(0.8, function()
+                if tok == RS.chTok and previewActive and pg.frame.Visible and not RS.busy then showPreview() end
+            end)
+        end
+        local function sl(parent, title, a, b, st, key, def, fmt, full)
+            return slider(parent, title, a, b, st, function() return rS(key, def) end, function(v) rSet(key, v) changed(full) end, fmt)
+        end
+        label(pg.body, "RESİM")
+        local cellS = sl(pg.body, "Hücre boyutu (stud)", 0.2, 5, 0.05, "img76Cell", 0.4, function(v) return string.format("%.2f", v) end, true)
+        sl(pg.body, "Kalınlık (stud)", 0.2, 5, 0.1, "img76Depth", 0.4, function(v) return string.format("%.1f", v) end)
+        label(pg.body, "YÖNTEM")
+        seg3(pg.body, {{"katman", "Katmanlı"}, {"birlesik", "Birleştir"}, {"piksel", "Piksel"}}, function() return rS("img76Mode", "katman") end,
+            function(v) rSet("img76Mode", v) rSave() changed() end)
+        wraptext(pg.body, "Katmanlı: en az blok. Birleştir: aynı renkler birleşir. Piksel: her piksel ayrı blok.")
+        label(pg.body, "YÖN")
+        seg3(pg.body, {{"duvar", "Dikey (duvar)"}, {"zemin", "Yatay (zemin)"}}, function() return rS("img76Orient", "duvar") end,
+            function(v) rSet("img76Orient", v) rSave() changed() end)
+        rSwitch(pg, "Kabartma", "Parlak yerler öne çıkar (Katmanlı dışında)", "img76Relief", false, changed)
+        -- SPRB 81: neon. Tek satir: dugme ac/kapa, satira basinca seviye secimi acilir
+        do
+            local NL = {az = "Az", orta = "Orta", cok = "Çok"}
+            local nc = card(pg.body, 8, 12)
+            local head = frame(nc, UDim2.new(1, 0, 0, 36))
+            text(head, "Neon", 12, "text", nil, {Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(1, -60, 0, 18)})
+            local nsub = text(head, "", 11, "muted", nil, {Position = UDim2.new(0, 0, 0, 19), Size = UDim2.new(1, -60, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd})
+            local hb = new("TextButton", {Size = UDim2.new(1, -56, 1, 0), BackgroundTransparency = 1, Text = "", AutoButtonColor = false}, head)
+            local body = frame(nc, UDim2.new(1, 0, 0, 0), nil, {AutomaticSize = Enum.AutomaticSize.Y, Visible = false})
+            vlist(body, 8)
+            local function nOn() return rS("img76NeonOn", false) == true end
+            local function nRefresh()
+                local on = nOn()
+                nsub.Text = on and ("Açık · " .. (NL[rS("img76Neon", "orta")] or "Orta") .. (rS("img76NeonStar", false) and " · yıldızlar" or "") .. (body.Visible and "" or " · değiştirmek için dokun"))
+                    or "Kapalı · parlak yerler gece parlar"
+            end
+            local sw, swRf = switch(head, nOn, function()
+                rSet("img76NeonOn", not nOn()) rSave()
+                body.Visible = nOn()
+                nRefresh() changed()
+            end)
+            sw.Position = UDim2.new(1, -44, 0, 6)
+            hb.MouseButton1Click:Connect(function() body.Visible = not body.Visible nRefresh() end)
+            text(body, "Ne kadarı neon olsun", 11, "muted")
+            seg3(body, {{"az", "Az"}, {"orta", "Orta"}, {"cok", "Çok"}}, function() return rS("img76Neon", "orta") end, function(v)
+                rSet("img76Neon", v)
+                if not nOn() then rSet("img76NeonOn", true) swRf() end
+                rSave() nRefresh() changed()
+            end)
+            wraptext(body, "Az: sadece en parlak yerler (ay, güneş). Orta: parlak bölgenin tamamı. Çok: daha geniş alan.")
+            local sr = frame(body, UDim2.new(1, 0, 0, 30))
+            text(sr, "Yıldızlar ve beyaz noktalar da parlasın", 12, "text", nil, {Size = UDim2.new(1, -56, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd})
+            local ss = switch(sr, function() return rS("img76NeonStar", false) == true end, function()
+                rSet("img76NeonStar", not (rS("img76NeonStar", false) == true)) rSave() nRefresh() changed()
+            end)
+            ss.Position = UDim2.new(1, -44, 0, 3)
+            nRefresh()
+        end
+        -- konum (otobuild'in konum ayari ile ortak)
+        label(pg.body, "KONUM")
+        local grid = frame(pg.body, UDim2.new(1, 0, 0, 116))
+        new("UIGridLayout", {CellSize = UDim2.new(1 / 3, -6, 0, 54), CellPadding = UDim2.new(0, 8, 0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, grid)
+        U.step = tonumber(Settings.ui74Step) or U.step or 1
+        local offL
+        local function updOff()
+            offL.Text = string.format("X %s · Y %s · Z %s", tostring(Settings.buildOffsetX or 0), tostring(Settings.buildOffsetY or 0), tostring(Settings.buildOffsetZ or 0))
+        end
+        local function move(ax, sign)
+            local k = "buildOffset" .. ax
+            local v = (tonumber(Settings[k]) or 0) + sign * (U.step or 1)
+            Settings[k] = math.floor(v * 100 + 0.5) / 100
+            pcall(saveSettings) updOff()
+            -- SPRB 82: onizleme yeniden kurulmaz, kaydirilir
+            if previewActive and currentBuild then
+                local okS, moved = pcall(function() return SPRB_PreviewShift and SPRB_PreviewShift() end)
+                if not (okS and moved) then pcall(createPreview, currentBuild, nil) end
+            end
+        end
+        local function posBtn(lbl, ic, ax, sign)
+            local b = new("TextButton", {BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, grid)
+            th(b, {BackgroundColor3 = "card"}) corner(b, 8) stroke(b, "line")
+            icon(b, ic, 16, "text", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 9)})
+            text(b, lbl, 11, "text", nil, {Position = UDim2.new(0, 0, 0, 30), Size = UDim2.new(1, 0, 0, 14), TextXAlignment = Enum.TextXAlignment.Center})
+            b.MouseButton1Click:Connect(function() move(ax, sign) end)
+        end
+        posBtn("Yukarı", "up", "Y", 1) posBtn("Sol", "left", "X", -1) posBtn("İleri", "fwd", "Z", -1)
+        posBtn("Aşağı", "dn", "Y", -1) posBtn("Sağ", "right", "X", 1) posBtn("Geri", "back", "Z", 1)
+        local _a, _b = nil, nil
+        _a, _b, offL = kv(pg.body, "Başlangıçtan uzaklık", "", 11, "text")
+        slider(pg.body, "Her basışta (stud)", 0.25, 16, 0.25, function() return U.step or 1 end, function(v) U.step = v Settings.ui74Step = v end,
+            function(v) return tostring(v) .. " stud" end)
+        label(pg.body, "DÖNDÜRME")
+        local function rsl(title, key)
+            return slider(pg.body, title, -180, 180, 5, function() return rS(key, 0) end, function(v) rSet(key, v) rotChanged() end, function(v) return v .. "°" end)
+        end
+        local rx = rsl("X ekseni", "img76RotX")
+        local ry = rsl("Y ekseni", "img76RotY")
+        local rz = rsl("Z ekseni", "img76RotZ")
+        label(pg.body, "BOYUT")
+        local scS = sl(pg.body, "Ölçek", 10, 400, 5, "img76Scale", 100, function(v) return "%" .. v end, true)
+        RS.r2Refresh = function() for _, s in ipairs({ry, scS}) do pcall(function() s.refresh() end) end end
+        label(pg.body, "AYNA")
+        local mrow = frame(pg.body, UDim2.new(1, 0, 0, 38))
+        new("UIGridLayout", {CellSize = UDim2.new(1 / 3, -6, 0, 38), CellPadding = UDim2.new(0, 8, 0, 0), SortOrder = Enum.SortOrder.LayoutOrder}, mrow)
+        local mbs = {}
+        local function mRefresh()
+            for k, b in pairs(mbs) do th(b, {BackgroundColor3 = rS(k, false) and "pri" or "card", TextColor3 = rS(k, false) and "priText" or "text"}) end
+        end
+        for i, ax in ipairs({"X", "Y", "Z"}) do
+            local k = "img76Mir" .. ax
+            local b = new("TextButton", {BorderSizePixel = 0, AutoButtonColor = false, Text = "Ayna " .. ax, TextSize = 12, Font = Enum.Font.GothamMedium, LayoutOrder = i}, mrow)
+            corner(b, 8) stroke(b, "line")
+            mbs[k] = b
+            b.MouseButton1Click:Connect(function() rSet(k, not rS(k, false)) rSave() mRefresh() changed() end)
+        end
+        mRefresh()
+        button(pg.body, "Sıfırla", "sec", UDim2.new(1, 0, 0, 40), function()
+            for _, k in ipairs({"img76RotX", "img76RotY", "img76RotZ"}) do rSet(k, 0) end
+            rSet("img76Scale", 100) rSet("img76MirX", false) rSet("img76MirY", false) rSet("img76MirZ", false)
+            Settings.buildOffsetX, Settings.buildOffsetY, Settings.buildOffsetZ = 0, 0, 0
+            rSave() updOff() mRefresh()
+            for _, s in ipairs({rx, ry, rz, scS}) do pcall(function() s.refresh() end) end
+            changed(true)
+        end)
+        label(pg.body, "RESİM AYARLARI")
+        sl(pg.body, "Parlaklık", -100, 100, 5, "img76Bri", 0)
+        sl(pg.body, "Kontrast", -100, 100, 5, "img76Con", 0)
+        sl(pg.body, "Doygunluk", 0, 200, 10, "img76Sat", 100, function(v) return "%" .. v end)
+        rSwitch(pg, "Arka planı sil", "Kenardaki baskın rengi (beyaz zemin gibi) atar", "img76Bg", false, changed)
+        sl(pg.body, "Arka plan toleransı", 0, 60, 2, "img76BgTol", 20)
+        footBtns(pg, {{t = "Geri", k = "sec", w = 92, f = function() U.go("r1") end}, {t = "Devam", k = "pri", f = function() U.go("r3") end}})
+        pg.onShow = function() pvRefresh() updOff() mRefresh() end
+    end
+
+    -- ADIM 3: kur
+    U.builders["r3"] = function()
+        local I = SPRB_Img76
+        local pg = makePage("r3", {title = "Resim yükleyici", sub = "Resmi bloklarla arsana kur", step = 3, total = 4, label = "Kur"})
+        local ic = card(pg.body, 8)
+        local _, _, nmL = kv(ic, "Resim", "—", 12, "text")
+        local _, _, pctL = kv(ic, "Yapılabilirlik", "—", 12)
+        local _, bf = bar(ic)
+        local cntL = wraptext(ic, "")
+        local _, _, estL = kv(ic, "Tahmini süre", "—", 12, "text")
+        local refresh
+        local fitUpd = fitUI(ic, function() if refresh then refresh() end end)
+        label(pg.body, "BLOK TÜRÜ")
+        local bB = button(pg.body, rS("img76Block", "PlasticBlock"), "sec", UDim2.new(1, 0, 0, 40))
+        local bl = card(pg.body, 2, 6) bl.Visible = false
+        local blS = new("ScrollingFrame", {Size = UDim2.new(1, 0, 0, 180), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+            CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, LayoutOrder = nextOrder()}, bl)
+        th(blS, {ScrollBarImageColor3 = "muted"}) vlist(blS, 2)
+        bB.MouseButton1Click:Connect(function()
+            bl.Visible = not bl.Visible
+            if not bl.Visible then return end
+            for _, c in ipairs(blS:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+            for i, it in ipairs(I.inventory()) do
+                local b = new("TextButton", {Size = UDim2.new(1, -6, 0, 30), BorderSizePixel = 0, AutoButtonColor = false, Text = "   " .. it.name .. "  (" .. fmtN(it.count) .. ")",
+                    TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i}, blS)
+                corner(b, 8) th(b, {BackgroundColor3 = (it.name == rS("img76Block", "PlasticBlock")) and "soft" or "card", TextColor3 = "text"})
+                b.MouseButton1Click:Connect(function() rSet("img76Block", it.name) bB.Text = it.name bl.Visible = false rSave() refresh() end)
+            end
+        end)
+        rSwitch(pg, "Akıllı yedek blok", "Blok yetmezse elindeki başka bloklarla tamamla (INF kapalıyken)", "img76Sub", true, function() refresh() end)
+        label(pg.body, "DOSYA ADI")
+        local nameB = textbox(pg.body, rS("img76Name", ""), "Resim_adı")
+        nameB.FocusLost:Connect(function() rSet("img76Name", trim(nameB.Text)) rSave() end)
+        local kurB = button(pg.body, "Kur", "pri", UDim2.new(1, 0, 0, 46))
+        kurB.TextSize = 14
+        local prog = card(pg.body, 10)
+        local _, phL, ppL = kv(prog, "Hazır", "", 12, "text")
+        local _, pf = bar(prog)
+        local stL = wraptext(prog, "")
+        local function status(t, col) stL.Text = t th(stL, {TextColor3 = col or "muted"}) end
+        RS.onPct = function(pc)
+            if RS.building or not pg.frame.Visible then return end
+            if not pc then prog.Visible = false return end
+            prog.Visible = true
+            phL.Text = "Resim hazırlanıyor"
+            ppL.Text = "%" .. pc
+            pf.Size = UDim2.new(math.clamp(pc / 100, 0, 1), 0, 1, 0)
+        end
+        local function show(info)
+            if not info then return end
+            nmL.Text = tostring(rOpts(false).name)
+            local okB = Settings.infBlockEnabled or info.have >= info.need or info.subNote ~= nil
+            local p = (Settings.infBlockEnabled or info.subNote) and 100 or math.floor(math.min(1, info.have / math.max(1, info.need)) * 100)
+            pctL.Text = "%" .. p th(pctL, {TextColor3 = okB and "green" or "orange"})
+            bf.Size = UDim2.new(p / 100, 0, 1, 0) th(bf, {BackgroundColor3 = okB and "green" or "orange"})
+            local t = fmtN(info.parts) .. " parça · " .. string.format("%.0f x %.0f stud", info.sizeW, info.sizeH) .. " · gereken " .. fmtN(info.need) .. " " .. info.block .. " (sende " .. fmtN(info.have) .. ")"
+            if Settings.infBlockEnabled and info.have < info.need then t = t .. " · eksikler INF ile" end
+            if info.subNote then t = t .. "\n" .. info.subNote end
+            if info.neon then
+                t = t .. "\nNeon: " .. fmtN(info.neonParts or 0) .. " parça · " .. fmtN(info.neonNeed or 0) .. " NeonBlock (sende " .. fmtN(info.neonHave or 0) .. ")"
+                if Settings.infBlockEnabled and (info.neonHave or 0) < (info.neonNeed or 0) then t = t .. " · eksikler INF ile" end
+                if (info.neonDem or 0) > 0 then t = t .. " · " .. fmtN(info.neonDem) .. " parça normal bloğa döndü" end
+            end
+            cntL.Text = t
+            estL.Text = "~" .. fmtT(rEst(info.parts))
+            fitUpd(info)
+        end
+        refresh = function()
+            rPrepare(false, status, function(ok, info) if ok then show(info) end end)
+        end
+        kurB.MouseButton1Click:Connect(function()
+            if U.building then U.stopped = true callBtn("StopBuildBtn") return end
+            rSet("img76Name", trim(nameB.Text)) rSave()
+            rPrepare(true, status, function(ok, info)
+                if not ok then return end
+                show(info)
+                if not info.fits then status("Arsaya sığmıyor, önce ölçeği küçült", "orange") return end
+                U.ensurePage("y3")
+                U.badgeKind = "resim"
+                if U.startBuild and U.startBuild() then
+                    U.badgeKind = "resim"
+                    RS.building = info.file or RS.lastFile
+                    prog.Visible = true
+                    status("Kuruluyor...", "text")
+                else
+                    U.setBadge(nil)
+                    status("Kurma başlamadı (altın farmı açık olabilir)", "orange")
+                end
+            end)
+        end)
+        local PHN = {[""] = "Hazırlık", ["hazirlik/INF"] = "Hazırlık", ["ozel parcalar"] = "Özel parçalar", ["bloklar"] = "Bloklar konuyor",
+            ["olcek/eslestirme"] = "Ölçekleniyor", ["olcek"] = "Ölçekleniyor", ["boya"] = "Boyanıyor", ["son ayarlar"] = "Son ayarlar"}
+        U.conns[#U.conns + 1] = RunService.Heartbeat:Connect(function()
+            if not RS.building then return end
+            if tick() - (RS.hbT or 0) < 0.5 then return end
+            RS.hbT = tick()
+            kurB.Text = U.building and "Durdur" or "Kur"
+            if U.building then
+                local pct = math.floor(U.prog or 0)
+                phL.Text = PHN[tostring(SPRB_Phase74 or "")] or "Hazırlanıyor"
+                ppL.Text = "%" .. pct
+                pf.Size = UDim2.new(math.clamp(pct / 100, 0, 1), 0, 1, 0)
+            elseif U.result and U.result.name == RS.building and RS.doneAt ~= U.result.at then
+                RS.doneAt = U.result.at
+                RS.building = nil
+                ppL.Text = "%100" pf.Size = UDim2.new(1, 0, 1, 0)
+                if pg.frame.Visible then U.go("r4") end
+            end
+        end)
+        footBtns(pg, {{t = "Geri", k = "sec", f = function() U.go("r2") end}})
+        pg.onShow = function()
+            nameB.Text = rS("img76Name", "")
+            bB.Text = rS("img76Block", "PlasticBlock")
+            prog.Visible = RS.building ~= nil
+            kurB.Text = U.building and "Durdur" or "Kur"
+            if RS.info and not RS.dirty then show(RS.info) else RS.dirty = false refresh() end
+        end
+    end
+
+    -- ADIM 4: sonuc
+    U.builders["r4"] = function()
+        local pg = makePage("r4", {title = "Resim yükleyici", sub = "Resmi bloklarla arsana kur", step = 4, total = 4, label = "Sonuç"})
+        local c = card(pg.body, 8)
+        local _, _, hL = kv(c, "Durum", "—", 12, "text")
+        local _, _, tL = kv(c, "Süre", "—", 12, "text")
+        local _, _, bL = kv(c, "Konan blok", "—", 12, "text")
+        button(pg.body, "Tekrar kur", "sec", UDim2.new(1, 0, 0, 40), function() U.go("r3") end)
+        button(pg.body, "Yeni resim", "sec", UDim2.new(1, 0, 0, 40), function() U.go("r1") end)
+        footBtns(pg, {{t = "Bitir", k = "pri", f = function() U.go("r1") end}})
+        pg.onShow = function()
+            local r = U.result
+            if not r then return end
+            hL.Text = r.stopped and "Durduruldu" or "Tamamlandı" th(hL, {TextColor3 = r.stopped and "orange" or "green"})
+            tL.Text = fmtT(r.t)
+            bL.Text = fmtN(r.placed) .. " / " .. fmtN(r.total)
+        end
+    end
+
+    -- ------------------------------------------------------------ alet alininca gizlen
+    -- eline alet alinca arayuz gizlenir, birakinca geri gelir. Yapi sirasinda (script aletleri kendi ele alir) gizlenmez.
+    local function onToolAdded(tool)
+        if U.building or isBuilding or SPRB_BuildPending or tick() - (SPRB_ToolSelfT or 0) < 1.5 then return end
+        if U.root.Visible then U.toolHidden = true U.hideTool = tool U.root.Visible = false U.restoreGame() end
+    end
+    local function onToolRemoved(tool)
+        if U.toolHidden and (tool == U.hideTool or not (LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool"))) then
+            U.toolHidden = false U.hideTool = nil
+            U.root.Visible = true
+            fitScale()
+            U.dodgeSoon()
+        end
+    end
+    local function hookChar(ch)
+        for _, cn in ipairs(U.charC or {}) do pcall(function() cn:Disconnect() end) end
+        U.charC = {}
+        if not ch then return end
+        U.charC[1] = ch.ChildAdded:Connect(function(c) if c:IsA("Tool") then onToolAdded(c) end end)
+        U.charC[2] = ch.ChildRemoved:Connect(function(c) if c:IsA("Tool") then onToolRemoved(c) end end)
+    end
+    hookChar(LocalPlayer.Character)
+    U.conns[#U.conns + 1] = LocalPlayer.CharacterAdded:Connect(function(ch)
+        hookChar(ch)
+        if U.toolHidden then U.toolHidden = false U.root.Visible = true fitScale() U.dodgeSoon() end
+    end)
+
+    -- ------------------------------------------------------------ baslat
+    -- gizli kalan deneme ayarlari varsayilana alinir (kayitli deger silinmez)
+    pcall(function()
+        SPRB_ScaleMs = 8
+        SPRB_UNDER_MODE = "column" SPRB_UNDER = true
+        SPRB_SettleAuto = true
+        if SPRB_OPT then SPRB_OPT.scaleOnAppear = false end
+    end)
+    U.conns[#U.conns + 1] = U.root.AncestryChanged:Connect(function()
+        if not U.root:IsDescendantOf(game) then
+            for _, cn in ipairs(U.conns) do pcall(function() cn:Disconnect() end) end
+            for _, cn in ipairs(U.myC or {}) do pcall(function() cn:Disconnect() end) end
+            for _, cn in ipairs(U.charC or {}) do pcall(function() cn:Disconnect() end) end
+            pcall(U.restoreGame)
+            pcall(GF.restoreAll)
+            pcall(function() if U.cs and U.cs.fly then U.cs.setFly(false) end if U.cs and U.cs.noclip then U.cs.setNoclip(false) end end)
+            for _, c in ipairs((U.cs and U.cs.hc) or {}) do pcall(function() c:Disconnect() end) end
+        end
+    end)
+    pcall(function()
+        U.conns[#U.conns + 1] = Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function() if U.root.Visible then fitScale() U.dodgeSoon() end end)
+    end)
+    applyTheme()
+    fitScale()
+    U.dodgeSoon()
+    -- SPRB 86: ilk acilista bir kez dil sorulur, secim kaydedilir
+    if Settings.lang74 == nil then
+        pcall(function()
+            local ov = new("TextButton", {Size = UDim2.new(1, 0, 1, 0), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45,
+                AutoButtonColor = false, Text = "", ZIndex = 50}, ScreenGui or U.root)
+            local box = new("Frame", {Size = UDim2.new(0, 300, 0, 196), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+                BorderSizePixel = 0, ZIndex = 51}, ov)
+            corner(box, 12) th(box, {BackgroundColor3 = "panel"})
+            local bas = new("TextLabel", {Size = UDim2.new(1, -24, 0, 40), Position = UDim2.new(0, 12, 0, 10), BackgroundTransparency = 1,
+                Text = "Dil seçin · Choose language · Elige idioma", TextSize = 13, Font = Enum.Font.GothamBold, TextWrapped = true, ZIndex = 52}, box)
+            th(bas, {TextColor3 = "text"})
+            for i, d in ipairs({{"tr", "Türkçe"}, {"en", "English"}, {"es", "Español"}}) do
+                local b = new("TextButton", {Size = UDim2.new(1, -24, 0, 38), Position = UDim2.new(0, 12, 0, 50 + (i - 1) * 46), BorderSizePixel = 0,
+                    AutoButtonColor = false, Text = d[2], TextSize = 13, Font = Enum.Font.GothamMedium, ZIndex = 52}, box)
+                corner(b, 9) th(b, {BackgroundColor3 = "soft", TextColor3 = "text"})
+                b.MouseButton1Click:Connect(function()
+                    U.setDil(d[1])
+                    ov:Destroy()
+                end)
+            end
+        end)
+    end
+    SPRB_UI74 = U
+    return U
+end
+
+-- ==========================================================================
+--  SPRB 76: RESIM YUKLEYICI (motor kismi)
+--  Resim -> renk paleti -> dikdortgenlere birlestirme -> .Build dosyasi.
+--  Kurmayi otobuild motoru yapar (dosya Yapi yukle sayfasinda acilir).
+--  Ag: sadece link verilirse RESMIN KENDISI indirilir (kod indirilmez).
+-- ==========================================================================
+SPRB_Img76 = (function()
+    local M = {}
+    local Http = game:GetService("HttpService")
+    local okAS, AssetSvc = pcall(function() return game:GetService("AssetService") end)
+    if not okAS then AssetSvc = nil end
+    local floor, max, min, abs, sqrt = math.floor, math.max, math.min, math.abs, math.sqrt
+    local DIR = FOLDER_PREFIX .. "SPRB_Resim/"
+    local CACHE = FOLDER_PREFIX .. "SPRB_Resim/_onbellek/"
+
+    local function yld(t0)
+        if os.clock() - t0 > 0.012 then task.wait() return os.clock() end
+        return t0
+    end
+    local function log(s) pcall(function() SPRB_Log("resim: " .. s) end) end
+    local function lp() return game:GetService("Players").LocalPlayer end
+
+    -- ------------------------------------------------------------ dosya / indirme
+    function M.hash(s)
+        local h = 5381
+        for i = 1, #s do h = (h * 33 + s:byte(i)) % 4294967296 end
+        return string.format("%08x", h)
+    end
+    local function ensureDir(p)
+        pcall(function() if isfolder and not isfolder(p) then makefolder(p) end end)
+    end
+    local function httpGet(url)
+        local req = (syn and syn.request) or http_request or request or (http and http.request) or (fluxus and fluxus.request)
+        if req then
+            local ok, res = pcall(req, {Url = url, Method = "GET", Headers = {["User-Agent"] = "Mozilla/5.0"}})
+            if ok and type(res) == "table" then
+                local code = tonumber(res.StatusCode or res.Status)
+                local body = res.Body or res.body
+                if (not code or (code >= 200 and code < 300)) and type(body) == "string" and #body > 0 then return body end
+                return nil, "HTTP " .. tostring(code)
+            end
+        end
+        local ok, body = pcall(function() return game:HttpGet(url) end)
+        if ok and type(body) == "string" and #body > 0 then return body end
+        return nil, "indirilemedi"
+    end
+    local PNGSIG = string.char(137) .. "PNG\r\n" .. string.char(26) .. "\n"
+    function M.isLink(src) return tostring(src or ""):match("^%s*https?://") ~= nil end
+
+    -- kaynak -> yerel dosya yolu. Link ise (sunucuda kucultulmus) PNG indirilir ve saklanir.
+    function M.resolve(src, resH)
+        src = tostring(src or ""):match("^%s*(.-)%s*$")
+        if src == "" then return nil, "Resim linki ya da dosya adı boş" end
+        if M.isLink(src) then
+            ensureDir(DIR) ensureDir(CACHE)
+            local path = CACHE .. M.hash(src) .. "_" .. tostring(resH) .. ".png"
+            if isfile and isfile(path) then return path, "onbellek" end
+            local body, err = httpGet("https://wsrv.nl/?url=" .. Http:UrlEncode(src) .. "&h=" .. tostring(resH) .. "&output=png")
+            if not body or body:sub(1, 8) ~= PNGSIG then
+                -- donusturucu calismazsa: resmin kendisi PNG ise dogrudan
+                local b2 = httpGet(src)
+                if b2 and b2:sub(1, 8) == PNGSIG then body = b2
+                else return nil, "Resim indirilemedi (" .. tostring(err or "PNG değil") .. "). Doğrudan resim linki ver." end
+            end
+            local okW = pcall(writefile, path, body)
+            if not okW then return nil, "Resim dosyaya yazılamadı" end
+            return path, "indirildi"
+        end
+        local tries = {src, DIR .. src, FOLDER_PREFIX .. src}
+        for _, p in ipairs({src, DIR .. src, FOLDER_PREFIX .. src}) do
+            if not p:lower():match("%.%a+$") then
+                for _, e in ipairs({".png", ".jpg", ".jpeg"}) do tries[#tries + 1] = p .. e end
+            end
+        end
+        for _, p in ipairs(tries) do
+            local ok, ex = pcall(function() return isfile(p) end)
+            if ok and ex then return p, "dosya" end
+        end
+        return nil, "Dosya bulunamadı: " .. src .. " (SOPERA_WORKSPACE/SPRB_Resim klasörüne koy)"
+    end
+
+    function M.listFiles()
+        local out, seen = {}, {}
+        ensureDir(DIR)
+        for _, d in ipairs({DIR, FOLDER_PREFIX, ""}) do
+            local ok, items = pcall(listfiles, d)
+            if ok and type(items) == "table" then
+                for _, fp in ipairs(items) do
+                    local n = tostring(fp):match("([^/\\]+%.[Pp][Nn][Gg])$") or tostring(fp):match("([^/\\]+%.[Jj][Pp][Ee]?[Gg])$")
+                    if n and not seen[n:lower()] then seen[n:lower()] = true out[#out + 1] = n end
+                end
+            end
+        end
+        table.sort(out, function(a, b) return a:lower() < b:lower() end)
+        return out
+    end
+
+    -- ------------------------------------------------------------ PNG cozucu (yedek yol)
+    local function u32(s, i) local a, b, c, d = s:byte(i, i + 3) return ((a * 256 + b) * 256 + c) * 256 + d end
+    function M.decodePNG(data)
+        if type(data) ~= "string" or data:sub(1, 8) ~= PNGSIG then return nil, "PNG değil" end
+        if not SPRB_Inflate76 then return nil, "PNG açıcı yok" end
+        local pos, w, h, depth, ctype, inter = 9, nil, nil, nil, nil, nil
+        local plte, trns, idat = nil, nil, {}
+        while pos + 8 <= #data do
+            local len = u32(data, pos)
+            local typ = data:sub(pos + 4, pos + 7)
+            local body = data:sub(pos + 8, pos + 7 + len)
+            if typ == "IHDR" then
+                w, h = u32(body, 1), u32(body, 5)
+                depth, ctype, inter = body:byte(9), body:byte(10), body:byte(13)
+            elseif typ == "PLTE" then plte = body
+            elseif typ == "tRNS" then trns = body
+            elseif typ == "IDAT" then idat[#idat + 1] = body
+            elseif typ == "IEND" then break end
+            pos = pos + 12 + len
+        end
+        if not w then return nil, "PNG başlığı yok" end
+        if inter == 1 then return nil, "Aralıklı (interlaced) PNG desteklenmiyor" end
+        local ch = ({[0] = 1, [2] = 3, [3] = 1, [4] = 2, [6] = 4})[ctype]
+        if not ch then return nil, "Bilinmeyen PNG renk türü" end
+        local okI, raw = pcall(SPRB_Inflate76, table.concat(idat))
+        if not okI or type(raw) ~= "table" then return nil, "PNG açılamadı: " .. tostring(raw) end
+        local bitsPP = ch * depth
+        local bpp = max(1, floor(bitsPP / 8))
+        local stride = floor((w * bitsPP + 7) / 8)
+        local px = {}   -- r,g,b,a ard arda
+        local prev = {}
+        for i = 1, stride do prev[i] = 0 end
+        local rp, t0 = 1, os.clock()
+        local np = 0
+        for y = 0, h - 1 do
+            local ft = raw[rp] rp = rp + 1
+            local cur = {}
+            for i = 1, stride do
+                local x = raw[rp] or 0 rp = rp + 1
+                local a = i > bpp and cur[i - bpp] or 0
+                local b = prev[i]
+                if ft == 1 then x = x + a
+                elseif ft == 2 then x = x + b
+                elseif ft == 3 then x = x + floor((a + b) / 2)
+                elseif ft == 4 then
+                    local c = i > bpp and prev[i - bpp] or 0
+                    local p = a + b - c
+                    local pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    if pa <= pb and pa <= pc then x = x + a elseif pb <= pc then x = x + b else x = x + c end
+                end
+                cur[i] = x % 256
+            end
+            for xx = 0, w - 1 do
+                local r, g, b, al
+                if depth < 8 then
+                    local bit0 = xx * depth
+                    local byte = cur[floor(bit0 / 8) + 1]
+                    local sh = 8 - depth - (bit0 % 8)
+                    local v = floor(byte / (2 ^ sh)) % (2 ^ depth)
+                    if ctype == 3 then
+                        local o = v * 3 + 1
+                        r, g, b = plte:byte(o) or 0, plte:byte(o + 1) or 0, plte:byte(o + 2) or 0
+                        al = trns and trns:byte(v + 1) or 255
+                    else
+                        local s = floor(v * 255 / (2 ^ depth - 1))
+                        r, g, b, al = s, s, s, 255
+                    end
+                else
+                    local k = depth == 16 and 2 or 1
+                    local o = xx * ch * k + 1
+                    local c1 = cur[o]
+                    if ctype == 0 then r, g, b, al = c1, c1, c1, 255
+                    elseif ctype == 2 then r, g, b, al = c1, cur[o + k], cur[o + 2 * k], 255
+                    elseif ctype == 3 then
+                        local q = c1 * 3 + 1
+                        r, g, b = plte:byte(q) or 0, plte:byte(q + 1) or 0, plte:byte(q + 2) or 0
+                        al = trns and trns:byte(c1 + 1) or 255
+                    elseif ctype == 4 then r, g, b, al = c1, c1, c1, cur[o + k]
+                    else r, g, b, al = c1, cur[o + k], cur[o + 2 * k], cur[o + 3 * k] end
+                end
+                px[np + 1], px[np + 2], px[np + 3], px[np + 4] = r, g, b, al
+                np = np + 4
+            end
+            prev = cur
+            t0 = yld(t0)
+        end
+        return {w = w, h = h, get = function(x, y) local o = (y * w + x) * 4 return px[o + 1], px[o + 2], px[o + 3], px[o + 4] end}
+    end
+
+    -- EditableImage ile (hizli yol)
+    local function readEditable(path)
+        local gca = getcustomasset or getsynasset
+        if not (gca and AssetSvc) then return nil, "executor resmi açamıyor" end
+        local okA, asset = pcall(gca, path)
+        if not okA or not asset then return nil, "resim yüklenemedi" end
+        local img
+        local ok1 = pcall(function() img = AssetSvc:CreateEditableImageAsync(asset) end)
+        if not ok1 or not img then
+            pcall(function() img = AssetSvc:CreateEditableImageAsync(Content.fromUri(asset)) end)
+        end
+        if not img then return nil, "resim çözülemedi" end
+        local sx, sy = floor(img.Size.X), floor(img.Size.Y)
+        local okB, buf = pcall(function() return img:ReadPixelsBuffer(Vector2.zero, img.Size) end)
+        pcall(function() img:Destroy() end)
+        if not okB or not buf then return nil, "pikseller okunamadı" end
+        return {w = sx, h = sy, get = function(x, y)
+            local o = (y * sx + x) * 4
+            return buffer.readu8(buf, o), buffer.readu8(buf, o + 1), buffer.readu8(buf, o + 2), buffer.readu8(buf, o + 3)
+        end}
+    end
+
+    function M.load(path)
+        local src, err = readEditable(path)
+        if src then return src, "hızlı" end
+        local okR, data = pcall(readfile, path)
+        if not okR then return nil, "dosya okunamadı" end
+        local p, e2 = M.decodePNG(data)
+        if p then return p, "yedek" end
+        return nil, tostring(err) .. " / " .. tostring(e2)
+    end
+
+    -- kaynak resim -> W x H izgara (her hucre altindaki piksellerin ortalamasi)
+    function M.sample(src, H)
+        H = math.clamp(floor(H), 8, 1024)
+        if H > src.h then H = src.h end
+        local W = math.clamp(floor(src.w * H / src.h + 0.5), 1, 1024)
+        local fx, fy = src.w / W, src.h / H
+        local s = math.clamp(floor(min(fx, fy)), 1, 4)
+        if W * H * s * s > 2500000 then s = max(1, floor(sqrt(2500000 / (W * H)))) end
+        local R, G, B, A = {}, {}, {}, {}
+        local t0 = os.clock()
+        for r = 0, H - 1 do
+            for c = 0, W - 1 do
+                local sr, sg, sb, sa, n = 0, 0, 0, 0, 0
+                for j = 0, s - 1 do
+                    local y = min(src.h - 1, floor((r + (j + 0.5) / s) * fy))
+                    for i = 0, s - 1 do
+                        local x = min(src.w - 1, floor((c + (i + 0.5) / s) * fx))
+                        local pr, pg, pb, pa = src.get(x, y)
+                        sr, sg, sb, sa, n = sr + pr * pa, sg + pg * pa, sb + pb * pa, sa + pa, n + 1
+                    end
+                end
+                local k = r * W + c + 1
+                if sa > 0 then R[k], G[k], B[k] = sr / sa, sg / sa, sb / sa else R[k], G[k], B[k] = 0, 0, 0 end
+                A[k] = sa / n
+            end
+            t0 = yld(t0)
+        end
+        return {W = W, H = H, R = R, G = G, B = B, A = A}
+    end
+
+    function M.copyGrid(g)
+        local n = g.W * g.H
+        local R, G, B, A = table.create and table.create(n) or {}, table.create and table.create(n) or {}, table.create and table.create(n) or {}, table.create and table.create(n) or {}
+        local sR, sG, sB, sA = g.R, g.G, g.B, g.A
+        for k = 1, n do R[k], G[k], B[k], A[k] = sR[k], sG[k], sB[k], sA[k] end
+        return {W = g.W, H = g.H, R = R, G = G, B = B, A = A}
+    end
+    function M.forget() M.mem = nil end
+    -- ------------------------------------------------------------ SPRB 83: tek parca pano onizlemesi
+    -- pano: resmin blok hali tek bir parcanin yuzune cizilir (binlerce parca yerine 1 parca)
+    function M.panelCF(info)
+        local mx, my, mz = info.mir[1], info.mir[2], info.mir[3]
+        local sc, d0 = info.sc, info.d0
+        local c = info.floor and Vector3.new(0, d0 / 2, 0) or Vector3.new(0, 0, d0 / 2)
+        c = Vector3.new(c.X * mx, c.Y * my, c.Z * mz) * sc
+        local Rcf = CFrame.Angles(math.rad(info.rot[1]), math.rad(info.rot[2]), math.rad(info.rot[3]))
+        local pos = Rcf:VectorToWorldSpace(c) + Vector3.new(0, info.lift, 0)
+        local ori = info.floor and (Rcf * CFrame.Angles(-math.pi / 2, 0, 0)) or Rcf
+        return CFrame.new(pos) * ori, Vector3.new(info.W * info.cs * sc, info.H * info.cs * sc, max(0.05, d0 * sc))
+    end
+    -- piksel okuyucu: r, c 0'dan; ust satir 0. back = arkadan bakis (yatay ters)
+    function M.panelPixel(info, back)
+        local W, H, idx, pal = info.W, info.H, info.idx, info.pal
+        local fx = info.mir[1] < 0
+        local fy = (info.floor and info.mir[3] or info.mir[2]) < 0
+        if back then fx = not fx end
+        return function(r, c)
+            local cc = fx and (W - 1 - c) or c
+            local rr = fy and (H - 1 - r) or r
+            local i = idx[rr * W + cc + 1]
+            if not i or i == 0 then return 0, 0, 0, 0 end
+            local pc = pal[i]
+            return pc[1], pc[2], pc[3], 255
+        end
+    end
+    -- kucuk PNG kodlayici (sikistirmasiz deflate); getcustomasset ile gostermek icin
+    local CRC
+    local function crc32(s, crc)
+        if not CRC then
+            CRC = {}
+            for i = 0, 255 do
+                local c = i
+                for _ = 1, 8 do c = (bit32.band(c, 1) == 1) and bit32.bxor(0xEDB88320, bit32.rshift(c, 1)) or bit32.rshift(c, 1) end
+                CRC[i] = c
+            end
+        end
+        crc = bit32.bnot(crc or 0)
+        for k = 1, #s do crc = bit32.bxor(CRC[bit32.band(bit32.bxor(crc, s:byte(k)), 0xFF)], bit32.rshift(crc, 8)) end
+        return bit32.bnot(crc)
+    end
+    local function be32(n) return string.char(bit32.band(bit32.rshift(n, 24), 255), bit32.band(bit32.rshift(n, 16), 255), bit32.band(bit32.rshift(n, 8), 255), bit32.band(n, 255)) end
+    function M.encodePNG(W, H, px)
+        local t0 = os.clock()
+        local rows = {}
+        local a, b = 1, 0
+        for r = 0, H - 1 do
+            local row = {"\0"}
+            for c = 0, W - 1 do
+                local R, G, B, A = px(r, c)
+                row[c + 2] = string.char(R, G, B, A)
+            end
+            local s = table.concat(row)
+            rows[r + 1] = s
+            for k = 1, #s do a = (a + s:byte(k)) % 65521 b = (b + a) % 65521 end
+            t0 = yld(t0)
+        end
+        local raw = table.concat(rows)
+        local z = {"\120\1"}
+        local n, pos = #raw, 1
+        repeat
+            local len = math.min(65535, n - pos + 1)
+            local final = (pos + len > n) and 1 or 0
+            z[#z + 1] = string.char(final, len % 256, math.floor(len / 256), (65535 - len) % 256, math.floor((65535 - len) / 256))
+            z[#z + 1] = raw:sub(pos, pos + len - 1)
+            pos = pos + len
+        until pos > n
+        z[#z + 1] = be32(b * 65536 + a)
+        local idat = table.concat(z)
+        local function chunk(tp, data) return be32(#data) .. tp .. data .. be32(crc32(tp .. data)) end
+        local ihdr = be32(W) .. be32(H) .. "\8\6\0\0\0"
+        return "\137PNG\13\10\26\10" .. chunk("IHDR", ihdr) .. chunk("IDAT", idat) .. chunk("IEND", "")
+    end
+    -- resim dokusu: once EditableImage, olmazsa PNG + getcustomasset. Donus: ImageLabel'e uygulayan fonksiyon
+    M.pvN = 0
+    function M.panelTexture(info, back)
+        local W, H = info.W, info.H
+        local px = M.panelPixel(info, back)
+        local okE, apply = pcall(function()
+            local AS = game:GetService("AssetService")
+            local img = AS:CreateEditableImage({Size = Vector2.new(W, H)})
+            local buf = buffer.create(W * H * 4)
+            local o = 0
+            for r = 0, H - 1 do
+                for c = 0, W - 1 do
+                    local R, G, B, A = px(r, c)
+                    buffer.writeu8(buf, o, R) buffer.writeu8(buf, o + 1, G) buffer.writeu8(buf, o + 2, B) buffer.writeu8(buf, o + 3, A)
+                    o = o + 4
+                end
+            end
+            img:WritePixelsBuffer(Vector2.new(0, 0), Vector2.new(W, H), buf)
+            local content = Content.fromObject(img)
+            return function(lbl) lbl.ImageContent = content end, "editable"
+        end)
+        if okE and apply then return apply, "editable" end
+        local okP, applyP = pcall(function()
+            local png = M.encodePNG(W, H, px)
+            M.pvN = M.pvN + 1
+            pcall(function() if makefolder and not isfolder(CACHE) then makefolder(CACHE) end end)
+            local path = CACHE .. "_onizleme_" .. (back and "b" or "f") .. (M.pvN % 4) .. ".png"
+            writefile(path, png)
+            local id = getcustomasset(path)
+            return function(lbl) lbl.Image = id end
+        end)
+        if okP and applyP then return applyP, "png" end
+        return nil, tostring(applyP or apply)
+    end
+    -- ------------------------------------------------------------ resim ayarlari
+    local function clamp8(v) if v < 0 then return 0 elseif v > 255 then return 255 end return v end
+    function M.adjust(g, o)
+        local bri, con, sat = (o.bri or 0) * 2.55, (o.con or 0) * 2.55, (o.sat or 100) / 100
+        if bri == 0 and con == 0 and sat == 1 then return end
+        local f = (259 * (con + 255)) / (255 * (259 - con))
+        for k = 1, g.W * g.H do
+            local r, gg, b = g.R[k] + bri, g.G[k] + bri, g.B[k] + bri
+            r, gg, b = f * (r - 128) + 128, f * (gg - 128) + 128, f * (b - 128) + 128
+            local l = 0.299 * r + 0.587 * gg + 0.114 * b
+            g.R[k], g.G[k], g.B[k] = clamp8(l + (r - l) * sat), clamp8(l + (gg - l) * sat), clamp8(l + (b - l) * sat)
+        end
+    end
+    -- kenardaki baskin rengi ve ona benzeyen bitisik pikselleri seffaf yapar
+    function M.removeBg(g, tol)
+        local W, H = g.W, g.H
+        local bins, best, bk = {}, 0, nil
+        local function bin(k) return floor(g.R[k] / 16) * 256 + floor(g.G[k] / 16) * 16 + floor(g.B[k] / 16) end
+        local border = {}
+        for c = 0, W - 1 do border[#border + 1] = c + 1 border[#border + 1] = (H - 1) * W + c + 1 end
+        for r = 1, H - 2 do border[#border + 1] = r * W + 1 border[#border + 1] = r * W + W end
+        for _, k in ipairs(border) do
+            if g.A[k] >= 128 then
+                local b = bin(k) bins[b] = (bins[b] or 0) + 1
+                if bins[b] > best then best, bk = bins[b], b end
+            end
+        end
+        if not bk then return 0 end
+        local sr, sg, sb, n = 0, 0, 0, 0
+        for _, k in ipairs(border) do if g.A[k] >= 128 and bin(k) == bk then sr, sg, sb, n = sr + g.R[k], sg + g.G[k], sb + g.B[k], n + 1 end end
+        local br, bgc, bb = sr / n, sg / n, sb / n
+        local lim = (tol or 20) * 4.4
+        local lim2 = lim * lim
+        local seen, q, qh = {}, {}, 1
+        local function near(k)
+            local dr, dg, db = g.R[k] - br, g.G[k] - bgc, g.B[k] - bb
+            return dr * dr + dg * dg + db * db <= lim2
+        end
+        for _, k in ipairs(border) do if not seen[k] and g.A[k] >= 128 and near(k) then seen[k] = true q[#q + 1] = k end end
+        local cnt = 0
+        while qh <= #q do
+            local k = q[qh] qh = qh + 1
+            g.A[k] = 0 cnt = cnt + 1
+            local c = (k - 1) % W
+            local nb = {k - W, k + W}
+            if c > 0 then nb[#nb + 1] = k - 1 end
+            if c < W - 1 then nb[#nb + 1] = k + 1 end
+            for _, n2 in ipairs(nb) do
+                if n2 >= 1 and n2 <= W * H and not seen[n2] and g.A[n2] >= 128 and near(n2) then seen[n2] = true q[#q + 1] = n2 end
+            end
+        end
+        return cnt
+    end
+
+    -- ------------------------------------------------------------ renk paleti
+    local function key5(r, gg, b) return floor(clamp8(r) / 8) * 1024 + floor(clamp8(gg) / 8) * 32 + floor(clamp8(b) / 8) end
+    -- K = 0: eski yontem (her kanal 24 seviye). K > 0: median cut (protect: nadir renklere de pay)
+    function M.palette(g, K, protect)
+        local W, H = g.W, g.H
+        if not K or K <= 0 then
+            local L = 24
+            local function q(v) return floor(floor(v / 255 * (L - 1) + 0.5) * 255 / (L - 1) + 0.5) end
+            local pal, map = {}, {}
+            return pal, function(r, gg, b)
+                local kk = q(clamp8(r)) * 65536 + q(clamp8(gg)) * 256 + q(clamp8(b))
+                local i = map[kk]
+                if not i then
+                    pal[#pal + 1] = {floor(kk / 65536), floor(kk / 256) % 256, kk % 256}
+                    i = #pal map[kk] = i
+                end
+                return i
+            end
+        end
+        local hist = {}
+        for k = 1, W * H do
+            if g.A[k] >= 128 then
+                local kk = key5(g.R[k], g.G[k], g.B[k])
+                local e = hist[kk]
+                if not e then e = {floor(kk / 1024), floor(kk / 32) % 32, kk % 32, 0, 0, 0, 0, kk} hist[kk] = e end
+                e[4] = e[4] + 1 e[5] = e[5] + g.R[k] e[6] = e[6] + g.G[k] e[7] = e[7] + g.B[k]
+            end
+        end
+        local items = {}
+        for _, e in pairs(hist) do items[#items + 1] = e end
+        local boxes = {{items = items}}
+        local pw = protect and 0.35 or 1
+        local function info(bx)
+            local lo, hi, n = {99, 99, 99}, {-1, -1, -1}, 0
+            for _, e in ipairs(bx.items) do
+                for a = 1, 3 do if e[a] < lo[a] then lo[a] = e[a] end if e[a] > hi[a] then hi[a] = e[a] end end
+                n = n + e[4]
+            end
+            local ax, rg = 1, -1
+            for a = 1, 3 do if hi[a] - lo[a] > rg then rg, ax = hi[a] - lo[a], a end end
+            bx.ax, bx.rg, bx.n = ax, rg, n
+            bx.pri = (rg > 0 and #bx.items > 1) and (rg * (n ^ pw)) or -1
+        end
+        info(boxes[1])
+        while #boxes < K do
+            local bi, bp = nil, 0
+            for i, bx in ipairs(boxes) do if bx.pri > bp then bi, bp = i, bx.pri end end
+            if not bi then break end
+            local bx = boxes[bi]
+            local ax = bx.ax
+            table.sort(bx.items, function(a, b) return a[ax] < b[ax] end)
+            local half, acc, cut = bx.n / 2, 0, 1
+            for i, e in ipairs(bx.items) do
+                acc = acc + e[4]
+                if acc >= half then cut = i break end
+            end
+            if cut >= #bx.items then cut = #bx.items - 1 end
+            local a, b = {}, {}
+            for i, e in ipairs(bx.items) do if i <= cut then a[#a + 1] = e else b[#b + 1] = e end end
+            local b1, b2 = {items = a}, {items = b}
+            info(b1) info(b2)
+            boxes[bi] = b1 boxes[#boxes + 1] = b2
+        end
+        local pal, map = {}, {}
+        for i, bx in ipairs(boxes) do
+            local sr, sg, sb, n = 0, 0, 0, 0
+            for _, e in ipairs(bx.items) do sr, sg, sb, n = sr + e[5], sg + e[6], sb + e[7], n + e[4] map[e[8]] = i end
+            pal[i] = n > 0 and {floor(sr / n + 0.5), floor(sg / n + 0.5), floor(sb / n + 0.5)} or {0, 0, 0}
+        end
+        return pal, function(r, gg, b)
+            local kk = key5(r, gg, b)
+            local i = map[kk]
+            if not i then
+                local bd = math.huge
+                for j, p in ipairs(pal) do
+                    local dr, dg, db = r - p[1], gg - p[2], b - p[3]
+                    local d = dr * dr + dg * dg + db * db
+                    if d < bd then bd, i = d, j end
+                end
+                map[kk] = i
+            end
+            return i
+        end
+    end
+
+    -- izgara -> palet numaralari (0 = seffaf). dither: Floyd-Steinberg
+    function M.indexize(g, pal, look, dither)
+        local W, H = g.W, g.H
+        local idx = {}
+        local R, G, B = g.R, g.G, g.B
+        if dither then R, G, B = {}, {}, {} for k = 1, W * H do R[k], G[k], B[k] = g.R[k], g.G[k], g.B[k] end end
+        local t0 = os.clock()
+        for r = 0, H - 1 do
+            for c = 0, W - 1 do
+                local k = r * W + c + 1
+                if g.A[k] < 128 then idx[k] = 0
+                else
+                    local i = look(R[k], G[k], B[k])
+                    idx[k] = i
+                    if dither then
+                        local p = pal[i]
+                        local er, eg, eb = R[k] - p[1], G[k] - p[2], B[k] - p[3]
+                        local function add(kk, f)
+                            if g.A[kk] >= 128 then R[kk], G[kk], B[kk] = R[kk] + er * f, G[kk] + eg * f, B[kk] + eb * f end
+                        end
+                        if c < W - 1 then add(k + 1, 7 / 16) end
+                        if r < H - 1 then
+                            if c > 0 then add(k + W - 1, 3 / 16) end
+                            add(k + W, 5 / 16)
+                            if c < W - 1 then add(k + W + 1, 1 / 16) end
+                        end
+                    end
+                end
+            end
+            t0 = yld(t0)
+        end
+        return idx
+    end
+
+    -- ------------------------------------------------------------ dikdortgenler
+    -- mode: "piksel" | "birlesik" | "katman"
+    function M.rects(idx, W, H, mode)
+        local out = {}
+        local t0 = os.clock()
+        if mode == "piksel" then
+            for r = 0, H - 1 do
+                for c = 0, W - 1 do
+                    local i = idx[r * W + c + 1]
+                    if i > 0 then out[#out + 1] = {c, r, 1, 1, i, 0} end
+                end
+            end
+            return out, 1
+        end
+        if mode ~= "katman" then
+            local used = {}
+            for r = 0, H - 1 do
+                for c = 0, W - 1 do
+                    local k = r * W + c + 1
+                    local i = idx[k]
+                    if i > 0 and not used[k] then
+                        local w = 1
+                        while c + w < W and idx[k + w] == i and not used[k + w] do w = w + 1 end
+                        local h, go = 1, true
+                        while go and r + h < H do
+                            local base = (r + h) * W + c + 1
+                            for q = 0, w - 1 do
+                                if idx[base + q] ~= i or used[base + q] then go = false break end
+                            end
+                            if go then h = h + 1 end
+                        end
+                        for dr = 0, h - 1 do for dc = 0, w - 1 do used[(r + dr) * W + c + dc + 1] = true end end
+                        out[#out + 1] = {c, r, w, h, i, 0}
+                    end
+                end
+                t0 = yld(t0)
+            end
+            return out, 1
+        end
+        -- KATMAN: cok kullanilan renk arkada; her renk, onune gelecek renklerin ustunden gecebilir
+        local cnt, bbox = {}, {}
+        for r = 0, H - 1 do
+            for c = 0, W - 1 do
+                local i = idx[r * W + c + 1]
+                if i > 0 then
+                    cnt[i] = (cnt[i] or 0) + 1
+                    local b = bbox[i]
+                    if not b then bbox[i] = {c, r, c, r} else
+                        if c < b[1] then b[1] = c end if r < b[2] then b[2] = r end
+                        if c > b[3] then b[3] = c end if r > b[4] then b[4] = r end
+                    end
+                end
+            end
+        end
+        local order = {}
+        for i in pairs(cnt) do order[#order + 1] = i end
+        table.sort(order, function(a, b) if cnt[a] ~= cnt[b] then return cnt[a] > cnt[b] end return a < b end)
+        local rank = {}
+        for n, i in ipairs(order) do rank[i] = n end
+        local rk = {}
+        for k = 1, W * H do rk[k] = idx[k] > 0 and rank[idx[k]] or 0 end
+        for n, i in ipairs(order) do
+            local b = bbox[i]
+            local cov = {}
+            for r = b[2], b[4] do
+                for c = b[1], b[3] do
+                    local k = r * W + c + 1
+                    if idx[k] == i and not cov[k] then
+                        local w = 1
+                        while c + w < W and rk[k + w] >= n do w = w + 1 end
+                        local h, go = 1, true
+                        while go and r + h < H do
+                            local base = (r + h) * W + c + 1
+                            for q = 0, w - 1 do if rk[base + q] < n then go = false break end end
+                            if go then h = h + 1 end
+                        end
+                        for dr = 0, h - 1 do for dc = 0, w - 1 do cov[(r + dr) * W + c + dc + 1] = true end end
+                        out[#out + 1] = {c, r, w, h, i, n - 1}
+                    end
+                end
+                t0 = yld(t0)
+            end
+        end
+        return out, #order
+    end
+
+    -- ------------------------------------------------------------ envanter / yedek blok
+    local SKIP = {GlassBlock = true, NeonBlock = true, IceBlock = true}
+    local PREF = {"PlasticBlock", "ConcreteBlock", "SlateBlock", "MarbleBlock", "GraniteBlock", "FabricBlock", "SandBlock",
+        "MetalBlock", "BrickBlock", "CobblestoneBlock", "PebbleBlock", "WoodBlock", "GrassBlock", "CorrodedMetalBlock"}
+    -- SPRB 81: neon. Esik resmin kendi parlakligina gore: en parlak renkler, toplam pikselin %3 / %10 / %22'si kadar.
+    -- star: etrafindan belirgin parlak, beyaza yakin kucuk noktalar (yildiz, beyaz cicek) da neon olur.
+    local NEONQ = {az = 0.03, orta = 0.10, cok = 0.22}
+    function M.neon(g, pal, idx, level, star)
+        local q = NEONQ[tostring(level or "")]
+        if not q then return nil, 0 end
+        local W, H = g.W, g.H
+        local set, cnt, tot = {}, {}, 0
+        for k = 1, W * H do local i = idx[k] if i and i > 0 then cnt[i] = (cnt[i] or 0) + 1 tot = tot + 1 end end
+        local function score(c) return 0.6 * (0.299 * c[1] + 0.587 * c[2] + 0.114 * c[3]) / 255 + 0.4 * max(c[1], c[2], c[3]) / 255 end
+        local ord = {}
+        for i in pairs(cnt) do ord[#ord + 1] = i end
+        table.sort(ord, function(a, b) return score(pal[a]) > score(pal[b]) end)
+        local acc, lim = 0, tot * q
+        for _, i in ipairs(ord) do
+            if acc >= lim then break end
+            if acc > 0 and acc + cnt[i] * 0.5 > lim then break end
+            set[i] = true
+            acc = acc + cnt[i]
+        end
+        local starN = 0
+        if star then
+            -- parlaklik + 7x7 ortalama (toplam tablosuyla)
+            local L, S = {}, {}
+            local t0 = os.clock()
+            for r = 0, H - 1 do
+                local run = 0
+                for c = 0, W - 1 do
+                    local k = r * W + c + 1
+                    local v = (0.299 * (g.R[k] or 0) + 0.587 * (g.G[k] or 0) + 0.114 * (g.B[k] or 0)) / 255
+                    L[k] = v
+                    run = run + v
+                    S[k] = run + (r > 0 and S[k - W] or 0)
+                end
+                t0 = yld(t0)
+            end
+            local function box(c1, r1, c2, r2)
+                local function at(c, r) if c < 0 or r < 0 then return 0 end return S[r * W + c + 1] end
+                return at(c2, r2) - at(c1 - 1, r2) - at(c2, r1 - 1) + at(c1 - 1, r1 - 1), (c2 - c1 + 1) * (r2 - r1 + 1)
+            end
+            local dup = {}
+            for r = 0, H - 1 do
+                for c = 0, W - 1 do
+                    local k = r * W + c + 1
+                    local i = idx[k]
+                    if i and i > 0 and not set[i] and L[k] > 0.6 then
+                        local cr, cg, cb = g.R[k] or 0, g.G[k] or 0, g.B[k] or 0
+                        local mx = max(cr, cg, cb)
+                        local sat = mx > 0 and (mx - min(cr, cg, cb)) / mx or 0
+                        if sat < 0.3 then
+                            local s, n = box(max(0, c - 3), max(0, r - 3), min(W - 1, c + 3), min(H - 1, r + 3))
+                            if L[k] - s / n > 0.13 then
+                                local j = dup[i]
+                                if not j then
+                                    local pc = pal[i]
+                                    pal[#pal + 1] = {pc[1], pc[2], pc[3]}
+                                    j = #pal dup[i] = j set[j] = true
+                                end
+                                idx[k] = j
+                                starN = starN + 1
+                            end
+                        end
+                    end
+                end
+                t0 = yld(t0)
+            end
+        end
+        return set, starN
+    end
+    function M.units(sx, sy, sz) return max(1, math.ceil(sx * sy * sz / 8 - 1e-9)) end
+    function M.inventory()
+        local out = {}
+        local d = lp() and lp():FindFirstChild("Data")
+        local bp = game:GetService("ReplicatedStorage"):FindFirstChild("BuildingParts")
+        if d then
+            for _, v in ipairs(d:GetChildren()) do
+                local n = tonumber(v.Value)
+                if n and n > 0 and tostring(v.Name):match("Block$") and (not bp or bp:FindFirstChild(v.Name)) then
+                    out[#out + 1] = {name = v.Name, count = n}
+                end
+            end
+        end
+        table.sort(out, function(a, b) return a.count > b.count end)
+        return out
+    end
+    local function have(name)
+        local d = lp() and lp():FindFirstChild("Data")
+        local v = d and d:FindFirstChild(name)
+        return v and tonumber(v.Value) or 0
+    end
+
+    -- ------------------------------------------------------------ arsa
+    function M.zoneSize()
+        local sx, sz = 251.799, 298.999
+        pcall(function()
+            local z = workspace:FindFirstChild(lp().TeamColor.Name .. "Zone")
+            if z and z.Size.X > 20 and z.Size.Z > 20 then sx, sz = z.Size.X, z.Size.Z end
+        end)
+        return sx, sz
+    end
+
+    -- ------------------------------------------------------------ hepsi bir arada
+    -- o: src, res, cell, depth, colors, protect, dither, mode, orient("duvar"|"zemin"), flip, relief,
+    --    bri, con, sat, bg, bgTol, block, sub, name, write(bool)
+    function M.run(o, status)
+        status = status or function() end
+        local T0 = os.clock()
+        local res = math.clamp(floor(tonumber(o.res) or 96), 8, 720)
+        status("Resim hazırlanıyor...")
+        local path, how = M.resolve(o.src, res)
+        if not path then return nil, how end
+        -- SPRB 82: cozulmus resim ve kucultulmus izgara hafizada tutulur (ayni dosya + ayni boyutta tekrar cozulmez)
+        local flen = 0
+        pcall(function() local d = readfile(path) flen = d and #d or 0 end)
+        local srcKey = tostring(path) .. "|" .. tostring(flen)
+        local gKey = srcKey .. "|" .. tostring(res)
+        local g, mode
+        local mc = M.mem
+        if mc and mc.gKey == gKey and mc.g then
+            status("Resim hafızadan alındı...")
+            g, mode = M.copyGrid(mc.g), "hafıza"
+        else
+            local src
+            if mc and mc.srcKey == srcKey and mc.src then
+                src, mode = mc.src, "hafıza"
+                status("Resim hafızadan alındı...")
+            else
+                status(how == "indirildi" and "Resim indirildi, açılıyor..." or "Resim açılıyor...")
+                src, mode = M.load(path)
+                if not src then return nil, "Resim açılamadı: " .. tostring(mode) end
+            end
+            status("Küçültülüyor (" .. src.w .. "x" .. src.h .. ")...")
+            g = M.sample(src, res)
+            M.mem = {srcKey = srcKey, src = src, gKey = gKey, g = M.copyGrid(g)}
+        end
+        M.adjust(g, o)
+        local bgN = 0
+        if o.bg then bgN = M.removeBg(g, o.bgTol or 20) end
+        status("Renk paleti çıkarılıyor...")
+        local K = floor(tonumber(o.colors) or 32)
+        local pal, look = M.palette(g, K, o.protect)
+        local idx = M.indexize(g, pal, look, o.dither)
+        local neonSet, neonStarN = M.neon(g, pal, idx, o.neon, o.neonStar)
+        status("Parçalar birleştiriliyor...")
+        local rects, layers = M.rects(idx, g.W, g.H, o.mode or "katman")
+        -- bloklar
+        local cs = math.clamp(tonumber(o.cell) or 0.4, 0.05, 10)
+        local d0 = math.clamp(tonumber(o.depth) or 0.4, 0.05, 20)
+        local dz = max(0.02, d0 * 0.02)
+        local W, H = g.W, g.H
+        local floorMode = o.orient == "zemin"
+        local relief = o.relief and o.mode ~= "katman"
+        -- SPRB 79: ayna (X/Y/Z), olcek (%), dondurme (X/Y/Z derece) resim donusturulurken uygulanir
+        local mx, my, mz = o.mirX and -1 or 1, o.mirY and -1 or 1, o.mirZ and -1 or 1
+        local sc = math.clamp((tonumber(o.scale) or 100) / 100, 0.05, 10)
+        local rx, ry, rz = math.rad(tonumber(o.rotX) or 0), math.rad(tonumber(o.rotY) or 0), math.rad(tonumber(o.rotZ) or 0)
+        -- CFrame.Angles(rx, ry, rz) = Rx * Ry * Rz (otobuild'in okudugu sira)
+        local cx, sx_, cy, sy_, cz, sz_ = math.cos(rx), math.sin(rx), math.cos(ry), math.sin(ry), math.cos(rz), math.sin(rz)
+        local R = {
+            {cy * cz, -cy * sz_, sy_},
+            {cx * sz_ + sx_ * sy_ * cz, cx * cz - sx_ * sy_ * sz_, -sx_ * cy},
+            {sx_ * sz_ - cx * sy_ * cz, sx_ * cz + cx * sy_ * sz_, cx * cy},
+        }
+        local rotated = (rx ~= 0 or ry ~= 0 or rz ~= 0)
+        local rotStr = string.format("%.4f, %.4f, %.4f", tonumber(o.rotX) or 0, tonumber(o.rotY) or 0, tonumber(o.rotZ) or 0)
+        local P, S, C = {}, {}, {}
+        local units = {}
+        local needU = 0
+        local ymid = floorMode and 4 or (4 + H * cs / 2)
+        local depthAll = d0   -- SPRB 83: katmanlar dahil toplam kalinlik (pano onizlemesi icin)
+        for n, rc in ipairs(rects) do
+            local c, r, w, h, i, layer = rc[1], rc[2], rc[3], rc[4], rc[5], rc[6]
+            local pc = pal[i]
+            local dd = d0
+            if relief then dd = d0 * (0.5 + (0.299 * pc[1] + 0.587 * pc[2] + 0.114 * pc[3]) / 255) end
+            if dd + layer * dz > depthAll then depthAll = dd + layer * dz end
+            local x, y, z, sx, sy, sz
+            x = (c + w / 2 - W / 2) * cs
+            if floorMode then
+                y, z = 4 + dd / 2 + layer * dz, (r + h / 2 - H / 2) * cs
+                sx, sy, sz = w * cs, dd, h * cs
+            else
+                y, z = 4 + (H - r - h / 2) * cs, dd / 2 + layer * dz
+                sx, sy, sz = w * cs, h * cs, dd
+            end
+            -- merkeze gore ayna + olcek
+            x, y, z = x * mx * sc, (y - ymid) * my * sc, z * mz * sc
+            sx, sy, sz = sx * sc, sy * sc, sz * sc
+            if rotated then
+                x, y, z = R[1][1] * x + R[1][2] * y + R[1][3] * z, R[2][1] * x + R[2][2] * y + R[2][3] * z, R[3][1] * x + R[3][2] * y + R[3][3] * z
+            end
+            P[n] = {x, y, z} S[n] = {sx, sy, sz} C[n] = pc
+            local u = M.units(sx, sy, sz)
+            needU = needU + u
+            units[n] = u
+        end
+        -- donmus kutularin kaplama kutusu (en alt Y = 4 olsun, X/Z arsa kontrolu)
+        local minY, minX, maxX, minZ, maxZ = math.huge, math.huge, -math.huge, math.huge, -math.huge
+        for n = 1, #P do
+            local s = S[n]
+            local hx, hy, hz = s[1] / 2, s[2] / 2, s[3] / 2
+            local ex, ey, ez = hx, hy, hz
+            if rotated then
+                ex = abs(R[1][1]) * hx + abs(R[1][2]) * hy + abs(R[1][3]) * hz
+                ey = abs(R[2][1]) * hx + abs(R[2][2]) * hy + abs(R[2][3]) * hz
+                ez = abs(R[3][1]) * hx + abs(R[3][2]) * hy + abs(R[3][3]) * hz
+            end
+            local q = P[n]
+            if q[2] - ey < minY then minY = q[2] - ey end
+            if q[1] - ex < minX then minX = q[1] - ex end
+            if q[1] + ex > maxX then maxX = q[1] + ex end
+            if q[3] - ez < minZ then minZ = q[3] - ez end
+            if q[3] + ez > maxZ then maxZ = q[3] + ez end
+        end
+        local lift = (#P > 0) and (4 - minY) or 0
+        local blocks = {}
+        for n = 1, #P do
+            local q, s, pc = P[n], S[n], C[n]
+            blocks[n] = {ShowShadow = true, CanCollide = true, Anchored = true, Transparency = 0, ID = n,
+                Color = string.format("%.4f,%.4f,%.4f", pc[1] / 255, pc[2] / 255, pc[3] / 255),
+                Rotation = rotated and rotStr or "0, 0, 0",
+                Position = string.format("%.5f, %.5f, %.5f", q[1], q[2] + lift, q[3]),
+                Size = string.format("%.5f, %.5f, %.5f", s[1], s[2], s[3])}
+        end
+        local extX, extZ = (#P > 0) and (maxX - minX) or 0, (#P > 0) and (maxZ - minZ) or 0
+        -- SPRB 81: neon parcalar (yetmezse ve akilli yedek aciksa fazlasi normal bloga doner)
+        local isNeon, neonU, neonParts, neonDem = {}, 0, 0, 0
+        if neonSet then
+            local ordN = {}
+            for n = 1, #blocks do if neonSet[rects[n][5]] then ordN[#ordN + 1] = n end end
+            table.sort(ordN, function(a, b) return units[a] > units[b] end)
+            local limitN = (o.sub and not Settings.infBlockEnabled) and have("NeonBlock") or math.huge
+            for _, n in ipairs(ordN) do
+                if units[n] <= limitN then
+                    limitN = limitN - units[n]
+                    isNeon[n] = true neonU = neonU + units[n] neonParts = neonParts + 1
+                else
+                    neonDem = neonDem + 1
+                end
+            end
+            needU = needU - neonU
+        end
+        -- blok turu / akilli yedek
+        local name = tostring(o.block or "PlasticBlock")
+        local used = {[name] = needU}
+        local material = name
+        local subNote
+        if neonParts > 0 then
+            material = "Auto"
+            used.NeonBlock = neonU
+            for n = 1, #blocks do blocks[n].Material = isNeon[n] and "NeonBlock" or name end
+        end
+        if o.sub and not Settings.infBlockEnabled and have(name) < needU then
+            local inv = M.inventory()
+            local list, inL = {{name = name, left = have(name)}}, {[name] = true}
+            local rankP = {}
+            for i2, nm in ipairs(PREF) do rankP[nm] = i2 end
+            table.sort(inv, function(a, b)
+                local ra, rb = rankP[a.name] or 99, rankP[b.name] or 99
+                if ra ~= rb then return ra < rb end
+                return a.count > b.count
+            end)
+            for _, it in ipairs(inv) do
+                if not inL[it.name] and not SKIP[it.name] then inL[it.name] = true list[#list + 1] = {name = it.name, left = it.count} end
+            end
+            -- buyuk parcalar once (ana blok onlara gider)
+            local ord = {}
+            for n2 = 1, #blocks do if not isNeon[n2] then ord[#ord + 1] = n2 end end
+            table.sort(ord, function(a, b) return units[a] > units[b] end)
+            used = {}
+            if neonU > 0 then used.NeonBlock = neonU end
+            local short = 0
+            for _, n2 in ipairs(ord) do
+                local u = units[n2]
+                local pick
+                for _, m in ipairs(list) do if m.left >= u then pick = m break end end
+                if not pick then pick = list[1] short = short + u end
+                pick.left = pick.left - u
+                blocks[n2].Material = pick.name
+                used[pick.name] = (used[pick.name] or 0) + u
+            end
+            material = "Auto"
+            local parts = {}
+            for nm, u in pairs(used) do if nm ~= "NeonBlock" then parts[#parts + 1] = nm .. " " .. u end end
+            table.sort(parts)
+            subNote = "Yedek bloklar: " .. table.concat(parts, ", ") .. (short > 0 and (" · yine de " .. short .. " eksik") or "")
+        end
+        -- arsa
+        local zx, zz = M.zoneSize()
+        local wSt, hSt = W * cs * sc, H * cs * sc
+        -- arsa kontrolu donmus/olceklenmis gercek kaplama kutusuyla (X ve Z)
+        local fitRatio = min(extX > 0 and zx / extX or 99, extZ > 0 and zz / extZ or 99)
+        -- SPRB 82: Y'de 90 derece dondurunce (X/Z yer degistirir) daha iyi sigiyor mu
+        local rotFit
+        if rx == 0 and rz == 0 then rotFit = min(extZ > 0 and zx / extZ or 99, extX > 0 and zz / extX or 99) end
+        local rotGood = rotFit and fitRatio < 1 and rotFit > fitRatio * 1.03
+        local info = {W = W, H = H, colors = #pal, parts = #blocks, layers = layers, need = needU, used = used, have = have(name),
+            block = name, sizeW = wSt, sizeH = hSt, fits = fitRatio >= 1, suggest = fitRatio < 1 and floor(cs * fitRatio * 0.98 * 100) / 100 or nil, suggestScale = fitRatio < 1 and floor(sc * fitRatio * 98) or nil,
+            bgRemoved = bgN, subNote = subNote, neon = neonSet and tostring(o.neon) or nil, neonParts = neonParts, neonNeed = neonU, neonHave = have("NeonBlock"),
+            neonDem = neonDem, neonStar = neonStarN,
+            rotFits = rotGood and rotFit >= 1 or nil, rotScale = (rotGood and rotFit < 1) and floor(sc * rotFit * 98) or nil, rotY = rotGood and (((tonumber(o.rotY) or 0) + 90 + 180) % 360 - 180) or nil, pal = pal, idx = idx, how = how, decode = mode, secs = os.clock() - T0}
+        -- SPRB 83: dosyasiz onizleme icin (pano / bloklar) gerekenler
+        info.blocks, info.material, info.lift, info.d0, info.cs, info.sc, info.floor = blocks, material, lift, depthAll, cs, sc, floorMode
+        info.mir = {mx, my, mz}
+        info.rot = {tonumber(o.rotX) or 0, tonumber(o.rotY) or 0, tonumber(o.rotZ) or 0}
+        M.last = info
+        if not o.write then return info end
+        if not info.fits then return nil, string.format("Arsaya sığmıyor (%.0f x %.0f stud). Hücre boyutunu %.2f yap.", wSt, hSt, info.suggest or 0.05) end
+        local base = tostring(o.name or ""):gsub("[^%w%-_ ]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if base == "" then base = "Resim" end
+        status("Dosya yazılıyor...")
+        local okW, outPath, errW = pcall(writeConvertedBuild, base, material, blocks)
+        if not okW or not outPath then return nil, "Dosya yazılamadı: " .. tostring(okW and errW or outPath) end
+        info.path, info.file = outPath, base
+        M.lastFile = base
+        M.lastLine = string.format("%s | kaynak %s (%s, %s) | %dx%d | renk %d | yontem %s | yon %s | hucre %.2f | parca %d | gereken %d %s%s | %.1f sn",
+            base, M.isLink(o.src) and "link" or "dosya", tostring(how), tostring(mode), W, H, #pal, tostring(o.mode), tostring(o.orient or "duvar"), cs,
+            #blocks, needU, name, subNote and (" | " .. subNote) or "", info.secs)
+            .. (neonSet and string.format(" | neon %s%s: %d parca, %d blok (sende %d)%s", tostring(o.neon), o.neonStar and " +yildiz" or "", neonParts, neonU,
+                have("NeonBlock"), neonDem > 0 and (", " .. neonDem .. " parca normal bloga dondu") or "") or "")
+        log(M.lastLine)
+        pcall(function() SPRB_LogFlush() end)
+        return info
+    end
+    return M
+end)()
+
+
+-- ======================================================================
+-- SPRB 86: arayuz dilleri (Turkce / English / Espanol)
+-- Sozluk: her satir "turkce<TAB>english<TAB>espanol". Sayilar "#" ile yazilir,
+-- ekranda yazinin icindeki sayilar ayni sirayla geri konur. Karsiligi olmayan yazi Turkce kalir.
+-- ======================================================================
+SPRB_LANG = SPRB_LANG or {en = {}, es = {}}
+SPRB_LANGP = SPRB_LANGP or {en = {}, es = {}}   -- "*" (herhangi yazi) ve "#" (sayi) iceren kaliplar
+local function kalipEkle(dil, tr, cev)
+    if not tr:find("*", 1, true) then return false end
+    local pat = tr:gsub("[%(%)%.%%%+%-%?%[%]%^%$]", "%%%0"):gsub("%*", "(.-)"):gsub("#", "(%%-?%%d+[%%.,]?%%d*)")
+    table.insert(SPRB_LANGP[dil], {"^" .. pat .. "$", cev})
+    return true
+end
+local function dilSatirlari(src)
+    for satir in src:gmatch("[^\n]+") do
+        local tr, en, es = satir:match("^([^\t]+)\t([^\t]*)\t([^\t]*)$")
+        if tr then
+            tr = tr:gsub("\\n", "\n") en = en:gsub("\\n", "\n") es = es:gsub("\\n", "\n")
+            if en ~= "" and not kalipEkle("en", tr, en) then SPRB_LANG.en[tr] = en end
+            if es ~= "" and not kalipEkle("es", tr, es) then SPRB_LANG.es[tr] = es end
+        end
+    end
+end
+local function cevir(s, D, derin, P)
+    if s == "" or derin > 4 then return nil end
+    local r = D[s]
+    if r then return r end
+    -- bas / son bosluklar korunur
+    local a, ic, b = s:match("^(%s*)(.-)(%s*)$")
+    if ic == "" then return nil end
+    if ic ~= s then r = cevir(ic, D, derin + 1, P) if r then return a .. r .. b end return nil end
+    -- basta ayrac: "· Yapı yükle"
+    local onAyr, govde0 = ic:match("^(·%s+)(.+)$")
+    if onAyr then local r0 = cevir(govde0, D, derin + 1, P) if r0 then return onAyr .. r0 end end
+    -- sonu iki nokta ile biten etiket: "Yarıçap:" -> "Radius:"
+    if ic:sub(-1) == ":" then
+        local r2 = cevir(ic:sub(1, -2), D, derin + 1, P)
+        if r2 then return r2 .. ":" end
+    end
+    -- sayilar: kalip ("12 blok seçili" -> "# blok seçili")
+    local sayilar = {}
+    local kalip = ic:gsub("%-?%d+[%.,]?%d*", function(n) sayilar[#sayilar + 1] = n return "#" end)
+    if #sayilar > 0 then
+        r = D[kalip]
+        if r then
+            local i = 0
+            return (r:gsub("#", function() i = i + 1 return sayilar[i] or "#" end))
+        end
+    end
+    -- satirlara ve " · " parcalarina bolup her parcayi cevir
+    for _, ayrac in ipairs({"\n", " · ", " | "}) do
+        if ic:find(ayrac, 1, true) then
+            local parcalar, hepsi, biri = {}, true, false
+            local bas = 1
+            while true do
+                local i, j = ic:find(ayrac, bas, true)
+                local p = ic:sub(bas, (i or 0) - 1)
+                if not i then p = ic:sub(bas) end
+                local c = (p:match("^%s*$") and p) or cevir(p, D, derin + 1, P)
+                if c and c ~= p then biri = true end
+                parcalar[#parcalar + 1] = c or p
+                if not i then break end
+                bas = j + 1
+            end
+            if biri then return table.concat(parcalar, ayrac) end
+        end
+    end
+    -- "Önek: değer" ve "Önek değer" (değer: dosya, blok adı, sayı)
+    local on, kalan = ic:match("^(.-:)%s+(.+)$")
+    if on and D[on] then return D[on] .. " " .. (cevir(kalan, D, derin + 1, P) or kalan) end
+    if on and D[on:sub(1, -2)] then return D[on:sub(1, -2)] .. ": " .. (cevir(kalan, D, derin + 1, P) or kalan) end
+    -- "*" / "#" kaliplari ("gereken # * " gibi)
+    for _, k in ipairs(P or {}) do
+        local m = {ic:match(k[1])}
+        if m[1] then
+            local i = 0
+            local out = k[2]:gsub("[%*#]", function()
+                i = i + 1
+                local v = m[i] or ""
+                return cevir(v, D, derin + 1, P) or v   -- fonksiyon donusu oldugu gibi yazilir
+            end)
+            return out
+        end
+    end
+    -- parantezli ek: "Yazı (ek)"
+    local govde, ek = ic:match("^(.-)%s*(%b())$")
+    if govde and govde ~= "" then
+        local ekic = ek:sub(2, -2)
+        local g2, e2 = cevir(govde, D, derin + 1, P), cevir(ekic, D, derin + 1, P)
+        if g2 or e2 then return (g2 or govde) .. " (" .. (e2 or ekic) .. ")" end
+    end
+    return nil
+end
+function SPRB_L(s, dil)
+    if dil ~= "en" and dil ~= "es" then return s end
+    if type(s) ~= "string" or s == "" then return s end
+    local D = SPRB_LANG[dil]
+    if not D then return s end
+    return cevir(s, D, 0, SPRB_LANGP[dil]) or s
+end
+-- sozluk yuklenir (asagidaki uzun metin)
+SPRB_LANG_YUKLE = dilSatirlari
+
+SPRB_LANG_YUKLE([==[
+# blok · # tür	# blocks · # types	# bloques · # tipos
+# saatte	in # hours	en # horas
+# sn	# s	# s
+# özellik	# features	# funciones
+#D çizimi kapat	Turn off #D drawing	Desactivar dibujo #D
+#° döndür (bu boyutta sığar)	Rotate #° (fits at this size)	Girar #° (cabe con este tamaño)
+#° döndür + ölçek %# (daha az küçülür)	Rotate #° + scale %# (shrinks less)	Girar #° + escala %# (se reduce menos)
+Sığacak boyuta ayarla (%#)	Fit to size (%#)	Ajustar al tamaño (%#)
+(INF kapalı)	(INF off)	(INF desactivado)
+(SOPERA_WORKSPACE/SPRB_Resim klasörüne koy)	(put it in the SOPERA_WORKSPACE/SPRB_Resim folder)	(ponla en la carpeta SOPERA_WORKSPACE/SPRB_Resim)
+.Build dosyasından arsana kur	Build on your plot from a .Build file	Construir en tu parcela desde un archivo .Build
+.Build olarak kaydedildi	saved as .Build	guardado como .Build
+ANA	HOME	INICIO
+AYNA	MIRROR	ESPEJO
+Adım	Step	Paso
+Adım # / #	Step # / #	Paso # / #
+Dosya adı	File name	Nombre de archivo
+Dosya seç	Choose file	Elegir archivo
+Kur	Build	Construir
+Neyi kaydedeceğini seç	Choose what to save	Elige qué guardar
+Resim seç	Choose image	Elegir imagen
+Sonuç	Result	Resultado
+Ön izleme ve konum	Preview and position	Vista previa y posición
+Önizle ve konumla	Preview and position	Previsualizar y posicionar
+Aktif	Active	Activo
+Akıllı yedek blok	Smart backup blocks	Bloques de reserva inteligentes
+Alt sıklık	Sub density	Subdensidad
+Alt yarıçap	Bottom radius	Radio inferior
+Alt yoğunluk	Sub density	Subdensidad
+Altın + blok	Gold + blocks	Oro + bloques
+Altın blok	Gold blocks	Bloques de oro
+Altın farmı	Gold farm	Granja de oro
+Animasyon boyutu	Animation size	Tamaño de animación
+Animasyon hızı	Animation speed	Velocidad de animación
+Animasyon sayısı	Animation count	Cantidad de animaciones
+Aralık	Interval	Intervalo
+Aralıklı (interlaced) PNG desteklenmiyor	Interlaced PNG is not supported	PNG entrelazado no es compatible
+Arka plan toleransı	Background tolerance	Tolerancia de fondo
+Arka planı sil	Remove background	Quitar fondo
+Arsa taşması	Plot overflow	Desborde de parcela
+Arsada ön izleme	Preview on plot	Vista previa en la parcela
+Arsadaki blok	Blocks on plot	Bloques en la parcela
+Arsanın kenarından taşan bloklar ne olsun	What to do with blocks past the plot edge	Qué hacer con los bloques que salen de la parcela
+Arsaya sığmıyor (# x # stud).	Doesn't fit the plot (# x # studs).	No cabe en la parcela (# x # studs).
+Arsaya sığmıyor (# x # stud). Hücre boyutunu # yap.	Doesn't fit the plot (# x # studs). Set cell size to #.	No cabe en la parcela (# x # studs). Pon el tamaño de celda en #.
+Arsaya sığmıyor, önce ölçeği küçült	Doesn't fit the plot, reduce the scale first	No cabe en la parcela, reduce primero la escala
+Ayar değişti	Setting changed	Ajuste cambiado
+Ayar değişti, görmek için Yenile'ye bas	Setting changed, press Refresh to see it	Ajuste cambiado, pulsa Actualizar para verlo
+Ayarlar	Settings	Ajustes
+Ayna X	Mirror X	Espejo X
+Ayna Y	Mirror Y	Espejo Y
+Ayna Z	Mirror Z	Espejo Z
+Aynı kayıt, ama dosyaya sadece yapı bitince yazar	Same log, but written to file only when the build ends	Mismo registro, pero se escribe al archivo solo al terminar
+Ayrıntılar SPRB_log.txt dosyasında.	Details are in SPRB_log.txt.	Los detalles están en SPRB_log.txt.
+Az	Low	Poco
+Az renkle yumuşak geçiş (biraz daha çok blok)	Smooth blending with few colors (a few more blocks)	Transición suave con pocos colores (algunos bloques más)
+Az: sadece en parlak yerler (ay, güneş). Orta: parlak bölgenin tamamı. Çok: daha geniş alan.	Low: only the brightest spots (moon, sun). Medium: the whole bright area. High: a wider area.	Poco: solo lo más brillante (luna, sol). Medio: toda la zona brillante. Mucho: un área más amplia.
+Açık	On	Activado
+Açılan piston	Opened pistons	Pistones abiertos
+Açılma açısı (derece)	Opening angle (degrees)	Ángulo de apertura (grados)
+Aşağı	Down	Abajo
+BLOK	BLOCK	BLOQUE
+BLOK TÜRÜ	BLOCK TYPE	TIPO DE BLOQUE
+BOYUT	SIZE	TAMAÑO
+Basit şekiller kur	Build simple shapes	Construir formas simples
+Başka bir yapı kaydet	Save another build	Guardar otra construcción
+Başlangıçtan uzaklık	Distance from start	Distancia desde el inicio
+Başlat	Start	Iniciar
+Bilinmeyen PNG renk türü	Unknown PNG color type	Tipo de color PNG desconocido
+Bindirme	Overlap	Superposición
+Bindirme %	Overlap %	Superposición %
+Bir .Build dosyası seç	Choose a .Build file	Elige un archivo .Build
+Bir daha gösterme	Don't show again	No volver a mostrar
+Bir dosya adı yaz	Type a file name	Escribe un nombre de archivo
+Birleştir	Merge	Unir
+Bitir	Finish	Terminar
+Blok ara...	Search blocks...	Buscar bloques...
+Blok boyutu	Block size	Tamaño de bloque
+Blok listesi	Block list	Lista de bloques
+Blok listesi  ›	Block list  ›	Bloques  ›
+Blok sayısı	Block count	Cantidad de bloques
+Blok yetmezse elindeki başka bloklarla tamamla (INF kapalıyken)	If blocks run out, fill in with other blocks you have (when INF is off)	Si faltan bloques, completar con otros que tengas (con INF desactivado)
+Blok çerçevelerini göster	Show block outlines	Mostrar contornos de bloques
+Boyanıyor	Painting	Pintando
+Boyut (yarıçap)	Size (radius)	Tamaño (radio)
+Boşluk	Gap	Espacio
+Bu yapıda blok bulunamadı	No blocks found in this build	No se encontraron bloques en esta construcción
+Bu şeklin ölçüleri bulunamadı	This shape's sizes were not found	No se encontraron las medidas de esta forma
+Bulunamadı	Not found	No encontrado
+Burulma (derece/kat)	Twist (degrees/layer)	Torsión (grados/capa)
+Bölüm	Section	Sección
+Bölüm sayısı	Section count	Cantidad de secciones
+Büyük bölüm	Major segments	Segmentos mayores
+Büyük parça	Large part	Pieza grande
+Büyük yarıçap	Major radius	Radio mayor
+Client Settings		Ajustes del cliente
+DOSYA ADI	FILE NAME	NOMBRE DE ARCHIVO
+Derinlik	Depth	Profundidad
+Devam	Continue	Continuar
+Değiştir	Change	Cambiar
+Dikey (duvar)	Vertical (wall)	Vertical (pared)
+Diğer oyuncuların yapıları görünmez	Other players' builds become invisible	Las construcciones de otros jugadores se vuelven invisibles
+Diş boyu	Tooth length	Largo del diente
+Diş sayısı	Tooth count	Cantidad de dientes
+Diş uzunluğu	Tooth length	Largo del diente
+Diş yüksekliği	Tooth height	Altura del diente
+Dişli	Gear	Engranaje
+Dokuları kaldır	Remove textures	Quitar texturas
+Dosya ara...	Search files...	Buscar archivos...
+Dosya açılamadı	Couldn't open file	No se pudo abrir el archivo
+Dosya boyutu	File size	Tamaño del archivo
+Dosya bulunamadı	File not found	Archivo no encontrado
+Dosya yazılamadı	Couldn't write file	No se pudo escribir el archivo
+Dosya yazılıyor...	Writing file...	Escribiendo archivo...
+Dosya yüklenemedi	Couldn't load file	No se pudo cargar el archivo
+Dosyaya yazılamadı	Couldn't write to file	No se pudo escribir en el archivo
+Doygunluk	Saturation	Saturación
+Durdur	Stop	Detener
+Durduruldu	Stopped	Detenido
+Durum	Status	Estado
+Duvar kalınlığı	Wall thickness	Grosor de pared
+Duvardan geçme (noclip)	Walk through walls (noclip)	Atravesar paredes (noclip)
+DÖNDÜRME	ROTATION	ROTACIÓN
+Dünyada önizle	Preview in world	Vista previa en el mundo
+DİĞER	OTHER	OTROS
+Ekranda sadece arayüz kalır	Only the interface stays on screen	Solo queda la interfaz en pantalla
+Eksik	Missing	Faltan
+Eksik blokları yapıdan önce kendiliğinden üretir. O türden elinde en az birkaç tane olması yeter.	Automatically makes missing blocks before building. You just need a few of that type.	Fabrica automáticamente los bloques que faltan antes de construir. Basta con tener algunos de ese tipo.
+Eksik yok	Nothing missing	No falta nada
+Eğilme	Lean	Inclinación
+FARM BİLGİLERİ	FARM INFO	INFO DE LA GRANJA
+FPS düşmesin diye, sadece senin ekranında	Only on your screen, so FPS doesn't drop	Solo en tu pantalla, para que no bajen los FPS
+Farm yine çalışır, sadece görünmez	The farm still runs, it's just hidden	La granja sigue funcionando, solo se oculta
+Gen. bindirme	Width overlap	Superposición de ancho
+Genişlik	Width	Ancho
+Geri	Back	Atrás
+Gerçek bloklarla göster	Show with real blocks	Mostrar con bloques reales
+Gerçek bloklarla gösteriliyor	Showing with real blocks	Mostrando con bloques reales
+Gizle	Hide	Ocultar
+Gizli	Hidden	Oculto
+Göbek deliği (# = yok)	Hub hole (# = none)	Agujero central (# = ninguno)
+Göbek yarıçapı	Center radius	Radio del centro
+Görünme hızı	Appear speed	Velocidad de aparición
+Görüş açısı (FOV)	Field of view (FOV)	Campo de visión (FOV)
+Göster	Show	Mostrar
+Gösteriliyor	Showing	Mostrando
+Gözat	Browse	Explorar
+Hafif	Light	Ligero
+Hafif önizleme	Light preview	Vista previa ligera
+Harita aşamalarını gizle	Hide map stages	Ocultar etapas del mapa
+Haritanın desenleri kalkar, FPS artar	Map textures are removed, FPS goes up	Se quitan las texturas del mapa, suben los FPS
+Hata / zaman aşımı	Error / timeout	Error / tiempo agotado
+Hazır	Ready	Listo
+Hazırlanıyor	Preparing	Preparando
+Hazırlanıyor...	Preparing...	Preparando...
+Hazırlık	Preparation	Preparación
+Height Offset	Height offset	Desplazamiento de altura
+Her aşamada dosyaya yazar (en ayrıntılı takip)	Writes to file at every stage (most detailed)	Escribe al archivo en cada etapa (lo más detallado)
+Her basışta	Per press	Por pulsación
+Her basışta (stud)	Per press (studs)	Por pulsación (studs)
+Hiç kayıt tutmaz (sorun olursa sebebi görülemez)	Keeps no log (causes of problems can't be seen)	No guarda registro (no se podrá ver la causa de un problema)
+Hücre boyutu (stud)	Cell size (studs)	Tamaño de celda (studs)
+Hız	Speed	Velocidad
+Hız, zıplama, FOV, uçma, noclip	Speed, jump, FOV, fly, noclip	Velocidad, salto, FOV, vuelo, noclip
+INF üretecek	INF will make	INF fabricará
+KONUM	POSITION	POSICIÓN
+Kabartma	Relief	Relieve
+Kalınlık	Thickness	Grosor
+Kalınlık (stud)	Thickness (studs)	Grosor (studs)
+Kapalı	Off	Desactivado
+Kapalı · parlak yerler gece parlar	Off · bright spots glow at night	Desactivado · las zonas brillantes brillan de noche
+Kapalıyken önizleme tek parça pano olur, kasmaz	When off, the preview is a single panel and doesn't lag	Desactivado, la vista previa es un solo panel y no da lag
+Kapatınca karakter sıfırlanır. Sadece BoatStages haritasında çalışır. Farm açıkken yapı yapılamaz.	Your character resets when turned off. Works only on the BoatStages map. You can't build while the farm is on.	Tu personaje se reinicia al desactivarlo. Solo funciona en el mapa BoatStages. No puedes construir con la granja activa.
+Kapatınca menüyü başlığından sürükleyebilirsin	When off, you can drag the menu by its title	Desactivado, puedes arrastrar el menú por su título
+Karakter ve kamera ayarları (sadece sende)	Character and camera settings (only for you)	Ajustes de personaje y cámara (solo para ti)
+Karakteri sıfırla	Reset character	Reiniciar personaje
+Kare başına gösterilen parça (# - #)	Parts shown per frame (# - #)	Piezas mostradas por fotograma (# - #)
+Kat	Layer	Capa
+Kat sayısı	Layer count	Cantidad de capas
+Kat yüksekliği	Floor height	Altura de piso
+Katlar	Floors	Pisos
+Katmanlı	Layered	Por capas
+Katmanlı: en az blok. Birleştir: aynı renkler birleşir. Piksel: her piksel ayrı blok.	Layered: fewest blocks. Merge: same colors are merged. Pixel: one block per pixel.	Por capas: menos bloques. Unir: se unen los colores iguales. Píxel: un bloque por píxel.
+Kavis (# = düz)	Curve (# = straight)	Curvatura (# = recta)
+Kavis parça sayısı	Curve segments	Segmentos de curva
+Kaydedilemedi	Couldn't save	No se pudo guardar
+Kaydedilen blok	Saved blocks	Bloques guardados
+Kaydediliyor...	Saving...	Guardando...
+Kaydedilme saati	Saved at	Guardado a las
+Kaydet	Save	Guardar
+Kayıtlı bir yapıyı arsana kur	Build a saved build on your plot	Construir una construcción guardada en tu parcela
+Kenar uzunluğu	Edge length	Largo del lado
+Kenardaki baskın rengi (beyaz zemin gibi) atar	Removes the dominant edge color (like a white background)	Quita el color dominante del borde (como un fondo blanco)
+Kimin yapısı	Whose build	De quién es la construcción
+Klasördeki resimler	Images in folder	Imágenes en la carpeta
+Kol boyu	Arm length	Largo del brazo
+Kol kalınlığı	Arm thickness	Grosor del brazo
+Kol sayısı	Arm count	Cantidad de brazos
+Kol sayısı (# = dolu)	Arm count (# = solid)	Cantidad de brazos (# = sólido)
+Konan blok	Placed blocks	Bloques colocados
+Koni	Cone	Cono
+Kontrast	Contrast	Contraste
+Konulan blok	Placed blocks	Bloques colocados
+Konumu sıfırla	Reset position	Reiniciar posición
+Kopyala	Copy	Copiar
+Kopyalandı	Copied	Copiado
+Koyu	Dark	Oscuro
+Kristal	Crystal	Cristal
+Kurma başlamadı (altın farmı açık olabilir)	Building didn't start (the gold farm may be on)	La construcción no empezó (puede que la granja de oro esté activa)
+Kurulabilirlik	Buildability	Construibilidad
+Köşe direği (# açık, # kapalı)	Corner post (# on, # off)	Poste de esquina (# activado, # desactivado)
+Küp	Cube	Cubo
+Küp boyutu	Cube size	Tamaño del cubo
+Küre	Sphere	Esfera
+Küre, koni, silindir gibi şekiller kur	Build shapes like spheres, cones, cylinders	Construir formas como esferas, conos, cilindros
+Küçük ama farklı renkler kaybolmasın	Keep small but distinct colors	Conservar colores pequeños pero distintos
+Küçük bölüm	Minor segments	Segmentos menores
+Küçük parça	Small part	Pieza pequeña
+Küçük yarıçap	Minor radius	Radio menor
+Küçültülüyor	Resizing	Redimensionando
+Kırmızı	Red	Rojo
+Link verirsen resim indirilir (sadece resim, kod değil). Dosya için resmi SOPERA_WORKSPACE/SPRB_Resim klasörüne koy.	If you give a link, the image is downloaded (image only, no code). For a file, put the image in the SOPERA_WORKSPACE/SPRB_Resim folder.	Si das un enlace, se descarga la imagen (solo imagen, no código). Para un archivo, pon la imagen en la carpeta SOPERA_WORKSPACE/SPRB_Resim.
+Listeyi yenile	Refresh list	Actualizar lista
+Log kaydı	Logging	Registro
+Mavi	Blue	Azul
+Mağara aşamalarından altın toplar	Collects gold from cave stages	Recoge oro de las etapas de cueva
+Mağara aşamalarından otomatik altın	Automatic gold from cave stages	Oro automático de las etapas de cueva
+Menüyü sola sabitle	Pin menu to the left	Fijar el menú a la izquierda
+Mobil mod	Mobile mode	Modo móvil
+Mod	Mode	Modo
+Nadir renkleri koru	Keep rare colors	Conservar colores raros
+Ne kadarı neon olsun	How much should be neon	Cuánto debe ser neón
+Neon	Neon	Neón
+Olduğu gibi dene	Try as is	Intentar tal cual
+Orta	Medium	Medio
+Ortalama hız	Average speed	Velocidad media
+Otobuild'e yükleniyor...	Loading into otobuild...	Cargando en otobuild...
+Otobuild'e yükleniyor... (dosya %#)	Loading into otobuild... (file %#)	Cargando en otobuild... (archivo %#)
+Oyuncu bloklarını gizle	Hide player blocks	Ocultar bloques de jugadores
+Oyuncular	Players	Jugadores
+Oyundaki bir yapıyı dosyaya kaydet	Save a build in the game to a file	Guardar en un archivo una construcción del juego
+Oyundaki oyuncularda ara...	Search players in game...	Buscar jugadores en el juego...
+Oyunun seslerini kapatır	Mutes the game sounds	Silencia los sonidos del juego
+PNG açıcı yok	No PNG decoder	No hay decodificador PNG
+PNG açılamadı	Couldn't open PNG	No se pudo abrir el PNG
+PNG başlığı yok	No PNG header	Sin encabezado PNG
+PNG değil	Not a PNG	No es PNG
+Parametreler	Parameters	Parámetros
+Parlak yerler öne çıkar (Katmanlı dışında)	Bright spots stand out (except Layered)	Las zonas brillantes resaltan (excepto Por capas)
+Parlaklık	Brightness	Brillo
+Parça sayısı	Part count	Cantidad de piezas
+Parçalar birleştiriliyor...	Merging parts...	Uniendo piezas...
+Piksel	Pixel	Píxel
+Piramit	Pyramid	Pirámide
+Preview		Vista previa
+RESİM	IMAGE	IMAGEN
+RESİM AYARLARI	IMAGE SETTINGS	AJUSTES DE IMAGEN
+RESİM LİNKİ YA DA DOSYA	IMAGE LINK OR FILE	ENLACE O ARCHIVO DE IMAGEN
+Rastgelelik (##)	Randomness (##)	Aleatoriedad (##)
+Renk paleti çıkarılıyor...	Extracting color palette...	Extrayendo paleta de colores...
+Renk sayısı	Color count	Cantidad de colores
+Renk sayısı arttıkça blok sayısı ve kurma süresi artar; azaldıkça renk geçişleri basamaklı görünür. Önerilen: #	More colors means more blocks and longer building; fewer colors make gradients look stepped. Recommended: #	Más colores significa más bloques y más tiempo de construcción; menos colores hacen que los degradados se vean escalonados. Recomendado: #
+Renk yayma	Dithering	Difuminado
+Resim	Image	Imagen
+Resim açılamadı	Couldn't open image	No se pudo abrir la imagen
+Resim açılıyor...	Opening image...	Abriendo imagen...
+Resim dosyaya yazılamadı	Couldn't write image to file	No se pudo escribir la imagen al archivo
+Resim durduruldu	Image stopped	Imagen detenida
+Resim hafızadan alındı...	Image taken from memory...	Imagen tomada de la memoria...
+Resim hazırlanıyor	Preparing image	Preparando imagen
+Resim hazırlanıyor...	Preparing image...	Preparando imagen...
+Resim indirildi, açılıyor...	Image downloaded, opening...	Imagen descargada, abriendo...
+Resim indirilemedi	Couldn't download image	No se pudo descargar la imagen
+Resim kuruldu	Image built	Imagen construida
+Resim linki ya da dosya adı boş	Image link or file name is empty	El enlace o nombre de archivo está vacío
+Resim yükleyici	Image loader	Cargador de imágenes
+Resim_adı	Image_name	Nombre_imagen
+Resmi bloklarla arsana kur	Build the image on your plot with blocks	Construir la imagen en tu parcela con bloques
+Resmi seçip Yükle'ye bas.	Choose the image and press Load.	Elige la imagen y pulsa Cargar.
+SOPERA_WORKSPACE klasörüne .Build dosyası olarak kaydedilir; Yapı yükle ekranından hemen geri yüklenebilir.	Saved as a .Build file in the SOPERA_WORKSPACE folder; you can load it right away from Load build.	Se guarda como archivo .Build en la carpeta SOPERA_WORKSPACE; puedes cargarlo enseguida desde Cargar construcción.
+SOPERA_WORKSPACE/SPRB_Resim klasörü boş	The SOPERA_WORKSPACE/SPRB_Resim folder is empty	La carpeta SOPERA_WORKSPACE/SPRB_Resim está vacía
+Saat / FPS / ping göster	Show clock / FPS / ping	Mostrar hora / FPS / ping
+Saatlik	Hourly	Por hora
+Sadece altın	Gold only	Solo oro
+Sarı	Yellow	Amarillo
+Sağ	Right	Derecha
+Sağ üstteki küçük kutu	Small box at the top right	Cuadro pequeño arriba a la derecha
+Scripti kapat	Close script	Cerrar script
+Sende olan	You have	Tienes
+Senin ya da başkasının yapısını kaydet	Save your build or someone else's	Guardar tu construcción o la de otro
+Sessiz mod	Silent mode	Modo silencio
+Silindir	Cylinder	Cilindro
+Simit	Donut	Dona
+Siyah	Black	Negro
+Sol	Left	Izquierda
+Sonsuz bloklar (INF)	Infinite blocks (INF)	Bloques infinitos (INF)
+Sonsuz zıplama	Infinite jump	Salto infinito
+Süre	Time	Tiempo
+Sıfırla	Reset	Reiniciar
+Sınırsız (çok blok)	Unlimited (many blocks)	Ilimitado (muchos bloques)
+TERCİHLER	PREFERENCES	PREFERENCIAS
+Taban	Base	Base
+Taban (# açık, # kapalı)	Base (# on, # off)	Base (# activado, # desactivado)
+Taban (# ya da # yüz)	Base (# or # faces)	Base (# o # caras)
+Tabela yazısı	Sign text	Texto del letrero
+Tahmini süre	Estimated time	Tiempo estimado
+Takım	Team	Equipo
+Takımlar	Teams	Equipos
+Takımlarda ara...	Search teams...	Buscar equipos...
+Tam	Full	Completo
+Tamam	OK	Aceptar
+Tamamlandı	Done	Completado
+Taşanı koyma	Skip overflow	No colocar lo que sobresale
+Tekrar dene	Try again	Reintentar
+Tekrar kur	Build again	Construir de nuevo
+Telefonda pencere ekrana sığacak kadar küçülür	On phones the window shrinks to fit the screen	En el teléfono la ventana se reduce para caber en la pantalla
+Tema	Theme	Tema
+Temizle	Clear	Limpiar
+Tohum	Seed	Semilla
+Toplam (bütün zamanlar)	Total (all time)	Total (todo el tiempo)
+Toplanan altın	Gold collected	Oro recogido
+Tornado	Tornado	Tornado
+Tsunami	Tsunami	Tsunami
+Tuş kutusuna tıklayıp bir tuşa bas; o tuşla da açılıp kapanır. Esc tuşu siler. Uçarken W A S D yön, boşluk yukarı, Ctrl aşağı.	Click the key box and press a key; that key toggles it too. Esc clears it. While flying: W A S D to steer, Space up, Ctrl down.	Haz clic en la casilla de tecla y pulsa una tecla; esa tecla también lo activa y desactiva. Esc la borra. Al volar: W A S D para dirigir, Espacio sube, Ctrl baja.
+Uç daralma %	Tip taper %	Estrechamiento de punta %
+Uç küçültme %	Tip reduction %	Reducción de punta %
+Uç sivriliği (##)	Tip sharpness (##)	Agudeza de punta (##)
+Uç uzunluğu (kat)	Tip length (×)	Largo de punta (×)
+Uçma	Fly	Volar
+Uçma hızı	Fly speed	Velocidad de vuelo
+X ekseni	X axis	Eje X
+Y ekseni	Y axis	Eje Y
+YAPI DOSYASI	BUILD FILE	ARCHIVO DE CONSTRUCCIÓN
+YAPI YAP	BUILD	CONSTRUIR
+Yaprak boyu	Petal length	Largo del pétalo
+Yaprak eni	Petal width	Ancho del pétalo
+Yaprak sayısı	Petal count	Cantidad de pétalos
+Yapı başlamadı	Build didn't start	La construcción no empezó
+Yapı durduruldu	Build stopped	Construcción detenida
+Yapı kaydedildi	Build saved	Construcción guardada
+Yapı kaydet	Save build	Guardar construcción
+Yapı seçilmedi	No build selected	No se eligió construcción
+Yapı sırasında bloklarımı gizle	Hide my blocks while building	Ocultar mis bloques al construir
+Yapı tamamlandı	Build complete	Construcción completada
+Yapı ve arayüz ayarları	Build and interface settings	Ajustes de construcción e interfaz
+Yapı yükle	Load build	Cargar construcción
+Yapı yükle ile devam et	Continue with Load build	Continuar con Cargar construcción
+Yapıdaki blok	Blocks in build	Bloques en la construcción
+Yapılabilirlik	Buildability	Construibilidad
+Yapılıyor...	Building...	Construyendo...
+Yarıçap	Radius	Radio
+Yatay (zemin)	Horizontal (floor)	Horizontal (suelo)
+Yavaş	Slow	Lento
+güvenli	safe	seguro
+Yeni resim	New image	Nueva imagen
+Yenile	Refresh	Actualizar
+Yeşil	Green	Verde
+Yukarı	Up	Arriba
+YÖN	DIRECTION	DIRECCIÓN
+YÖNTEM	METHOD	MÉTODO
+Yükle	Load	Cargar
+Yükleniyor	Loading	Cargando
+Yükseklik	Height	Altura
+Yükseklik farkı	Height difference	Diferencia de altura
+Yükseklik kayması	Height offset	Desplazamiento de altura
+Yürüme hızı	Walk speed	Velocidad al caminar
+Yıldız kafesi	Star lattice	Red de estrella
+Yıldızlar ve beyaz noktalar da parlasın	Make stars and white dots glow too	Que también brillen las estrellas y puntos blancos
+Z ekseni	Z axis	Eje Z
+Zıplama gücü	Jump power	Fuerza de salto
+açılıyor	opening	abriendo
+aşama	stage	etapa
+aşama #	stage #	etapa #
+blok	blocks	bloques
+# blok	# blocks	# bloques
+# blok gerekli	# blocks needed	# bloques necesarios
+# blok kondu	# blocks placed	# bloques colocados
+# blok doğru renge boyanamadı (sunucu cevap vermedi).	# blocks couldn't be painted the right color (server didn't respond).	# bloques no se pudieron pintar del color correcto (el servidor no respondió).
+blok/sn	blocks/s	bloques/s
+# blok/sn	# blocks/s	# bloques/s
+bloğun hepsi sende var	you have all the blocks	tienes todos los bloques
+bloğun hepsi var	all blocks available	están todos los bloques
+# bloğun hepsi sende var	you have all # blocks	tienes los # bloques
+# bloğun hepsi var	all # blocks available	están los # bloques
+bu haritada altın farmı verisi bulunamadı	no gold farm data found on this map	no se encontraron datos de granja de oro en este mapa
+dosya adı	file name	nombre de archivo
+dosya okunamadı	couldn't read file	no se pudo leer el archivo
+eksik	missing	faltan
+# eksik	# missing	faltan #
+executor resmi açamıyor	the executor can't open the image	el executor no puede abrir la imagen
+hafıza	memory	memoria
+hafızadan	from memory	desde la memoria
+hazır	ready	listo
+hazırlanıyor	preparing	preparando
+her zaman açık	always on	siempre activo
+https://... ya da resim.png	https://... or image.png	https://... o imagen.png
+hızlı	fast	rápido
+ile devam et	continue with	continuar con
+kapalı	off	desactivado
+kurulamadı	couldn't build	no se pudo construir
+oyun verisi aranıyor...	searching game data...	buscando datos del juego...
+oyuncu	players	jugadores
+# oyuncu	# players	# jugadores
+parça	parts	piezas
+# parça	# parts	# piezas
+parça yok	no parts	sin piezas
+# parça normal bloğa döndü	# parts turned into normal blocks	# piezas pasaron a bloques normales
+pikseller okunamadı	couldn't read pixels	no se pudieron leer los píxeles
+# piston açılamadı. Bu yapıda pistonların önü kapalı olabilir.	# pistons couldn't open. Their path may be blocked in this build.	# pistones no se pudieron abrir. Puede que estén bloqueados en esta construcción.
+renk	colors	colores
+# renk	# colors	# colores
+resim yüklenemedi	couldn't load image	no se pudo cargar la imagen
+resim çözülemedi	couldn't decode image	no se pudo decodificar la imagen
+resim	image	imagen
+sende	you have	tienes
+sn	s	s
+sığmıyor	doesn't fit	no cabe
+# tabelanın yazısı tutmadı.	# signs didn't keep their text.	# letreros no conservaron su texto.
+takım	teams	equipos
+# takım	# teams	# equipos
+toplanıyor...	collecting...	recogiendo...
+tur bitti, sıfırlanıyor...	round finished, resetting...	ronda terminada, reiniciando...
+tür	types	tipos
+# tür	# types	# tipos
+# tür INF ile tamamlanacak	# types will be completed with INF	# tipos se completarán con INF
+# türde eksik var. INF açık değilse eksikler konmaz.	# types are missing. If INF is off, missing ones won't be placed.	Faltan # tipos. Si INF está desactivado, no se colocarán.
+yapı sürerken başlatılamaz	can't start while a build is running	no se puede iniciar mientras hay una construcción
+yükleniyor	loading	cargando
+~# /sa	~# /h	~# /h
+/sa	/h	/h
+değiştirmek için dokun	tap to change	toca para cambiar
+eksik INF ile	missing ones with INF	faltantes con INF
+eksikler INF ile	missing ones with INF	faltantes con INF
+yıldızlar	stars	estrellas
+'de bitti	finished at	terminó a las
+Çalışma süresi	Running time	Tiempo activo
+Çiçek	Flower	Flor
+Çok	High	Mucho
+Çubuk kalınlığı	Rod thickness	Grosor de barra
+Çözünürlük (yükseklik, piksel)	Resolution (height, pixels)	Resolución (altura, píxeles)
+ÖLÇÜLER	SIZES	MEDIDAS
+Ölçek	Scale	Escala
+Ölçekleniyor	Scaling	Escalando
+Ön izleme hızı	Preview speed	Velocidad de vista previa
+Önce # adımda bir dosya seç	First choose a file in step #	Primero elige un archivo en el paso #
+Önce altın farmını kapat	Turn off the gold farm first	Primero desactiva la granja de oro
+Önce bir dosya seç	Choose a file first	Primero elige un archivo
+Önce bir resim linki ya da dosya seç	Choose an image link or file first	Primero elige un enlace o archivo de imagen
+Önce birini seç	Choose one first	Primero elige uno
+Önerilen	Recommended	Recomendado
+Önerilen: en iyi FPS ve hız. Yavaş: kötü sunucuda takılmasın diye bloklar daha yavaş konur.	Recommended: best FPS and speed. Slow: blocks are placed slower so a bad server doesn't get stuck.	Recomendado: mejores FPS y velocidad. Lento: los bloques se colocan más despacio para que un mal servidor no se trabe.
+Önizleme kurulamadı	Couldn't build the preview	No se pudo crear la vista previa
+Önizleme: tek parça pano	Preview: single panel	Vista previa: un solo panel
+Özel parçalar	Special parts	Piezas especiales
+Özellik ara...	Search features...	Buscar funciones...
+Özellikler	Features	Funciones
+Üst yarıçap	Top radius	Radio superior
+çalışıyor (altın + blok)	running (gold + blocks)	funcionando (oro + bloques)
+çalışıyor (sadece altın)	running (gold only)	funcionando (solo oro)
+İleri	Next	Siguiente
+İptal	Cancel	Cancelar
+İç çizgiler (# açık, # kapalı)	Inner lines (# on, # off)	Líneas internas (# activado, # desactivado)
+İçeri it	Push inside	Empujar adentro
+İçi dolu (#) / boş (#)	Solid (#) / hollow (#)	Sólido (#) / hueco (#)
+ŞEKİL	SHAPE	FORMA
+Şekil yapıcı	Shape builder	Creador de formas
+Şekil önce ön izlemede görünür; beğenince kurabilirsin.	The shape appears in the preview first; build it if you like it.	La forma aparece primero en la vista previa; constrúyela si te gusta.
+Şekli kur	Build shape	Construir forma
+Anti-AFK		Anti-AFK
+Data Ping		Ping de datos
+Dil / Language / Idioma (yeni)	Dil / Language / Idioma (new)	Dil / Language / Idioma (nuevo)
+# stud	# studs	# studs
+# dk # sn	# min # s	# min # s
+#sa #dk #sn	#h #m #s	#h #m #s
+Gereken # bloğun hepsi sende var	You have all # blocks needed	Tienes los # bloques necesarios
+Gereken # bloğun hepsi var	All # blocks needed are available	Están los # bloques necesarios
+Gereken # blok	# blocks needed	# bloques necesarios
+# türde eksik var (# blok). INF'i aç ya da blok listesine bak.	# types are missing (# blocks). Turn on INF or check the block list.	Faltan # tipos (# bloques). Activa INF o revisa la lista de bloques.
+aşama #/#	stage #/#	etapa #/#
+aşama # toplanıyor...	stage # collecting...	etapa # recogiendo...
+# sn'de hazırlandı	prepared in # s	preparado en # s
+* hazır	* ready	* listo
+pano desteklenmedi	panel not supported	panel no compatible
+# bloğun hali	look of # blocks	aspecto de # bloques
+# x # stud	# x # studs	# x # studs
+gereken # *	needs # *	requiere # *
+sende #	you have #	tienes #
+Beyaz takım	White team	Equipo blanco
+Siyah takım	Black team	Equipo negro
+Kırmızı takım	Red team	Equipo rojo
+Mavi takım	Blue team	Equipo azul
+Yeşil takım	Green team	Equipo verde
+Sarı takım	Yellow team	Equipo amarillo
+Mor takım	Purple team	Equipo morado
+Pembe takım	Pink team	Equipo rosa
+Turuncu takım	Orange team	Equipo naranja
+Mor	Purple	Morado
+Pembe	Pink	Rosa
+Turuncu	Orange	Naranja
+]==])
+
 local function createUI()
 
     tween = nil; bump = nil; stylizeCard = nil; makeTab = nil
     makeBtn = nil; makeInput = nil; makeLabel = nil; makeSlider = nil
     makeColorPicker = nil; makeNumInput = nil; makeDropdown = nil
     makeExSub = nil; makeBuildSub = nil
+    SPRB_W74B, SPRB_W74D, SPRB_W74N, SPRB_W74S = {}, {}, {}, nil   -- SPRB 74: eski arayuz kayitlari
 
     local ScreenGui = Instance.new("ScreenGui")
     ScreenGui.Name = "SPRBBuilder"
@@ -16435,6 +22936,7 @@ local function createUI()
     task.wait()
     function makeBtn(name, txt, parent, cb)
         txt = SPRB_T(txt)
+        if cb then SPRB_W74B[name] = cb end   -- SPRB 74
         local b = Instance.new("TextButton")
         b.Name = name
         b.Size = UDim2.new(1, 0, 0, 32)
@@ -16840,6 +23342,7 @@ local function createUI()
     end
 
     function makeNumInput(label, default, minV, maxV, stepV, parent, onChange)
+        local SPRB_raw74 = label
         label = SPRB_T(label)
         local row = Instance.new("Frame")
         row.Size = UDim2.new(1, 0, 0, 22)
@@ -16902,7 +23405,9 @@ local function createUI()
             if n then val = math.max(minV or -9999, math.min(maxV or 9999, n)) end
             upd()
         end)
-        return function() return val end, function(v) val = v; upd() end
+        local SPRB_g74, SPRB_s74 = function() return val end, function(v) val = v; upd() end
+        SPRB_W74N[#SPRB_W74N + 1] = {label = label, raw = SPRB_raw74, parent = parent, get = SPRB_g74, set = SPRB_s74, min = minV, max = maxV, step = stepV}   -- SPRB 74
+        return SPRB_g74, SPRB_s74
     end
 
     function makeDropdown(name, getOpts, parent, cb)
@@ -17136,6 +23641,7 @@ local function createUI()
             end
         end)
 
+        SPRB_W74D[name] = {cb = cb, getOpts = getOpts, btn = dbtn, refresh = refresh}   -- SPRB 74
         return dbtn, refresh
     end
 
@@ -17272,7 +23778,9 @@ local function createUI()
     local T1btn, T1frame = makeTab("Build", "BUILD")
     local T2btn, T2frame = makeTab("Shape", "SHAPE")
     local T4btn, T4frame = makeTab("Settings", "SETTINGS")
-    tabFrameOrder = {T1frame, T2frame, T4frame}
+    -- SPRB 67: TEST sekmesi
+    SPRB_TestBtn, SPRB_TestFrame = makeTab("Test", "TEST")
+    tabFrameOrder = {T1frame, T2frame, T4frame, SPRB_TestFrame}
     task.wait()
 
     local StatusLabel = Instance.new("TextLabel")
@@ -17519,10 +24027,9 @@ local function createUI()
                 local lb, lf = loadBuildFromFile(fName)
                 if lb then
                     if lf == "Asu" then currentBuild = convertAsuToPRS(lb) else currentBuild = lb end
-                    SPRB_SelName, SPRB_SelBuild, SPRB_SelLen = tostring(fName), currentBuild, SPRB_FileLen(fName)
+                    SPRB_SelName, SPRB_SelBuild, SPRB_SelLen = tostring(fName), currentBuild, SPRB_LastFileLen or SPRB_FileLen(fName)
                     if currentBuild then
                         if previewActive then pcall(clearPreview) end
-                        if Settings.autoPreview then createPreview(currentBuild) end
                         if updateBlocksDisplayGlobal then updateBlocksDisplayGlobal() end
                         if updateObjectsList then pcall(updateObjectsList) end
                         local cnt = 0
@@ -17658,6 +24165,7 @@ local function createUI()
 
     local function runBuildFromFile(progBar, counterLabel, preData)
         if isBuilding then setStatus("  Already building!") ; return end
+        if previewActive then pcall(clearPreview) pcall(function() SPRB_PrevClosed79 = true end) end   -- SPRB 79: yapi baslayinca onizleme kapanir
         if preData then
             currentBuild = preData
         else
@@ -17666,7 +24174,7 @@ local function createUI()
         if SPRB_SelBuild and SPRB_SelName == fn and SPRB_SelLen and SPRB_FileLen(fn) == SPRB_SelLen then
             -- SPRB C: secerken cozulen veri kullanilir, dosya ikinci kez cozulmez
             currentBuild = SPRB_SelBuild
-            SPRB_Log("dosya onbellekten: " .. fn .. " (" .. tostring(SPRB_SelLen) .. " bayt)")
+            SPRB_Log("dosya onbellekten: " .. fn .. " (" .. tostring(SPRB_SelLen) .. " bayt)") if SPRB_LastChunk then SPRB_Log(SPRB_LastChunk) end
         else
         setStatus("  Loading " .. fn .. "...")
         task.wait()
@@ -17674,7 +24182,7 @@ local function createUI()
         if SPRB_LastConvert then SPRB_Log("cevirme: " .. tostring(SPRB_LastConvert)) end   -- SPRB 52
         if not lb then setStatus("  File not found: " .. fn) ; return end
         if lf == "Asu" then currentBuild = convertAsuToPRS(lb) else currentBuild = lb end
-        SPRB_SelName, SPRB_SelBuild, SPRB_SelLen = fn, currentBuild, SPRB_FileLen(fn)
+        SPRB_SelName, SPRB_SelBuild, SPRB_SelLen = fn, currentBuild, SPRB_LastFileLen or SPRB_FileLen(fn)
         end
         end
         if not currentBuild or not next(currentBuild) then setStatus("  Build empty") ; return end
@@ -17887,9 +24395,9 @@ local function createUI()
         end)
     end)
 
-    -- SPRB: kurma isini Lexushub'in oto build'i yapar.
+    -- SPRB: kurma isini motorun oto build'i yapar.
     -- Dosya okuma / arama / Asu cevirisi SoPeRa2'de kalir.
-    -- SPRB: dosyayi Lexushub'in KENDI okuyucusu okur (ReadBuildDataFromPath):
+    -- SPRB: dosyayi motorun KENDI okuyucusu okur (ReadBuildDataFromPath):
     -- duz, Data-sarmal v1, BoatBuilderHub (BBH_ENCODED), lxm/lxc/lxz sikistirma.
     -- SoPeRa2'nin convertMcLaren donusumu devrede degil.
     local function SPRB_FindBuildPath(fn)
@@ -17906,7 +24414,7 @@ local function createUI()
     -- SPRB: build motoru secimi. Varsayilan SoPeRa2 (kendi pasteBuild'i).
     SPRB_BUILD_ENGINE = "sopera"   -- SPRB 46: tek motor (otobuild)
     makeBtn("BuildBtn", "Build", buildBuildFrame, function()
-        if SPRB_BUILD_ENGINE == "lexus" then
+        if SPRB_BUILD_ENGINE == "motor" then
             local fn = fileInput.Text
             if fn == "" then setStatus("  Enter a file name") return end
             local path = SPRB_FindBuildPath(fn)
@@ -17969,6 +24477,29 @@ local function createUI()
     SPRB_optBtn("verify", "Gerçek doğrulama", "optVerify")
     SPRB_optBtn("hideBuild", "Yapı sırasında bloklarımı gizle", "optHideBuild")
     SPRB_optBtn("hideOthers", "Yapı sırasında diğer oyuncuların bloklarını gizle", "optHideOthers")
+    SPRB_OPT.scalePaint, SPRB_OPT.showOnPaint = false, false   -- SPRB 57: dugmeler kaldirildi
+    SPRB_OPT.scaleOnAppear = Settings.optScaleOnAppear == true
+    local function soaText() return "Belirince ölçekle (deneme): " .. (SPRB_OPT.scaleOnAppear and "Açık" or "Kapalı") end
+    makeBtn("SPRB_Opt_scaleOnAppearToggle", soaText(), buildBuildFrame, function()
+        SPRB_OPT.scaleOnAppear = not SPRB_OPT.scaleOnAppear
+        Settings.optScaleOnAppear = SPRB_OPT.scaleOnAppear
+        local b = buildBuildFrame:FindFirstChild("SPRB_Opt_scaleOnAppearToggle")
+        if b then b.Text = soaText() end
+        setStatus("  " .. soaText())
+        saveSettings()
+    end)
+    SPRB_optBtn("toolStop", "Alet bırakılınca dur", "optToolStop")
+    SPRB_ScaleMs = tonumber(Settings.scaleMs) or 8
+    if SPRB_ScaleMs ~= 16 and SPRB_ScaleMs ~= 24 then SPRB_ScaleMs = 8 end
+    local function scMsText() return "Ölçek gönderme: kare başına " .. SPRB_ScaleMs .. " ms" .. (SPRB_ScaleMs == 8 and " (varsayılan)" or " (daha hızlı, FPS düşer)") end
+    makeBtn("SPRB_ScaleMsToggle", scMsText(), buildBuildFrame, function()
+        SPRB_ScaleMs = (SPRB_ScaleMs == 8 and 16) or (SPRB_ScaleMs == 16 and 24) or 8
+        Settings.scaleMs = SPRB_ScaleMs
+        local b = buildBuildFrame:FindFirstChild("SPRB_ScaleMsToggle")
+        if b then b.Text = scMsText() end
+        setStatus("  " .. scMsText())
+        saveSettings()
+    end)
     SPRB_ZONE_MODE = (Settings.zoneMode == "off" or Settings.zoneMode == "skip") and Settings.zoneMode or "push"
     local zoneNames = {push = "İçeri it (3 stud'a kadar)", skip = "Taşanı koyma", off = "Kapalı"}
     local function zoneText() return "Arsa taşması: " .. zoneNames[SPRB_ZONE_MODE] end
@@ -18037,20 +24568,63 @@ local function createUI()
     end)
     SPRB_ChunkN = 2000   -- SPRB 52: sabit
     SPRB_SettleMax = math.clamp(math.floor(tonumber(Settings.settleMax) or 150), 10, 300)
-    makeLabel("OTURMA EN FAZLA BEKLEME (sn, 10 - 300)", buildBuildFrame)
-    local smInp = makeInput("SettleMaxInput", "örnek: 150", buildBuildFrame)
-    smInp.Text = tostring(SPRB_SettleMax)
+    SPRB_SettleAuto = Settings.settleAuto ~= false   -- SPRB 57: varsayilan Otomatik
+    makeLabel("OTURMA EN FAZLA BEKLEME (sn, 10 - 300, boş = Otomatik)", buildBuildFrame)
+    local smInp = makeInput("SettleMaxInput", "Otomatik", buildBuildFrame)
+    local function smShow() smInp.Text = SPRB_SettleAuto and "Otomatik" or tostring(SPRB_SettleMax) end
+    smShow()
     smInp.FocusLost:Connect(function()
         local v = tonumber(smInp.Text)
-        if v then SPRB_SettleMax = math.clamp(math.floor(v), 10, 300) Settings.settleMax = SPRB_SettleMax saveSettings() end
-        smInp.Text = tostring(SPRB_SettleMax)
-        setStatus("  Oturma en fazla: " .. SPRB_SettleMax .. " sn")
+        if v and v > 0 then
+            SPRB_SettleAuto = false
+            SPRB_SettleMax = math.clamp(math.floor(v), 10, 300)
+            Settings.settleMax = SPRB_SettleMax
+        else
+            SPRB_SettleAuto = true
+        end
+        Settings.settleAuto = SPRB_SettleAuto
+        saveSettings()
+        smShow()
+        setStatus("  Oturma en fazla: " .. (SPRB_SettleAuto and "Otomatik" or (SPRB_SettleMax .. " sn")))
     end)
     SPRB_HideBtnRefresh = function()
         local b = buildBuildFrame:FindFirstChild("SPRB_HideMineToggle")
         if b then b.Text = hideText() end
     end
     SPRB_PlaceBase = 40   -- SPRB 52: toplu sirada kullanilmaz
+    -- SPRB 64: koyma hizi secenegi
+    SPRB_PRMode = (Settings.placeRateMode == "manual" or Settings.placeRateMode == "auto") and Settings.placeRateMode or "off"
+    SPRB_PRVal = math.clamp(tonumber(Settings.placeRateVal) or 700, 50, 20000)
+    local function prmText()
+        return "Koyma hızı: " .. (SPRB_PRMode == "auto" and "Otomatik (FPS'ye göre)" or (SPRB_PRMode == "manual" and ("Elle (" .. tostring(SPRB_PRVal) .. " blok/sn)") or "Sınırsız"))
+    end
+    makeBtn("SPRB_PlaceRateToggle", prmText(), buildBuildFrame, function()
+        SPRB_PRMode = (SPRB_PRMode == "off") and "manual" or ((SPRB_PRMode == "manual") and "auto" or "off")
+        Settings.placeRateMode = SPRB_PRMode saveSettings()
+        local b = buildBuildFrame:FindFirstChild("SPRB_PlaceRateToggle") if b then b.Text = prmText() end
+        setStatus("  " .. prmText())
+    end)
+    makeLabel("ELLE KOYMA HIZI (blok/sn, 50 - 20000, örnek: 700)", buildBuildFrame)
+    local prvInp = makeInput("PlaceRateValInput", "örnek: 700", buildBuildFrame)
+    prvInp.Text = tostring(SPRB_PRVal)
+    prvInp.FocusLost:Connect(function()
+        local v = tonumber(((prvInp.Text or ""):gsub(",", ".")))   -- SPRB 85: dis parantez
+        if v then SPRB_PRVal = math.clamp(math.floor(v), 50, 20000) Settings.placeRateVal = SPRB_PRVal saveSettings() end
+        prvInp.Text = tostring(SPRB_PRVal)
+        local b = buildBuildFrame:FindFirstChild("SPRB_PlaceRateToggle") if b then b.Text = prmText() end
+        setStatus("  Elle koyma hızı: " .. tostring(SPRB_PRVal) .. " blok/sn")
+    end)
+    -- SPRB 65: sondaki boya parcasi (varsayilan 10000 = Yama 57'deki davranis)
+    SPRB_PaintChunk = math.clamp(math.floor(tonumber(Settings.paintChunk) or 10000), 200, 50000)
+    makeLabel("BOYA PARÇASI (blok/istek, 200 - 50000, örnek: 10000)", buildBuildFrame)
+    local pcInp = makeInput("PaintChunkInput", "örnek: 10000", buildBuildFrame)
+    pcInp.Text = tostring(SPRB_PaintChunk)
+    pcInp.FocusLost:Connect(function()
+        local v = tonumber(((pcInp.Text or ""):gsub(",", ".")))   -- SPRB 85: dis parantez
+        if v then SPRB_PaintChunk = math.clamp(math.floor(v), 200, 50000) Settings.paintChunk = SPRB_PaintChunk saveSettings() end
+        pcInp.Text = tostring(SPRB_PaintChunk)
+        setStatus("  Boya parçası: " .. tostring(SPRB_PaintChunk) .. " blok/istek")
+    end)
 
     -- SPRB 37: pistonlar her zaman yerinde, gruplu; tekrar her zaman tam hizli
     SPRB_PPLACE = "inplace"
@@ -18060,26 +24634,254 @@ local function createUI()
     SPRB_PDIRECT = true   -- SPRB 52: sabit (dogrudan tam hizli)
     SPRB_PBATCH, SPRB_PBATCH_GAP = 10, 0.5
     -- tam hizli: ayni pistona basma araligi ve en fazla sure
-    SPRB_PFASTGAP = math.clamp(tonumber(Settings.pistonFastGap) or 0.3, 0.1, 10)
+    SPRB_PFASTGAP = math.clamp(tonumber(Settings.pistonFastGap3) or 0.3, 0.1, 10)   -- SPRB 63: varsayilan 0.3 (14-29 Kasim kusursuz)
     makeLabel("TAM HIZLI BASMA ARALIGI (sn, ayni piston)", buildBuildFrame)
     local pfgInp = makeInput("PistonFastGapInput", "örnek: 0.3", buildBuildFrame)
     pfgInp.Text = tostring(SPRB_PFASTGAP)
     pfgInp.FocusLost:Connect(function()
-        local v = tonumber((pfgInp.Text or ""):gsub(",", "."))
-        if v then SPRB_PFASTGAP = math.clamp(v, 0.1, 10) Settings.pistonFastGap = SPRB_PFASTGAP saveSettings() end
+        local v = tonumber(((pfgInp.Text or ""):gsub(",", ".")))   -- SPRB 85: dis parantez
+        if v then SPRB_PFASTGAP = math.clamp(v, 0.1, 10) Settings.pistonFastGap3 = SPRB_PFASTGAP saveSettings() end
         pfgInp.Text = tostring(SPRB_PFASTGAP)
         setStatus("  Basma araligi: " .. SPRB_PFASTGAP .. " sn")
     end)
-    SPRB_PFASTMAX = math.clamp(tonumber(Settings.pistonFastMax) or 20, 3, 120)
+    SPRB_PFASTMAX = math.clamp(tonumber(Settings.pistonFastMax3) or 20, 3, 120)   -- SPRB 63: varsayilan 20
     makeLabel("TAM HIZLI EN FAZLA SURE (sn, 3 - 120)", buildBuildFrame)
     local pfmInp = makeInput("PistonFastMaxInput", "örnek: 20", buildBuildFrame)
     pfmInp.Text = tostring(SPRB_PFASTMAX)
     pfmInp.FocusLost:Connect(function()
-        local v = tonumber((pfmInp.Text or ""):gsub(",", "."))
-        if v then SPRB_PFASTMAX = math.clamp(v, 3, 120) Settings.pistonFastMax = SPRB_PFASTMAX saveSettings() end
+        local v = tonumber(((pfmInp.Text or ""):gsub(",", ".")))   -- SPRB 85: dis parantez
+        if v then SPRB_PFASTMAX = math.clamp(v, 3, 120) Settings.pistonFastMax3 = SPRB_PFASTMAX saveSettings() end
         pfmInp.Text = tostring(SPRB_PFASTMAX)
         setStatus("  Tam hizli en fazla: " .. SPRB_PFASTMAX .. " sn")
     end)
+    -- SPRB 62: piston acilis hizi ve sonda ikinci deneme secenekleri
+    SPRB_PSpeedOn = Settings.pistonSpeedOn == true
+    SPRB_PSpeedVal = math.clamp(tonumber(Settings.pistonSpeedVal) or 600, 0.1, 100000)
+    SPRB_PEndRetry = Settings.pistonEndRetry == true
+    local function psText() return "Piston açılış hızı: " .. (SPRB_PSpeedOn and ("Açık (" .. tostring(SPRB_PSpeedVal) .. ")") or "Kapalı") end
+    local function prText() return "Pistona sonda ikinci deneme: " .. (SPRB_PEndRetry and "Açık" or "Kapalı") end
+    makeBtn("SPRB_PSpeedToggle", psText(), buildBuildFrame, function()
+        SPRB_PSpeedOn = not SPRB_PSpeedOn
+        Settings.pistonSpeedOn = SPRB_PSpeedOn saveSettings()
+        local b = buildBuildFrame:FindFirstChild("SPRB_PSpeedToggle") if b then b.Text = psText() end
+        setStatus("  " .. psText())
+    end)
+    makeLabel("PISTON AÇILIŞ HIZI DEĞERİ (açıkken, örnek: 600)", buildBuildFrame)
+    local psvInp = makeInput("PistonSpeedValInput", "örnek: 600", buildBuildFrame)
+    psvInp.Text = tostring(SPRB_PSpeedVal)
+    psvInp.FocusLost:Connect(function()
+        local v = tonumber(((psvInp.Text or ""):gsub(",", ".")))   -- SPRB 85: dis parantez
+        if v then SPRB_PSpeedVal = math.clamp(v, 0.1, 100000) Settings.pistonSpeedVal = SPRB_PSpeedVal saveSettings() end
+        psvInp.Text = tostring(SPRB_PSpeedVal)
+        local b = buildBuildFrame:FindFirstChild("SPRB_PSpeedToggle") if b then b.Text = psText() end
+        setStatus("  Açılış hızı değeri: " .. tostring(SPRB_PSpeedVal))
+    end)
+    -- SPRB 63: piston ilk tur secenegi
+    SPRB_PFirstGroup = Settings.pistonFirstGroup == true
+    local function pfApply()
+        SPRB_PDIRECT = not SPRB_PFirstGroup
+        SPRB_PBATCH = SPRB_PFirstGroup and 5 or 10
+    end
+    pfApply()
+    local function pfText() return "Piston ilk tur: " .. (SPRB_PFirstGroup and "Gruplu 5'erli" or "Doğrudan") end
+    makeBtn("SPRB_PFirstToggle", pfText(), buildBuildFrame, function()
+        SPRB_PFirstGroup = not SPRB_PFirstGroup
+        Settings.pistonFirstGroup = SPRB_PFirstGroup saveSettings()
+        pfApply()
+        local b = buildBuildFrame:FindFirstChild("SPRB_PFirstToggle") if b then b.Text = pfText() end
+        setStatus("  " .. pfText())
+    end)
+    makeBtn("SPRB_PEndRetryToggle", prText(), buildBuildFrame, function()
+        SPRB_PEndRetry = not SPRB_PEndRetry
+        Settings.pistonEndRetry = SPRB_PEndRetry saveSettings()
+        local b = buildBuildFrame:FindFirstChild("SPRB_PEndRetryToggle") if b then b.Text = prText() end
+        setStatus("  " .. prText())
+    end)
+    -- SPRB 66: hazir ayarlar (30 Kasim denemelerine gore)
+    SPRB_PRESETS = {
+        {key = "onerilen", ad = "Önerilen (iyi ping)", acik = "ilk tur doğrudan, hız 600 açık, koyma sınırsız, boya 10000",
+         firstGroup = false, gap = 0.3, max = 20, speedOn = true, speedVal = 600, endRetry = false, placeMode = "off", placeVal = 700, paint = 10000},
+        {key = "kotuping", ad = "Kötü ping / FPS koru", acik = "ilk tur doğrudan, hız 600 açık, koyma otomatik, boya 2000",
+         firstGroup = false, gap = 0.3, max = 20, speedOn = true, speedVal = 600, endRetry = false, placeMode = "auto", placeVal = 700, paint = 2000},
+        {key = "eski", ad = "Eski (Yama 63, hız kapalı)", acik = "ilk tur doğrudan, hız kapalı, koyma sınırsız, boya 10000",
+         firstGroup = false, gap = 0.3, max = 20, speedOn = false, speedVal = 600, endRetry = false, placeMode = "off", placeVal = 700, paint = 10000},
+        -- SPRB 74: yavas / guvenli (koyma elle 700 blok/sn, boya 2000, sonda ikinci deneme acik)
+        {key = "yavas", ad = "Yavaş / güvenli", acik = "ilk tur doğrudan, hız 600 açık, koyma elle 700, boya 2000, sonda deneme açık",
+         firstGroup = false, gap = 0.3, max = 20, speedOn = true, speedVal = 600, endRetry = true, placeMode = "manual", placeVal = 700, paint = 2000},
+    }
+    SPRB_PresetMatch = function()
+        for _, p in ipairs(SPRB_PRESETS) do
+            if (SPRB_PFirstGroup == true) == p.firstGroup
+                and math.abs((tonumber(SPRB_PFASTGAP) or 0) - p.gap) < 1e-6
+                and math.abs((tonumber(SPRB_PFASTMAX) or 0) - p.max) < 1e-6
+                and (SPRB_PSpeedOn == true) == p.speedOn
+                and ((not p.speedOn) or math.abs((tonumber(SPRB_PSpeedVal) or 0) - p.speedVal) < 1e-6)
+                and (SPRB_PEndRetry == true) == p.endRetry
+                and (SPRB_PRMode or "off") == p.placeMode
+                and (p.placeMode ~= "manual" or SPRB_PRVal == p.placeVal)
+                and (tonumber(SPRB_PaintChunk) or 10000) == p.paint then
+                return p.key
+            end
+        end
+        return "ozel"
+    end
+    local function SPRB_applyPreset(p)
+        SPRB_PFirstGroup = p.firstGroup Settings.pistonFirstGroup = p.firstGroup pfApply()
+        SPRB_PFASTGAP = p.gap Settings.pistonFastGap3 = p.gap
+        SPRB_PFASTMAX = p.max Settings.pistonFastMax3 = p.max
+        SPRB_PSpeedOn = p.speedOn Settings.pistonSpeedOn = p.speedOn
+        SPRB_PSpeedVal = p.speedVal Settings.pistonSpeedVal = p.speedVal
+        SPRB_PEndRetry = p.endRetry Settings.pistonEndRetry = p.endRetry
+        SPRB_PRMode = p.placeMode Settings.placeRateMode = p.placeMode
+        SPRB_PRVal = p.placeVal Settings.placeRateVal = p.placeVal
+        SPRB_PaintChunk = p.paint Settings.paintChunk = p.paint
+        saveSettings()
+        pfgInp.Text = tostring(SPRB_PFASTGAP)
+        pfmInp.Text = tostring(SPRB_PFASTMAX)
+        psvInp.Text = tostring(SPRB_PSpeedVal)
+        prvInp.Text = tostring(SPRB_PRVal)
+        pcInp.Text = tostring(SPRB_PaintChunk)
+        local function setT(n, t) local b = buildBuildFrame:FindFirstChild(n) if b then b.Text = t end end
+        setT("SPRB_PSpeedToggle", psText())
+        setT("SPRB_PEndRetryToggle", prText())
+        setT("SPRB_PFirstToggle", pfText())
+        setT("SPRB_PlaceRateToggle", prmText())
+        setStatus("  Hazır ayar: " .. p.ad .. " (" .. p.acik .. ")")
+    end
+    makeLabel("HAZIR AYARLAR - tıkla, yukarıdaki ayarlar değişir", buildBuildFrame)
+    for i, p in ipairs(SPRB_PRESETS) do
+        makeBtn("SPRB_Preset" .. i, "Hazır ayar: " .. p.ad, buildBuildFrame, function() SPRB_applyPreset(p) end)
+    end
+    -- SPRB 71: bir kerelik: varsayilan hazir ayar "Kotu ping / FPS koru" (sonra kullanicinin secimi korunur)
+    if Settings.autoPreset71 ~= true then
+        Settings.autoPreset71 = true
+        pcall(function() SPRB_applyPreset(SPRB_PRESETS[2]) end)
+        pcall(saveSettings)
+    end
+    -- SPRB 67: TEST sekmesi icerigi: deneme dugmeleri butun ayarlari tek tusla yapar
+    -- SPRB 69: -1 secenegi: oyun / diger / atla (varsayilan oyun)
+    -- SPRB 70: -1 secenegi: acik tus (A/D) / eski MR.luk bicimi / atla (varsayilan acik tus). Yeni anahtar: eski kayit bir kez sifirlanir.
+    SPRB_SeatNoKeyMode = Settings.seatNoKeyMode70
+    if SPRB_SeatNoKeyMode ~= "acik" and SPRB_SeatNoKeyMode ~= "acikters" and SPRB_SeatNoKeyMode ~= "eski" and SPRB_SeatNoKeyMode ~= "atla" then SPRB_SeatNoKeyMode = "acik" end
+    SPRB_SeatNoKey = SPRB_SeatNoKeyMode ~= "atla"
+    SPRB_NkLabel = function(m)
+        if m == "acik" then return "1) AÇIK TUŞ (sol=D, sağ=A)" end
+        if m == "acikters" then return "1b) AÇIK TUŞ TERS (sol=A, sağ=D)" end
+        if m == "eski" then return "2) ESKİ MR.luk BİÇİMİ (tuşsuz, false/false)" end
+        if m == "atla" then return "ATLA" end
+        return tostring(m)
+    end
+    SPRB_NkLog = function(m)
+        if m == "acik" then return "acik tus Left=100 Right=97" end
+        if m == "acikters" then return "acik tus ters Left=97 Right=100" end
+        if m == "eski" then return "eski MR.luk bicimi false/false" end
+        if m == "oyun" then return "oyunun bicimi true/false" end
+        if m == "diger" then return "diger script bicimi false/true" end
+        return "atla"
+    end
+    SPRB_TESTS = {
+        {ad = "Deneme 1", preset = 1, nk = "acik", acik = "Önerilen, -1 açık tuş"},
+        {ad = "Deneme 2", preset = 1, nk = "eski", acik = "Önerilen, -1 eski MR.luk biçimi"},
+        {ad = "Deneme 3", preset = 2, nk = "acik", acik = "Kötü ping, -1 açık tuş"},
+        {ad = "Deneme 4", preset = 3, nk = "acik", acik = "Eski ayarlar, -1 açık tuş"},
+    }
+    SPRB_TestMatch = function()
+        local pk = SPRB_PresetMatch()
+        for _, t in ipairs(SPRB_TESTS) do
+            local p = SPRB_PRESETS[t.preset]
+            if p and p.key == pk and (SPRB_SeatNoKeyMode or "atla") == t.nk then return t.ad end
+        end
+        return "ozel"
+    end
+    do
+        local tf = SPRB_TestFrame or buildBuildFrame
+        local function nkText() return "-1 koltuk bağlantısı: " .. SPRB_NkLabel(SPRB_SeatNoKeyMode) end
+        local sumL
+        local function refresh()
+            local b = tf:FindFirstChild("SPRB_SeatNoKeyToggle") if b then b.Text = nkText() end
+            if sumL then
+                sumL.Text = "  Şu an: " .. tostring(SPRB_TestMatch()) .. " | hazır ayar: " .. tostring(SPRB_PresetMatch())
+                    .. " | -1: " .. SPRB_NkLabel(SPRB_SeatNoKeyMode)
+            end
+        end
+        makeLabel("TEST - bir denemeye bas, bütün ayarlar kendiliğinden yapılır", tf)
+        makeLabel("İzleyici v5'i elle açmayı unutma (ayrı script)", tf)
+        sumL = makeLabel("", tf)
+        for i, t in ipairs(SPRB_TESTS) do
+            makeBtn("SPRB_Test" .. i, t.ad .. ": " .. t.acik, tf, function()
+                local p = SPRB_PRESETS[t.preset]
+                if p then SPRB_applyPreset(p) end
+                SPRB_SeatNoKeyMode = t.nk
+                SPRB_SeatNoKey = t.nk ~= "atla"
+                Settings.seatNoKeyMode70 = SPRB_SeatNoKeyMode
+                saveSettings()
+                refresh()
+                setStatus("  " .. t.ad .. " hazır (" .. t.acik .. ") - BUILD'de dosyayı seç, Build'e bas")
+            end)
+        end
+        makeBtn("SPRB_SeatNoKeyToggle", nkText(), tf, function()
+            -- SPRB 70: acik -> eski -> acikters -> atla -> acik
+            local nx = {acik = "eski", eski = "acikters", acikters = "atla", atla = "acik"}
+            SPRB_SeatNoKeyMode = nx[SPRB_SeatNoKeyMode] or "acik"
+            SPRB_SeatNoKey = SPRB_SeatNoKeyMode ~= "atla"
+            Settings.seatNoKeyMode70 = SPRB_SeatNoKeyMode
+            saveSettings()
+            refresh()
+            setStatus("  " .. nkText())
+        end)
+        -- SPRB 68: yeniden yapistirma, yay ucu sirasi, sabitlemeyi guvenli kaldir
+        SPRB_Reweld = Settings.reweld68 ~= false
+        SPRB_TwoPartOld = Settings.twoPartOld68 == true
+        local function rwText() return "Yeniden yapıştırma: " .. (SPRB_Reweld and "AÇIK" or "KAPALI") end
+        local function tpText() return "Yay / bar / ip ucu sırası: " .. (SPRB_TwoPartOld and "ESKİ (ters)" or "OYUNUN SIRASI") end
+        makeBtn("SPRB_ReweldToggle", rwText(), tf, function()
+            SPRB_Reweld = not SPRB_Reweld
+            Settings.reweld68 = SPRB_Reweld
+            saveSettings()
+            local b = tf:FindFirstChild("SPRB_ReweldToggle") if b then b.Text = rwText() end
+            setStatus("  " .. rwText())
+        end)
+        makeBtn("SPRB_TwoPartToggle", tpText(), tf, function()
+            SPRB_TwoPartOld = not SPRB_TwoPartOld
+            Settings.twoPartOld68 = SPRB_TwoPartOld
+            saveSettings()
+            local b = tf:FindFirstChild("SPRB_TwoPartToggle") if b then b.Text = tpText() end
+            setStatus("  " .. tpText())
+        end)
+        makeBtn("SPRB_SafeUnanchor", "Sabitlemeyi güvenli kaldır", tf, function()
+            if isBuilding then setStatus("  Yapı sürerken kullanılamaz") return end
+            task.spawn(function()
+                local ok, err = pcall(function()
+                    local bl = workspace:FindFirstChild("Blocks")
+                    local plot = bl and bl:FindFirstChild(LocalPlayer.Name)
+                    if not plot then setStatus("  Arsa bulunamadı") return end
+                    local list, free = {}, 0
+                    for _, b in ipairs(plot:GetChildren()) do
+                        local pp = b:FindFirstChild("PPart")
+                        if pp then
+                            if pp.Anchored then list[#list + 1] = b else free = free + 1 end
+                        end
+                    end
+                    if #list == 0 then setStatus("  Sabit blok yok (" .. free .. " blok zaten serbest)") return end
+                    local ch = LocalPlayer.Character
+                    local pt = (ch and ch:FindFirstChild("PropertiesTool")) or LocalPlayer.Backpack:FindFirstChild("PropertiesTool")
+                    local rf = pt and pt:FindFirstChild("SetPropertieRF")
+                    if not rf then setStatus("  PropertiesTool bulunamadı") return end
+                    if ch and pt.Parent ~= ch then pt.Parent = ch task.wait(0.1) end
+                    rf:InvokeServer("Anchored", list)
+                    setStatus(string.format("  Sabitleme kaldırıldı: %d blok | zaten serbest (gönderilmedi): %d", #list, free))
+                    pcall(function()
+                        SPRB_Log(string.format("sabitleme kaldirildi (guvenli): %d blok | zaten serbest (gonderilmedi) %d", #list, free))
+                        SPRB_LogFlush()
+                    end)
+                end)
+                if not ok then setStatus("  Sabitleme kaldırılamadı: " .. tostring(err)) end
+            end)
+        end)
+        makeLabel("Bitince SPRB_log.txt ve SPRB_izleme.txt dosyalarını gönder", tf)
+        refresh()
+        SPRB_TestRefresh = refresh
+    end
 
 
     local PreviewBtn = makeBtn("PreviewBtn", "Preview", buildBuildFrame, function()
@@ -18590,14 +25392,14 @@ local function createUI()
         saveSettings()
     end)
 
-    -- SPRB: alet modu. Lexushub = orijinal (cantadan RF, varsayilan).
+    -- SPRB: alet modu. Standart = orijinal (cantadan RF, varsayilan).
     -- SoPeRa2 = equipAllTools ile aletleri ele alir.
-    SPRB_TOOL_MODE = (Settings.toolMode == "sopera") and "sopera" or "lexus"
+    SPRB_TOOL_MODE = (Settings.toolMode == "sopera") and "sopera" or "motor"
     local function toolModeText()
         return "Alet modu: " .. (SPRB_TOOL_MODE == "sopera" and "Ele al" or "Standart")
     end
     makeBtn("ToolModeToggle", toolModeText(), infFr, function()
-        SPRB_TOOL_MODE = (SPRB_TOOL_MODE == "sopera") and "lexus" or "sopera"
+        SPRB_TOOL_MODE = (SPRB_TOOL_MODE == "sopera") and "motor" or "sopera"
         Settings.toolMode = SPRB_TOOL_MODE
         local b = infFr:FindFirstChild("ToolModeToggle")
         if b then b.Text = toolModeText() end
@@ -18628,10 +25430,11 @@ local function createUI()
     shapeBlockDD.Text = shapeBlockName
     shapeBlockDD.TextColor3 = Colors.Text
 
-    local shapeFrameNames = {"sphere", "donut", "cube", "pyramid", "cylinder", "cone", "floors", "gear"}
+    local shapeFrameNames = {"sphere", "donut", "cube", "pyramid", "cylinder", "cone", "floors", "gear", "star", "tornado", "flower", "crystal", "tsunami"}
     local shapeFrames = {}
+    SPRB_W74S = shapeFrames   -- SPRB 74
 
-    local shapeTypes = {{name = "sphere", display = "küre"}, {name = "donut", display = "simit"}, {name = "cube", display = "küp"}, {name = "pyramid", display = "piramit"}, {name = "cylinder", display = "silindir"}, {name = "cone", display = "koni"}, {name = "floors", display = "katlar"}, {name = "gear", display = "dişli"}}
+    local shapeTypes = {{name = "sphere", display = "küre"}, {name = "donut", display = "simit"}, {name = "cube", display = "küp"}, {name = "pyramid", display = "piramit"}, {name = "cylinder", display = "silindir"}, {name = "cone", display = "koni"}, {name = "floors", display = "katlar"}, {name = "gear", display = "dişli"}, {name = "star", display = "yıldız kafesi"}, {name = "tornado", display = "tornado"}, {name = "flower", display = "çiçek"}, {name = "crystal", display = "kristal"}, {name = "tsunami", display = "tsunami"}}
     local shapeType = "sphere"
     local shapeFileInput = nil
     local sDD, _ = makeDropdown("ShapeTypeDD", function() return shapeTypes end, rainFr, function(nm)
@@ -18690,9 +25493,9 @@ local function createUI()
         local lay = Instance.new("UIListLayout")
         lay.Padding = UDim.new(0, 3)
         lay.Parent = fr
-        local getSz = makeNumInput("Size:", 5, 0.01, 999999, 1, fr)
-        local getLy = makeNumInput("Layers:", 1, 1, 999999, 1, fr)
-        local getBSz = makeNumInput("Block Size:", 4, 0.01, 999999, 1, fr)
+        local getSz = makeNumInput("Kenar uzunluğu:", 10, 0.5, 2000, 1, fr)
+        local getLy = makeNumInput("İçi dolu (1) / boş (0):", 0, 0, 1, 1, fr)
+        local getBSz = makeNumInput("Duvar kalınlığı:", 1, 0.1, 500, 0.5, fr)
         shapeFrames.cube = fr
         shapeFrames._cub = {getSz, getLy, getBSz}
     end
@@ -18724,7 +25527,7 @@ local function createUI()
         lay.Parent = fr
         local getR = makeNumInput("Radius:", 6, 0.01, 999999, 1, fr)
         local getH = makeNumInput("Height:", 10, 0.01, 999999, 1, fr)
-        local getSeg = makeNumInput("Segments:", 12, 3, 9999, 1, fr)
+        local getSeg = makeNumInput("Segments:", 0, 0, 9999, 1, fr)   -- SPRB 84: 0 = otomatik (puruzsuz)
         local getThick = makeNumInput("Thickness:", 0.2, 0.01, 999999, 0.1, fr)
         shapeFrames.cylinder = fr
         shapeFrames._cyl = {getR, getH, getSeg, getThick}
@@ -18890,13 +25693,64 @@ local function createUI()
         local lay = Instance.new("UIListLayout")
         lay.Padding = UDim.new(0, 3)
         lay.Parent = fr
-        local getGR = makeNumInput("Radius:", 10, 0.05, 5000, 1, fr)
-        local getGCube = makeNumInput("Cube Size:", 1, 0.1, 999999, 0.5, fr)
-        local getGToothLen = makeNumInput("Tooth Len Mul:", 2, 0.1, 999999, 0.1, fr)
-        local getGToothH = makeNumInput("Tooth H Mul:", 1.5, 0.1, 999999, 0.1, fr)
+        local getGR = makeNumInput("Yarıçap:", 10, 1, 2000, 1, fr)
+        local getGCube = makeNumInput("Diş sayısı:", 16, 4, 200, 1, fr)
+        local getGToothLen = makeNumInput("Diş boyu:", 2, 0.2, 200, 0.5, fr)
+        local getGToothH = makeNumInput("Kalınlık:", 1.5, 0.1, 200, 0.5, fr)
+        local getGHole = makeNumInput("Göbek deliği (0 = yok):", 1.5, 0, 500, 0.5, fr)
+        local getGSpk = makeNumInput("Kol sayısı (0 = dolu):", 5, 0, 24, 1, fr)
         shapeFrames.gear = fr
-        shapeFrames._gear = {getGR, getGCube, getGToothLen, getGToothH}
+        shapeFrames._gear = {getGR, getGCube, getGToothLen, getGToothH, getGHole, getGSpk}
     end
+
+    do   -- SPRB 83: yildiz kafesi
+        local fr = Instance.new("Frame")
+        fr.Size = UDim2.new(1, 0, 0, 0)
+        fr.BackgroundTransparency = 1
+        fr.AutomaticSize = Enum.AutomaticSize.Y
+        fr.Visible = false
+        fr.Parent = rainFr
+        local lay = Instance.new("UIListLayout")
+        lay.Padding = UDim.new(0, 3)
+        lay.Parent = fr
+        local getSR = makeNumInput("Boyut (yarıçap):", 10, 1, 500, 1, fr)
+        local getSK = makeNumInput("Uç uzunluğu (kat):", 1.8, 1.05, 5, 0.1, fr)
+        local getST = makeNumInput("Çubuk kalınlığı:", 0.5, 0.1, 20, 0.1, fr)
+        local getSB = makeNumInput("Taban (8 ya da 20 yüz):", 20, 8, 20, 12, fr)
+        local getSE = makeNumInput("İç çizgiler (1 açık, 0 kapalı):", 1, 0, 1, 1, fr)
+        shapeFrames.star = fr
+        shapeFrames._star = {getSR, getSK, getST, getSB, getSE}
+    end
+
+    -- SPRB 84: tornado, cicek, kristal ayar kutulari
+    local function frame84(name, defs)
+        local fr = Instance.new("Frame")
+        fr.Size = UDim2.new(1, 0, 0, 0)
+        fr.BackgroundTransparency = 1
+        fr.AutomaticSize = Enum.AutomaticSize.Y
+        fr.Visible = false
+        fr.Parent = rainFr
+        local lay = Instance.new("UIListLayout")
+        lay.Padding = UDim.new(0, 3)
+        lay.Parent = fr
+        local g = {}
+        for i, d in ipairs(defs) do g[i] = makeNumInput(d[1], d[2], d[3], d[4], d[5], fr) end
+        shapeFrames[name] = fr
+        shapeFrames["_" .. name] = g
+    end
+    frame84("tornado", {{"Alt yarıçap:", 2, 0.2, 500, 0.5}, {"Üst yarıçap:", 14, 0.5, 1000, 1}, {"Yükseklik:", 40, 1, 2000, 2},
+        {"Kat sayısı:", 22, 3, 200, 1}, {"Burulma (derece/kat):", 14, -90, 90, 2}, {"Kol sayısı (0 = dolu):", 0, 0, 16, 1},
+        {"Eğilme:", 3, -100, 100, 1}, {"Kalınlık:", 0.4, 0.05, 50, 0.1}})
+    frame84("flower", {{"Yaprak sayısı:", 10, 3, 100, 1}, {"Kat sayısı:", 2, 1, 12, 1}, {"Yaprak boyu:", 8, 1, 500, 1},
+        {"Yaprak eni:", 3, 0.3, 200, 0.5}, {"Açılma açısı (derece):", 15, -60, 89, 5}, {"Göbek yarıçapı:", 1.6, 0.2, 200, 0.2},
+        {"Kalınlık:", 0.4, 0.05, 50, 0.1}})
+    frame84("crystal", {{"Kol sayısı:", 8, 1, 100, 1}, {"Kol boyu:", 10, 1, 500, 1}, {"Kol kalınlığı:", 1.2, 0.2, 100, 0.2},
+        {"Uç sivriliği (0-1):", 0.3, 0.05, 0.9, 0.05}, {"Rastgelelik (0-1):", 0.6, 0, 1, 0.1}, {"Tohum:", 1, 1, 9999, 1},
+        {"Taban (1 açık, 0 kapalı):", 1, 0, 1, 1}})
+    -- SPRB 85: tsunami
+    frame84("tsunami", {{"Genişlik:", 113, 4, 2000, 1}, {"Derinlik:", 95, 4, 2000, 1}, {"Yükseklik:", 40, 1, 2000, 1},
+        {"Duvar kalınlığı:", 3, 0.2, 50, 0.5}, {"Kavis (1 = düz):", 1.55, 0.3, 6, 0.05}, {"Kavis parça sayısı:", 5, 1, 200, 1},
+        {"İçi dolu (1) / boş (0):", 1, 0, 1, 1}, {"Köşe direği (1 açık, 0 kapalı):", 1, 0, 1, 1}})
 
     for _, sn in ipairs(shapeFrameNames) do
         local f = shapeFrames[sn]
@@ -18950,10 +25804,14 @@ local function createUI()
             local Rring = R * sinLat
 
 
-            local ringN = math.max(3, math.floor(seg * 2 * sinLat))
+            -- SPRB 84: genislik bandin ekvatora yakin kenarina gore (ucgen bosluklar kapanir)
+            local ringN = math.max(3, math.ceil(seg * 2 * sinLat))
             local lonStep = 2 * math.pi / ringN
-            local bandH = 2 * R * math.sin(latStep / 2) * 1.05
-            local bandW = 2 * Rring * math.sin(lonStep / 2) * 1.05
+            local Ro = R + thick / 2
+            local edge = math.max(math.sin(lat - latStep / 2), math.sin(lat + latStep / 2))
+            if lat - latStep / 2 < math.pi / 2 and lat + latStep / 2 > math.pi / 2 then edge = 1 end
+            local bandH = 2 * Ro * math.tan(latStep / 2) * 1.03
+            local bandW = 2 * Ro * edge * math.tan(lonStep / 2) * 1.03
 
             for j = 0, ringN - 1 do
                 local lon = j * lonStep
@@ -18974,7 +25832,7 @@ local function createUI()
         end
 
 
-        local poleSize = v3Str(Vector3.new(R * latStep * 1.1, R * latStep * 1.1, thick))
+        local poleSize = v3Str(Vector3.new(2 * (R + thick) * math.sin(latStep / 2) * 1.45, 2 * (R + thick) * math.sin(latStep / 2) * 1.45, thick))
         table.insert(entries, {
             CFrame = cfStr(CFrame.new(0, R, 0) * CFrame.Angles(math.pi/2, 0, 0)),
             Size = poleSize, Anchored = true, CanCollide = false, Transparency = 0, ShowShadow = true
@@ -18994,8 +25852,7 @@ local function createUI()
         local Nm = math.floor(shapeFrames._don[3]())
         local nm = math.floor(shapeFrames._don[4]())
         local thick = shapeFrames._don[5]()
-        local majorArc = 2 * Rm * math.sin(math.pi / Nm) * 1.08
-        local minorArc = 2 * rm * math.sin(math.pi / nm) * 1.08
+        local minorArc = 2 * (rm + thick / 2) * math.tan(math.pi / nm) * 1.03   -- SPRB 84
         for i = 1, Nm do
             local u = (i * 2 * math.pi) / Nm
             local cosU, sinU = math.cos(u), math.sin(u)
@@ -19008,6 +25865,9 @@ local function createUI()
                 local pos = center + norm * rm
                 local rightV = tanM:Cross(norm).Unit
                 local cf = CFrame.fromMatrix(pos, rightV, tanM, norm)
+                local cmax = math.max(math.cos(v - math.pi / nm), math.cos(v + math.pi / nm))
+                if math.abs(((v + math.pi) % (2 * math.pi)) - math.pi) < math.pi / nm then cmax = 1 end
+                local majorArc = 2 * (Rm + (rm + thick / 2) * cmax) * math.tan(math.pi / Nm) * 1.03   -- SPRB 84: bosluksuz
                 table.insert(entries, {
                     CFrame = cfStr(cf),
                     Size = v3Str(Vector3.new(minorArc, majorArc, thick)),
@@ -19021,11 +25881,24 @@ local function createUI()
         return entries
     end
 
-    local function genCube()
+    local function genCube()   -- SPRB 84: gercek kup (dolu: 1 parca, bos: 6 duvar)
         local entries = {}
-        local sz = math.floor(shapeFrames._cub[1]())
-        local layers = math.floor(shapeFrames._cub[2]())
-        local bsz = shapeFrames._cub[3]()
+        local L = shapeFrames._cub[1]()
+        local solid = shapeFrames._cub[2]() >= 0.5
+        local t = math.min(shapeFrames._cub[3](), L / 2)
+        local function add(pos, size)
+            table.insert(entries, {CFrame = cfStr(CFrame.new(pos)), Size = v3Str(size), Anchored = true, CanCollide = true, Transparency = 0, ShowShadow = true})
+        end
+        if solid then
+            add(Vector3.new(0, 0, 0), Vector3.new(L, L, L))
+        else
+            local h = (L - t) / 2
+            add(Vector3.new(0, -h, 0), Vector3.new(L, t, L)) add(Vector3.new(0, h, 0), Vector3.new(L, t, L))
+            add(Vector3.new(-h, 0, 0), Vector3.new(t, L - 2 * t, L)) add(Vector3.new(h, 0, 0), Vector3.new(t, L - 2 * t, L))
+            add(Vector3.new(0, 0, -h), Vector3.new(L - 2 * t, L - 2 * t, t)) add(Vector3.new(0, 0, h), Vector3.new(L - 2 * t, L - 2 * t, t))
+        end
+        if true then return entries end
+        local sz, layers, bsz = 0, 0, 1
         local half = (sz + 1) / 2
         for x = 1, sz do for y = 1, layers do for z = 1, sz do
             if x==1 or x==sz or y==1 or y==layers or z==1 or z==sz then
@@ -19075,8 +25948,9 @@ local function createUI()
         local H = shapeFrames._cyl[2]()
         local seg = math.floor(shapeFrames._cyl[3]())
         local thick = shapeFrames._cyl[4]()
+        if seg < 3 then seg = math.clamp(math.ceil(2 * math.pi * R / 1.0), 16, 360) end   -- SPRB 84: otomatik, ~1 stud genislik
         local stp = 2 * math.pi / seg
-        local pw = 2 * R * math.sin(stp / 2) * 1.08
+        local pw = 2 * (R + thick / 2) * math.tan(stp / 2) * 1.01   -- koseler kapanir
         local ph = H
         for j = 1, seg do
             local angle = (j * 2 * math.pi) / seg
@@ -19214,6 +26088,46 @@ local function createUI()
 
     local function genGear()
         local entries = {}
+        do   -- SPRB 84: gercek disli: dis halka + gobek + kollar + incelen disler
+            local R = shapeFrames._gear[1]()
+            local nT = math.max(4, math.floor(shapeFrames._gear[2]() + 0.5))
+            local tl = shapeFrames._gear[3]()
+            local T = shapeFrames._gear[4]()
+            local hole = shapeFrames._gear[5]()
+            local spokes = math.floor(shapeFrames._gear[6]() + 0.5)
+            local up = Vector3.new(0, 1, 0)
+            local function add(cf, size) table.insert(entries, {CFrame = cfStr(cf), Size = v3Str(size), Anchored = true, CanCollide = false, Transparency = 0, ShowShadow = true}) end
+            local function radial(a, r, size)   -- X teget, Y yukari, Z disari
+                local n = Vector3.new(math.cos(a), 0, math.sin(a))
+                add(CFrame.fromMatrix(n * r, up:Cross(n).Unit, up), size)
+            end
+            local function annulus(r0, r1, segs, th)
+                local st = 2 * math.pi / segs
+                for i = 0, segs - 1 do radial(i * st, (r0 + r1) / 2, Vector3.new(2 * r1 * math.tan(st / 2) * 1.02, th, r1 - r0)) end
+            end
+            local rin = spokes > 0 and R * 0.72 or 0
+            local hubR = math.max(hole + R * 0.12, R * 0.22)
+            if spokes > 0 then
+                annulus(rin, R, math.max(16, nT * 2), T)
+                if hole > 0 then annulus(hole, hubR, 16, T) else
+                    add(CFrame.new(0, 0, 0), Vector3.new(hubR * 1.85, T, hubR * 1.85))
+                    add(CFrame.Angles(0, math.pi / 4, 0), Vector3.new(hubR * 1.85, T, hubR * 1.85))
+                end
+                for k = 0, spokes - 1 do
+                    local a = k * 2 * math.pi / spokes
+                    radial(a, (hubR + rin) / 2, Vector3.new(R * 0.13, T * 0.8, (rin - hubR) + R * 0.06))
+                end
+            else
+                annulus(math.max(hole, 0.001), R, math.max(16, nT * 2), T)
+            end
+            local pitch = 2 * math.pi * R / nT
+            for i = 0, nT - 1 do
+                local a = (i + 0.5) * 2 * math.pi / nT
+                radial(a, R + tl * 0.28 - 0.02, Vector3.new(pitch * 0.5, T, tl * 0.56 + 0.04))
+                radial(a, R + tl * 0.78, Vector3.new(pitch * 0.3, T, tl * 0.44 + 0.02))
+            end
+            return entries
+        end
         local Radius = shapeFrames._gear[1]()
         local CubeSize = shapeFrames._gear[2]()
         local ToothLengthMultiplier = shapeFrames._gear[3]()
@@ -19308,6 +26222,221 @@ local function createUI()
         return entries
     end
 
+    -- SPRB 84: tornado / cicek / kristal
+    local function E84(cf, size)
+        return {CFrame = cfStr(cf), Size = v3Str(size), Anchored = true, CanCollide = false, Transparency = 0, ShowShadow = true}
+    end
+    local function genTornado()
+        local e, g = {}, shapeFrames._tornado
+        local r0, r1, H = g[1](), g[2](), g[3]()
+        local rings = math.max(3, math.floor(g[4]() + 0.5))
+        local twist = math.rad(g[5]())
+        local arms = math.floor(g[6]() + 0.5)
+        local lean, T = g[7](), g[8]()
+        local dy = H / rings
+        local up = Vector3.new(0, 1, 0)
+        for k = 0, rings - 1 do
+            local t = (k + 0.5) / rings
+            local r = r0 + (r1 - r0) * t ^ 1.6
+            local cx = lean * math.sin(math.pi * t)
+            local seg = math.clamp(math.ceil(2 * math.pi * r / 1.6), 8, 240)
+            local w = 2 * (r + T / 2) * math.tan(math.pi / seg) * 1.02
+            for j = 0, seg - 1 do
+                local a = 2 * math.pi * j / seg + k * twist
+                local keep = true
+                if arms > 0 then   -- sarmal seritler: her kol kat kat yukari dogru doner, aralar bos
+                    local ph = (arms * (2 * math.pi * j / seg) / (2 * math.pi) + k * 0.06) % 1
+                    keep = ph < 0.55
+                end
+                if keep then
+                    local n = Vector3.new(math.cos(a), 0, math.sin(a))
+                    table.insert(e, E84(CFrame.fromMatrix(Vector3.new(cx, t * H, 0) + n * r, up:Cross(n).Unit, up), Vector3.new(w, dy * 1.04, T)))
+                end
+            end
+        end
+        return e
+    end
+    local function genFlower()
+        local e, g = {}, shapeFrames._flower
+        local np = math.max(3, math.floor(g[1]() + 0.5))
+        local layers = math.max(1, math.floor(g[2]() + 0.5))
+        local L, Wd = g[3](), g[4]()
+        local lift = math.rad(g[5]())
+        local hub, T = g[6](), g[7]()
+        local up = Vector3.new(0, 1, 0)
+        -- gobek: iki kare (sekizgen gorunum)
+        table.insert(e, E84(CFrame.new(0, T, 0), Vector3.new(hub * 1.85, T * 2.5, hub * 1.85)))
+        table.insert(e, E84(CFrame.new(0, T, 0) * CFrame.Angles(0, math.pi / 4, 0), Vector3.new(hub * 1.85, T * 2.5, hub * 1.85)))
+        local segs = 9
+        for ly = 0, layers - 1 do
+            local Ll = L * (1 - 0.16 * ly)
+            local lt = lift + math.rad(14) * ly
+            local off = (math.pi / np) * ly
+            for p = 0, np - 1 do
+                local a = 2 * math.pi * p / np + off
+                local d = Vector3.new(math.cos(a), 0, math.sin(a))
+                local f = (d * math.cos(lt) + up * math.sin(lt)).Unit
+                local side = up:Cross(d).Unit
+                local nrm = f:Cross(side).Unit
+                for s = 0, segs - 1 do
+                    local t = (s + 0.5) / segs
+                    local w = Wd * math.sin(math.pi * t) ^ 0.8 + T
+                    local pos = d * (hub * 0.9) + f * (Ll * t) + up * (T * (0.5 + ly * 0.6))
+                    table.insert(e, E84(CFrame.fromMatrix(pos, side, nrm), Vector3.new(w, T, Ll / segs * 1.08)))
+                end
+            end
+        end
+        return e
+    end
+    -- SPRB 85: tsunami. Yerel duzen: kose (+W/2, +D/2); alt duvar z = +D/2 boyunca, sag duvar x = +W/2 boyunca.
+    local function genTsunami()
+        local e, g = {}, shapeFrames._tsunami
+        local W, D, H, T = math.max(1, g[1]()), math.max(1, g[2]()), math.max(0.2, g[3]()), math.max(0.1, g[4]())
+        local k = math.clamp(g[5](), 0.3, 6)
+        local N = math.max(1, math.floor(g[6]() + 0.5))
+        local dolu, direk = g[7]() >= 0.5, g[8]() >= 0.5
+        local function P(u, v) return Vector3.new(W / 2 - u, H / 2, D / 2 - v) end
+        local function egri(u) return D * (1 - math.clamp(u / W, 0, 1)) ^ k end
+        -- alt ve sag duvar
+        table.insert(e, E84(CFrame.new(0, H / 2, D / 2 - T / 2), Vector3.new(W, H, T)))
+        table.insert(e, E84(CFrame.new(W / 2 - T / 2, H / 2, 0), Vector3.new(T, H, D)))
+        -- kavisli yuz: egriyi ince orneklenip esit uzunlukta N parcaya bolunur (dik kisim da duzgun parcalanir)
+        local ornek, uz = {}, {0}
+        local M = 600
+        for i = 0, M do local u = W * i / M ornek[#ornek + 1] = P(u, egri(u)) end
+        for i = 2, #ornek do uz[i] = uz[i - 1] + (ornek[i] - ornek[i - 1]).Magnitude end
+        local top = uz[#uz]
+        local noktalar, j = {ornek[1]}, 1
+        for s = 1, N do
+            local hedef = top * s / N
+            while j < #ornek and uz[j + 1] < hedef do j = j + 1 end
+            noktalar[#noktalar + 1] = ornek[math.min(j + 1, #ornek)]
+        end
+        for i = 1, #noktalar - 1 do
+            local a, b = noktalar[i], noktalar[i + 1]
+            local d = Vector3.new(b.X - a.X, 0, b.Z - a.Z)
+            local L = d.Magnitude
+            if L > 1e-3 then
+                -- parca uclari ust uste biner (T kadar) ki kirilma noktalarinda bosluk kalmasin
+                table.insert(e, E84(CFrame.fromMatrix((a + b) / 2, d.Unit, Vector3.new(0, 1, 0)), Vector3.new(L + T, H, T)))
+            end
+        end
+        -- kose diregi: kavisli yuzun sag duvara degdigi tepe kosesi
+        if direk then
+            table.insert(e, E84(CFrame.new(W / 2 - T * 0.6, H / 2, -D / 2 + T * 0.6), Vector3.new(T * 1.2, H, T * 1.2)))
+        end
+        -- ici dolu: genislik boyunca dilimler; her dilimin boyu dilimin dar ucundaki egri kadar (yuzun disina tasmaz)
+        if dolu then
+            local dilim = math.max(1, W / 60)
+            local n = math.max(1, math.ceil(W / dilim))
+            for i = 0, n - 1 do
+                local u0, u1 = W * i / n, W * (i + 1) / n
+                local v = egri(u1) + T / 2
+                if v > T * 0.5 then
+                    v = math.min(v, D)
+                    table.insert(e, E84(CFrame.new(W / 2 - (u0 + u1) / 2, H / 2, D / 2 - v / 2), Vector3.new(u1 - u0, H, v)))
+                end
+            end
+        end
+        return e
+    end
+    local function genCrystal()
+        local e, g = {}, shapeFrames._crystal
+        local arms = math.max(1, math.floor(g[1]() + 0.5))
+        local L, rad = g[2](), g[3]()
+        local sharp = math.clamp(g[4](), 0.05, 0.9)
+        local rnd = math.clamp(g[5](), 0, 1)
+        local rng = Random.new(math.floor(g[6]()))
+        local base = g[7]() >= 0.5
+        local function prism(origin, f, len, r)   -- alti koseli dolu prizma: 3 kutu (0/60/120 derece)
+            local helper = math.abs(f.Y) > 0.95 and Vector3.new(1, 0, 0) or Vector3.new(0, 1, 0)
+            local rx = helper:Cross(f).Unit
+            local ry = f:Cross(rx).Unit
+            for k = 0, 2 do
+                local a = k * math.pi / 3
+                local vx = rx * math.cos(a) + ry * math.sin(a)
+                local vy = f:Cross(vx).Unit
+                table.insert(e, E84(CFrame.fromMatrix(origin + f * (len / 2), vx, vy), Vector3.new(2 * r * math.tan(math.pi / 6), 2 * r, len)))
+            end
+        end
+        local dirs = {Vector3.new(0, 1, 0)}
+        for i = 0, arms - 2 do
+            local y = 0.35 + 0.6 * (i + 0.5) / math.max(1, arms - 1)
+            local a = i * 2.39996
+            local s = math.sqrt(1 - y * y)
+            dirs[#dirs + 1] = Vector3.new(s * math.cos(a), y, s * math.sin(a))
+        end
+        for _, d in ipairs(dirs) do
+            local dd = d + Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.5, 0.5), rng:NextNumber(-1, 1)) * (0.3 * rnd)
+            dd = Vector3.new(dd.X, math.abs(dd.Y) + 0.1, dd.Z).Unit
+            local Ln = L * (1 + rnd * rng:NextNumber(-0.4, 0.3))
+            local r = rad * (1 + rnd * rng:NextNumber(-0.3, 0.2))
+            local body = Ln * (1 - sharp)
+            prism(Vector3.new(0, 0, 0), dd, body, r)
+            local steps = 4
+            local tipL = Ln * sharp
+            for s = 0, steps - 1 do
+                local rr = r * (1 - (s + 0.5) / steps) + 0.05
+                prism(dd * (body + tipL * s / steps), dd, tipL / steps * 1.05, rr)
+            end
+        end
+        if base then table.insert(e, E84(CFrame.new(0, -rad * 0.4, 0), Vector3.new(L * 0.9, rad * 0.8, L * 0.9))) end
+        return e
+    end
+
+    -- SPRB 83: yildiz kafesi: 8 ya da 20 yuzlu tabanin her yuzunden sivri uc cikar, kenarlar cubuklarla cizilir
+    local function genStar()
+        local entries = {}
+        local R = shapeFrames._star[1]()
+        local K = shapeFrames._star[2]()
+        local T = shapeFrames._star[3]()
+        local base = (shapeFrames._star[4]() >= 14) and 20 or 8
+        local inner = shapeFrames._star[5]() >= 0.5
+        local V = {}
+        if base == 8 then
+            V = {Vector3.new(1, 0, 0), Vector3.new(-1, 0, 0), Vector3.new(0, 1, 0), Vector3.new(0, -1, 0), Vector3.new(0, 0, 1), Vector3.new(0, 0, -1)}
+        else
+            local f = (1 + math.sqrt(5)) / 2
+            for _, a in ipairs({-1, 1}) do
+                for _, b in ipairs({-1, 1}) do
+                    V[#V + 1] = Vector3.new(0, a, b * f) V[#V + 1] = Vector3.new(a, b * f, 0) V[#V + 1] = Vector3.new(a * f, 0, b)
+                end
+            end
+        end
+        for i, v in ipairs(V) do V[i] = v.Unit * R end
+        -- kenar: en kisa uzaklik
+        local emin = math.huge
+        for i = 1, #V do for j = i + 1, #V do emin = math.min(emin, (V[i] - V[j]).Magnitude) end end
+        local function adj(i, j) return math.abs((V[i] - V[j]).Magnitude - emin) < emin * 0.01 end
+        local function rod(a, b)
+            local d = b - a
+            local len = d.Magnitude
+            if len < 1e-4 then return end
+            local fwd = d.Unit
+            local up = math.abs(fwd.Y) > 0.95 and Vector3.new(1, 0, 0) or Vector3.new(0, 1, 0)
+            local right = up:Cross(fwd).Unit
+            up = fwd:Cross(right).Unit
+            local cf = CFrame.fromMatrix((a + b) / 2, right, up)   -- SPRB 85: sag elli
+            table.insert(entries, {CFrame = cfStr(cf), Size = v3Str(Vector3.new(T, T, len + T)), Anchored = true, CanCollide = false, Transparency = 0, ShowShadow = true})
+        end
+        if inner then
+            for i = 1, #V do for j = i + 1, #V do if adj(i, j) then rod(V[i], V[j]) end end end
+        end
+        for i = 1, #V do
+            for j = i + 1, #V do
+                if adj(i, j) then
+                    for k = j + 1, #V do
+                        if adj(i, k) and adj(j, k) then
+                            local tip = ((V[i] + V[j] + V[k]) / 3).Unit * R * K
+                            rod(tip, V[i]) rod(tip, V[j]) rod(tip, V[k])
+                        end
+                    end
+                end
+            end
+        end
+        return entries
+    end
+
     local function genEntries()
         local st = _SG.shapeType or shapeType
         local entries
@@ -19319,6 +26448,11 @@ local function createUI()
         elseif st == "cone" then entries = genCone()
         elseif st == "floors" then entries = genFloors()
         elseif st == "gear" then entries = genGear()
+        elseif st == "star" then entries = genStar()
+        elseif st == "tornado" then entries = genTornado()
+        elseif st == "flower" then entries = genFlower()
+        elseif st == "crystal" then entries = genCrystal()
+        elseif st == "tsunami" then entries = genTsunami()
         elseif st == "solid" then entries = genSolid()
         end
         entries = entries or {}
@@ -19507,7 +26641,7 @@ local function createUI()
         if SPRB_ShapeFitMsg then SPRB_PendingLog = SPRB_ShapeFitMsg SPRB_ShapeFitMsg = nil end
         -- SPRB: sekil dosyaya kaydedilmiyor, dogrudan kuruluyor
         setStatus("  Building shape (" .. #entries .. " blocks)...")
-        if SPRB_BUILD_ENGINE == "lexus" then
+        if SPRB_BUILD_ENGINE == "motor" then
             INF_BLOCKS_ENABLED = Settings.infBlockEnabled and true or false
             LoadBlocksToWorkspace(buildData, nil, INF_BLOCKS_ENABLED)
         elseif SPRB_RunBuild then
@@ -19725,13 +26859,6 @@ local function createUI()
         end
     )
 
-    makeSlider("PrevTrans", 0, 100, math.floor(Settings.previewTransparency * 100 + 0.5), guiSubFr, "Preview Transparency",
-        function(v) return math.floor(v + 0.5) .. "%" end,
-        function(v)
-            Settings.previewTransparency = v / 100
-            saveSettings()
-        end
-    )
 
     makeBtn("MobileModeBtn", "Mobil mod: " .. (Settings.mobileMode and "Açık" or "Kapalı"), guiSubFr, function()
         Settings.mobileMode = not Settings.mobileMode
@@ -19853,7 +26980,6 @@ local function createUI()
         return b
     end
 
-    makeStToggleBtn("autoPreview", "Auto Preview", buildSubFr)
     makeStToggleBtn("showBlockCounts", "Show Block Counts", buildSubFr)
 
 
@@ -19923,6 +27049,12 @@ local function createUI()
     T1btn.MouseButton1Click:Connect(function() switchTab(T1frame) end)
     T2btn.MouseButton1Click:Connect(function() switchTab(T2frame) end)
     T4btn.MouseButton1Click:Connect(function() switchTab(T4frame) end)
+    if SPRB_TestBtn and SPRB_TestFrame then
+        SPRB_TestBtn.MouseButton1Click:Connect(function()
+            switchTab(SPRB_TestFrame)
+            if SPRB_TestRefresh then pcall(SPRB_TestRefresh) end
+        end)
+    end
 
     do
     local dragging = false
@@ -20082,14 +27214,28 @@ local function createUI()
     end)
     end
 
+    -- SPRB 74: yeni arayuz. Kurulamazsa eski arayuz acilir.
+    SPRB_UI74OK = false
+    if SPRB_UI74_Create then
+        local okU, errU = pcall(SPRB_UI74_Create, ScreenGui)
+        SPRB_UI74OK = okU
+        if not okU then
+            pcall(function() warn("Mr.Luk yeni arayuz kurulamadi: " .. tostring(errU)) end)
+            pcall(function() SPRB_PendingLog = "yeni arayuz kurulamadi, eski arayuz acildi: " .. tostring(errU) end)
+            pcall(function() local r = ScreenGui:FindFirstChild("M74_Root") if r then r:Destroy() end end)
+            pcall(function() local o = ScreenGui:FindFirstChild("M74_Open") if o then o:Destroy() end end)
+        end
+    end
     OpenBtn = createOpenButton(ScreenGui, Colors.Text)
     bindWindowButtons(CloseBtn, OpenBtn, showGUI, hideGUI)
 
     pcall(function() ScreenGui.Parent = game:GetService("CoreGui") end)
     if not ScreenGui.Parent then ScreenGui.Parent = safeWaitChild(LocalPlayer, "PlayerGui", 10) end
 
-    showGUI()
-    task.delay(0.35, function() applyWindowBackground(MainFrame) end)
+    if not SPRB_UI74OK then
+        showGUI()
+        task.delay(0.35, function() applyWindowBackground(MainFrame) end)
+    end
 
     return ScreenGui
 end
