@@ -1,0 +1,342 @@
+--[[ SPRB_MiniDup.lua  -- BAGIMSIZ dup testi (otobuild'den ayri)
+     Amac: dup cekirdegini tek basina dogrulamak. Ag uzerinden KOD yuklemez.
+     Akis: ITEM'i HEDEF kadar kopya BIRIKENE kadar cogalt -> hepsi bitince gercek bir satira TASI -> unanchor.
+     Kullanim: calistir -> "BASLA" butonu -> bitince SPRB_minidup.txt'yi bana at.
+     Ayar: asagidaki ITEM ve HEDEF.
+]]--
+local ITEM  = "Portal"   -- test edilecek esya
+local HEDEF = 13         -- kac kopya biriksin (sahip > =2 olmali)
+
+-- ===== HIZ AYARLARI: degerleri degistirip en hizli+saglam halini bul =====
+local CFG = {
+    PWAIT       = 0.80,   -- blok gorunene kadar EN FAZLA bekleme (sn). dusur=hizli, cok dusurursen kacirir (1.2 -> 0.8)
+    POLL        = 0.04,   -- gorunme kontrol araligi (sn)
+    PLACE_GAP   = 0.03,   -- staging bloklari koyarken aradaki bekleme
+    MIRROR_WAIT = 0.00,   -- mirror sonrasi ekstra bekleme (poll zaten var)
+    STEP        = 0.20,   -- ORIJINAL RITIM: adimlar arasi sabit bekleme (koy->mirror->sil->reset). poll yerine bu.
+    EQUIP_WAIT  = 0.02,   -- equip() icindeki bekleme (0.08 -> 0.04 -> 0.02). tool gecisi bu kadar bekler
+    SWITCH_WAIT = 0.02,   -- alet al/birak beklemesi (reset tetigi) (0.08 -> 0.03 -> 0.02)
+    DEL_GAP     = 0.03,   -- silme aralari
+    MOVE_GAP    = 0.03,   -- tasimada bloklar arasi bekleme
+    N_MODE      = "half", -- parti boyu: "half"=floor(sahip/2) [guvenli], "full"=sahip (2N<=sahip sarti icin riskli), ya da sayi (orn 4)
+    USE_SWITCH  = true,   -- her turda alet al/birak yapilsin mi (reset icin). false deneyebilirsin (daha hizli, reset tutmayabilir)
+    SETTLE      = 0.40,   -- commit (BuildingTool re-equip) sonrasi bekleme (1.2 -> 0.4; sondaki ~2.4 sn -> ~0.8)
+    DETECT_MARGIN = 0.40, -- (yeni) disaridaki kopya esigi: derinlik < STAGE - bu. MIRROR_OFF(0.8)'den KUCUK olmali
+    MIRROR_REF  = "centroid",-- mirror referansi: "centroid"=4 blogun ortasi (manueldeki gibi, bos tur azaltir) / "first"=origs[1] (eski)
+    DUP_ONLY_DEFICIT = false, -- SADECE eksigi kopyala (HEDEF - sahip). false = HEDEF kadar
+    WAIT_RESET  = true,   -- her tur basinda Used dusene kadar bekle (basarisiz turu azaltir)
+    MAX_TUR     = 30,
+    -- ===== VARYASYONLAR (hiz) =====
+    PLACE_PARALLEL = true,  -- 4 blogu AYNI ANDA ate (task.spawn). yakalama (WAIT_ORIGS + MIRROR_RETRY) ile artik guvenli
+    DEL_PARALLEL = true,    -- (yeni) orijinalleri AYNI ANDA sil (silme koymaya yetissin)
+    PAR_GAP     = 0.005,  -- paralel ate arasi minik bekleme (0 = hepsi birden)
+    WAIT_ORIGS  = true,   -- mirror'dan ONCE N orijinal arsada belirene kadar bekle (mirror sayamadan atmasin)
+    WAIT_COPIES = true,   -- silmeden ONCE N kopya disari cikana kadar bekle (silme kopyaya yetissin)
+    -- ===== MIRROR TEKRARI: mirror koymaya yetisemediyse ucuza tekrar =====
+    MIRROR_RETRY = 3,     -- (yeni) kopya cikmazsa ayni turda mirror'u en fazla bu kadar tekrar ate
+    RETRY_WAIT  = 0.25,   -- her mirror denemesinden sonra kopya icin bekleme (0.40 -> 0.25; bos tur ucuzlar)
+}
+
+local Players = game:GetService("Players")
+local LP = Players.LocalPlayer
+local OUT = "SPRB_minidup.txt"
+local stopBuild = false   -- DURDUR tusu bunu true yapar
+-- tool-gecis sayaci (equip basina sure)
+local swN, swLast, swMin, swSum = 0, nil, math.huge, 0
+
+local buf, t0 = {}, os.clock()
+local function stamp() return string.format("%7.3f", os.clock() - t0) end
+local function L(s) buf[#buf + 1] = "[" .. stamp() .. "] " .. tostring(s); pcall(function() writefile(OUT, table.concat(buf, "\n")) end) end
+local function notify(t) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "MiniDup", Text = tostring(t), Duration = 3}) end) end
+
+-- ---- yardimcilar ----
+local function Data() return LP:FindFirstChild("Data") end
+local function owned() local d = Data(); local e = d and d:FindFirstChild(ITEM); return (e and tonumber(e.Value)) or 0 end
+local function usedOf()
+    local d = Data(); local e = d and d:FindFirstChild(ITEM); if not e then return "?" end
+    local u = e:FindFirstChild("Used"); if u then return tostring(u.Value) end
+    local a = e:GetAttribute("Used"); return a ~= nil and tostring(a) or "?"
+end
+local function myFolder()
+    local b = workspace:FindFirstChild("Blocks"); if not b then return nil end
+    return b:FindFirstChild(LP.Name) or b:FindFirstChild(tostring(LP.UserId))
+end
+local function findZone()
+    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    local p = hrp and hrp.Position or Vector3.new()
+    local best, bestD
+    for _, o in ipairs(workspace:GetChildren()) do
+        if o:IsA("BasePart") and #o.Name >= 4 and o.Name:sub(-4) == "Zone" then
+            local d = (o.Position - p).Magnitude
+            if not bestD or d < bestD then bestD, best = d, o end
+        end
+    end
+    return best
+end
+local function equip(name)
+    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    local bp = LP:FindFirstChild("Backpack")
+    local t = (LP.Character and LP.Character:FindFirstChild(name)) or (bp and bp:FindFirstChild(name))
+    if t and hum then
+        pcall(function() hum:EquipTool(t) end)
+        local now = os.clock()
+        if swLast then local g = now - swLast; swSum += g; if g < swMin then swMin = g end end
+        swLast = now; swN += 1
+        task.wait(CFG.EQUIP_WAIT)
+    end
+    return LP.Character and LP.Character:FindFirstChild(name)
+end
+local function toolRF(name, rfName)
+    local t = equip(name); return t and t:FindFirstChild(rfName or "RF")
+end
+local function deleteRF()
+    local bp = LP:FindFirstChild("Backpack")
+    local dt = (LP.Character and LP.Character:FindFirstChild("DeleteTool")) or (bp and bp:FindFirstChild("DeleteTool"))
+    return dt and dt:FindFirstChild("RF")
+end
+
+local function snap(folder) local m = {}; for _, b in ipairs(folder:GetChildren()) do m[b] = true end; return m end
+local function newOf(folder, before)
+    local t = {}; for _, b in ipairs(folder:GetChildren()) do if not before[b] and b.Name == ITEM then t[#t + 1] = b end end; return t
+end
+local function waitNew(folder, before, want)
+    local tt = os.clock(); local f = newOf(folder, before)
+    while #f < want and os.clock() - tt < CFG.PWAIT do task.wait(CFG.POLL); f = newOf(folder, before) end
+    return f
+end
+
+-- ---- ana is ----
+local function run()
+    L("== SPRB_MiniDup == ITEM=" .. ITEM .. " HEDEF=" .. HEDEF .. " oyuncu=" .. LP.Name)
+    local sahip = owned()
+    L("sahip=" .. sahip .. " Used=" .. usedOf())
+    if sahip < 2 then L("sahip<2, bu yontemle olmaz. BITTI") return end
+    local zone = findZone(); if not zone then L("zone bulunamadi. BITTI") return end
+    L("zone=" .. zone.Name .. " pos=" .. tostring(zone.Position))
+    local folder = myFolder(); if not folder then L("arsa klasoru yok. BITTI") return end
+
+    -- zone'un GERCEK boyu (local part Size); takas YOK. Uzun yatay eksende stage et.
+    local sz = zone.Size
+    local useZ = (sz.Z >= sz.X)              -- uzun eksen hangisi
+    local depth = useZ and sz.Z or sz.X      -- ~299 olmali
+    local wide  = useZ and sz.X or sz.Z
+    local STAGE = -(depth / 2 - 1)            -- uzun eksen kenarinin 1 stud ici (~-148.5)
+    local MIRROR_OFF = 0.8
+    L(string.format("zone.Size=%.1f x %.1f (useZ=%s)  derinlik=%.1f  STAGE=%.2f  mirrorOff=%.2f", sz.X, sz.Z, tostring(useZ), depth, STAGE, MIRROR_OFF))
+    -- local CFrame: uzun eksen = STAGE, genis eksen = a, dikey = y
+    local function stageLocal(a, y, stageCoord)
+        if useZ then return CFrame.new(a, y, stageCoord) else return CFrame.new(stageCoord, y, a) end
+    end
+    local halfWide = wide / 2
+
+    local function toolSwitch()
+        if not CFG.USE_SWITCH then return end
+        equip("BuildingTool"); task.wait(CFG.SWITCH_WAIT); equip("TrowelTool"); task.wait(CFG.SWITCH_WAIT)
+    end
+
+    -- 1) kopya biriktir (HEDEF olana kadar)
+    local N
+    if CFG.N_MODE == "full" then N = math.max(1, sahip)
+    elseif type(CFG.N_MODE) == "number" then N = math.max(1, math.floor(CFG.N_MODE))
+    else N = math.max(1, math.floor(sahip / 2)) end
+    local need = CFG.DUP_ONLY_DEFICIT and math.max(0, HEDEF - sahip) or HEDEF
+    local guard = 0
+    local tCopy0 = os.clock()
+    L(string.format("cogaltma basliyor: gerek %d (HEDEF %d - sahip %d), parti N=%d, STEP=%.2f (orijinal ritim)", need, HEDEF, sahip, N, CFG.STEP))
+
+    -- derinlik ekseni local koordinati (origs/kopya ayirmak icin)
+    local function depthL(b)
+        local ok, p = pcall(function() return b:GetPivot().Position end)
+        if not ok or not p then return nil end
+        local lp = zone.CFrame:ToObjectSpace(CFrame.new(p))
+        return useZ and lp.Z or lp.X
+    end
+    -- DISARDAKI kopyalar: derinlik < STAGE - DETECT_MARGIN. orijinaller STAGE'de, kopyalar STAGE-0.8'de.
+    -- esik (0.4) kopya yerinden (0.8) kucuk oldugu icin kopyalar NET algilanir, orijinaller haric kalir.
+    local function outsideCopies()
+        local t = {}
+        local thr = STAGE - CFG.DETECT_MARGIN
+        for _, b in ipairs(folder:GetChildren()) do
+            if b.Name == ITEM then local d = depthL(b); if d and d < thr then t[#t + 1] = b end end
+        end
+        return t
+    end
+
+    -- sayac hedefe ya da zaman asimina ulasana kadar bekle (poll)
+    local function waitUntil(fn, target, timeout)
+        local tw = os.clock()
+        while fn() < target and (os.clock() - tw) < timeout and not stopBuild do task.wait(CFG.POLL) end
+        return fn()
+    end
+    -- VARYASYONLU RITIM: koyma sirali/paralel; mirror ve silme oncesi poll ya da sabit STEP.
+    while #outsideCopies() < need and guard < CFG.MAX_TUR and not stopBuild do
+        guard += 1
+        local placeRF = toolRF("BuildingTool", "RF")
+        if not placeRF then L("BuildingTool RF yok. duruldu") break end
+        local before = snap(folder)
+        -- TASMA YOK: son turda sadece kalan kadar koy (need - eldeki), en fazla N
+        local thisN = math.max(1, math.min(N, need - #outsideCopies()))
+        for k = 1, thisN do
+            local y = 12000 + (((guard * N + k) * 6133) % 80000)
+            local a = math.random(-math.floor(halfWide) + 6, math.floor(halfWide) - 6)
+            local lcf = stageLocal(a, y, STAGE)
+            local wcf = zone.CFrame:ToWorldSpace(lcf)
+            local fire = function() pcall(function() placeRF:InvokeServer(ITEM, sahip, zone, lcf, true, wcf, false) end) end
+            if CFG.PLACE_PARALLEL then
+                task.spawn(fire); task.wait(CFG.PAR_GAP)   -- PARALEL: ate ve devam et (otobuild gibi)
+            else
+                fire(); task.wait(CFG.PLACE_GAP)           -- SIRALI: eski yontem
+            end
+        end
+        -- orijinaller arsada belirene kadar bekle (mirror bos gitmesin)
+        if CFG.WAIT_ORIGS then
+            waitUntil(function() return #newOf(folder, before) end, thisN, CFG.PWAIT)
+        else
+            task.wait(CFG.STEP)
+        end
+        local origs = newOf(folder, before)          -- tek tarama
+        if #origs > 0 then
+            local haveBefore = #outsideCopies()
+            local tt = toolRF("TrowelTool", "OperationRF")   -- bir kez ele al, tekrarlarda sadece RF ate
+            local aw, by, dc
+            if CFG.MIRROR_REF == "centroid" then
+                local sx, syy, szz, nn = 0, 0, 0, 0
+                for _, m in ipairs(origs) do
+                    local ok, p = pcall(function() return zone.CFrame:ToObjectSpace(m:GetPivot()) end)
+                    if ok and p then sx += (useZ and p.X or p.Z); syy += p.Y; szz += (useZ and p.Z or p.X); nn += 1 end
+                end
+                if nn > 0 then aw, by, dc = sx / nn, syy / nn, szz / nn else aw, by, dc = 0, 12000, STAGE end
+            else
+                local okpv, pv = pcall(function() return zone.CFrame:ToObjectSpace(origs[1]:GetPivot()) end)
+                aw = okpv and (useZ and pv.X or pv.Z) or 0
+                by = okpv and pv.Y or 12000
+                dc = okpv and (useZ and pv.Z or pv.X) or STAGE
+            end
+            local a2 = zone.CFrame:ToWorldSpace(stageLocal(aw, by, dc))
+            local a3 = zone.CFrame:ToWorldSpace(stageLocal(aw, by, dc - MIRROR_OFF) * CFrame.Angles(0, math.pi, 0))
+            -- MIRROR + AYNI TURDA TEKRAR: kopya cikmadiysa baitan koymadan mirror'u tekrar ate (bos tur ucuzlar)
+            local tries = 0
+            repeat
+                if tt then pcall(function() tt:InvokeServer(origs, a2, a3, "Mirror") end) end
+                if CFG.WAIT_COPIES then
+                    waitUntil(function() return #outsideCopies() end, haveBefore + #origs, CFG.RETRY_WAIT)
+                else
+                    task.wait(CFG.STEP)
+                end
+                tries += 1
+            until (#outsideCopies() >= haveBefore + #origs) or (tries > CFG.MIRROR_RETRY) or stopBuild
+            local drf = deleteRF()
+            if drf then
+                for _, m in ipairs(origs) do
+                    -- SADECE STAGE'deki ORIJINALLERI sil. Disaridaki (kopya) bloklara DOKUNMA.
+                    local d = m and m.Parent and depthL(m)
+                    local isOrig = (not d) or (d >= STAGE - CFG.DETECT_MARGIN)
+                    if m and m.Parent and isOrig then
+                        local dfire = function() pcall(function() drf:InvokeServer(m) end) end
+                        if CFG.DEL_PARALLEL then task.spawn(dfire); task.wait(CFG.PAR_GAP)   -- PARALEL sil
+                        else dfire(); task.wait(CFG.DEL_GAP) end
+                    end
+                end
+            end
+            if CFG.USE_SWITCH then equip("BuildingTool"); task.wait(CFG.SWITCH_WAIT) end   -- reset tetigi
+        end
+        L(string.format("tur %d: disarda %d/%d kopya, Used=%s", guard, #outsideCopies(), need, usedOf()))
+    end
+    local copies = outsideCopies()
+    local basarili = guard
+    local tCopyDone = os.clock()
+    L(string.format("COGALTMA BITTI: %d/%d kopya, %d tur, %.1f sn, Used=%s", #copies, need, guard, tCopyDone - tCopy0, usedOf()))
+
+    if stopBuild then L("DURDURULDU (cogaltma asamasinda). disarda " .. #copies .. " kopya var. BITTI") return end
+    -- 2) HEPSI bitince TASI: gorunur bir satira (local Z=0, Y=6, X dagiik)
+    if #copies == 0 then L("kopya yok, tasima atlandi. BITTI") return end
+    local tMove0 = os.clock()
+    local moveRF = toolRF("TrowelTool", "OperationRF")
+    local tasinan, moved = 0, {}
+    for i, c in ipairs(copies) do
+        if stopBuild then L("DURDURULDU (tasima asamasinda)") break end
+        if i > need then break end   -- sadece gerekeni tasi (fazla kopya kalsin)
+        if c and c.Parent and moveRF then
+            local aw = -18 + (i - 1) * 3
+            local target = zone.CFrame:ToWorldSpace(stageLocal(aw, 6, 0))
+            local okc, cur = pcall(function() return c:GetPivot() end)   -- blogun SU ANKI (gokyuzu) konumu = FROM
+            if okc and cur then
+                -- DOGRU: arg2=suanki(FROM), arg3=hedef(TO) -> sunucu gercekten otelesin (ceviri = target-cur)
+                -- client'ta sahte oynatma YOK; sadece sunucu tasisin, DOGRULAMA gercegi gorsun
+                pcall(function() moveRF:InvokeServer({c}, cur, target, "Move") end)
+                moved[#moved + 1] = c
+                tasinan += 1
+            end
+            task.wait(CFG.MOVE_GAP)
+        end
+    end
+    local tMoveDone = os.clock()
+    L(string.format("TASIMA BITTI: %d kopya tasindi, %.1f sn, Used=%s", tasinan, tMoveDone - tMove0, usedOf()))
+
+    -- COMMIT: sunucuya GERCEKTEN yazdir. Calisan dup'ta sonda BuildingTool tekrar
+    -- ele alininca sunucu yeniden sayip bloklari kaydediyordu (Used 0 -> gercek sayi).
+    equip("BuildingTool"); task.wait(CFG.SETTLE)
+    L("COMMIT 1 (BuildingTool re-equip): Used=" .. usedOf())
+    -- bazen tam oturmasi icin bir tur daha alet degisimi + bekleme
+    equip("TrowelTool"); task.wait(CFG.SWITCH_WAIT); equip("BuildingTool"); task.wait(CFG.SETTLE)
+    L("COMMIT 2 (alet degis + bekle): Used=" .. usedOf())
+
+    -- NOT: testte UNANCHOR YOK. Izole bloklar unanchor edilince dusuyor (senin gordugun).
+    -- Kopyalar anchored kalsin ki yerinde dursunlar ve sayilabilsinler. (Gercek yapida weld tutar.)
+
+    -- say ve dogrula: satirda (derinlik ekseni ~0) gercekten kac ITEM var
+    task.wait(0.6)
+    local cnt = 0
+    for _, b in ipairs(folder:GetChildren()) do
+        if b.Name == ITEM then
+            local ok, p = pcall(function() return b:GetPivot().Position end)
+            if ok and p then
+                local lp = zone.CFrame:ToObjectSpace(CFrame.new(p))
+                local dcoord = useZ and lp.Z or lp.X
+                if math.abs(dcoord) < 20 and lp.Y > -5 and lp.Y < 40 then cnt += 1 end
+            end
+        end
+    end
+    L(string.format("DOGRULAMA: satirda %d adet %s (hedef %d). Used=%s", cnt, ITEM, need, usedOf()))
+    L(string.format("OZET: cogaltma %.1f sn (%d tur, %d basarili) | tasima %.1f sn | sonuc %d/%d",
+        tCopyDone - tCopy0, guard, basarili, tMoveDone - tMove0, cnt, need))
+    L(string.format("AYAR: PWAIT=%.2f POLL=%.2f PLACE_GAP=%.2f EQUIP_WAIT=%.2f SWITCH_WAIT=%.2f SETTLE=%.2f DETECT_MARGIN=%.2f MIRROR_REF=%s N_MODE=%s",
+        CFG.PWAIT, CFG.POLL, CFG.PLACE_GAP, CFG.EQUIP_WAIT, CFG.SWITCH_WAIT, CFG.SETTLE, CFG.DETECT_MARGIN, tostring(CFG.MIRROR_REF), tostring(CFG.N_MODE)))
+    if swN > 0 then L(string.format("TOOL-GECIS: %d equip | ort %.3f sn | en kisa %.3f sn (manuel senin: ~0.001-0.009 sn)", swN, swSum / math.max(1, swN - 1), swMin == math.huge and 0 or swMin)) end
+    L(string.format("VARYASYON: PLACE_PARALLEL=%s DEL_PARALLEL=%s PAR_GAP=%.3f WAIT_ORIGS=%s WAIT_COPIES=%s MIRROR_RETRY=%d RETRY_WAIT=%.2f",
+        tostring(CFG.PLACE_PARALLEL), tostring(CFG.DEL_PARALLEL), CFG.PAR_GAP, tostring(CFG.WAIT_ORIGS), tostring(CFG.WAIT_COPIES), CFG.MIRROR_RETRY, CFG.RETRY_WAIT))
+    L("=== BITTI ===")
+    notify("MiniDup bitti: " .. OUT)
+end
+
+-- ---- UI ----
+local gui = Instance.new("ScreenGui"); gui.Name = "SPRB_MiniDup"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
+pcall(function() gui.Parent = game:GetService("CoreGui") end); if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+local lbl = Instance.new("TextLabel", gui)
+lbl.Size = UDim2.new(0, 330, 0, 40); lbl.Position = UDim2.new(0, 12, 0, 12)
+lbl.BackgroundColor3 = Color3.fromRGB(20, 20, 22); lbl.BackgroundTransparency = 0.1
+lbl.TextColor3 = Color3.fromRGB(130, 220, 150); lbl.Font = Enum.Font.Code; lbl.TextSize = 14
+lbl.Text = " MiniDup: " .. ITEM .. " x" .. HEDEF .. " (BASLA'ya bas)"
+local btn = Instance.new("TextButton", gui)
+btn.Size = UDim2.new(0, 330, 0, 30); btn.Position = UDim2.new(0, 12, 0, 56)
+btn.BackgroundColor3 = Color3.fromRGB(60, 110, 70); btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.Font = Enum.Font.Code; btn.TextSize = 15; btn.Text = "BASLA"
+local stopBtn = Instance.new("TextButton", gui)
+stopBtn.Size = UDim2.new(0, 330, 0, 30); stopBtn.Position = UDim2.new(0, 12, 0, 90)
+stopBtn.BackgroundColor3 = Color3.fromRGB(150, 60, 60); stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+stopBtn.Font = Enum.Font.Code; stopBtn.TextSize = 15; stopBtn.Text = "DURDUR"
+local running = false
+btn.MouseButton1Click:Connect(function()
+    if running then return end
+    stopBuild = false
+    running = true; btn.Text = "calisiyor..."; lbl.Text = " MiniDup calisiyor"
+    task.spawn(function()
+        local ok, e = pcall(run)
+        if not ok then L("HATA: " .. tostring(e)) end
+        btn.Text = "BASLA (tekrar icin bas)"; lbl.Text = " MiniDup bitti -> " .. OUT; running = false
+    end)
+end)
+stopBtn.MouseButton1Click:Connect(function()
+    stopBuild = true; stopBtn.Text = "DURDURULUYOR..."; lbl.Text = " MiniDup DURDURULDU"
+    task.delay(1.5, function() stopBtn.Text = "DURDUR" end)
+end)
