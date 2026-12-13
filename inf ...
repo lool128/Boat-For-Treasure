@@ -55,6 +55,34 @@ local function stamp() return string.format("%7.3f", os.clock() - t0) end
 local function L(s) buf[#buf + 1] = "[" .. stamp() .. "] " .. tostring(s); pcall(function() writefile(OUT, table.concat(buf, "\n")) end) end
 local function notify(t) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "MiniDup", Text = tostring(t), Duration = 3}) end) end
 
+-- ===== LANGUAGE / INTERFACE =====
+-- Available interface languages: English (EN) and Espanol (ES).
+local LANG = "EN"
+local TEXT = {
+    EN = {
+        start = "START", stop = "STOP", starting = "Starting...",
+        running = "MiniDup is running", stopped = "MiniDup stopped",
+        stopping = "STOPPING...", finished = "MiniDup finished",
+        title = "MiniDup: {n} items", done = "Finished -> {file}",
+        notification = "All items processed -> {file}",
+    },
+    ES = {
+        start = "INICIAR", stop = "DETENER", starting = "Iniciando...",
+        running = "MiniDup en ejecucion", stopped = "MiniDup detenido",
+        stopping = "DETENIENDO...", finished = "MiniDup finalizado",
+        title = "MiniDup: {n} objetos", done = "Finalizado -> {file}",
+        notification = "Todos los objetos procesados -> {file}",
+    },
+}
+local function tr(key, values)
+    local s = (TEXT[LANG] and TEXT[LANG][key]) or key
+    for k, v in pairs(values or {}) do
+        s = s:gsub("{" .. k .. "}", tostring(v))
+    end
+    return s
+end
+
+
 -- ---- yardimcilar ----
 local function Data() return LP:FindFirstChild("Data") end
 local function owned() local d = Data(); local e = d and d:FindFirstChild(ITEM); return (e and tonumber(e.Value)) or 0 end
@@ -350,37 +378,67 @@ local function run()
     end
     L("")
     L(string.format("=== HEPSI BITTI === toplam %.1f sn", os.clock() - tAll))
-    notify("MiniDup: tum esyalar bitti -> " .. OUT)
+    notify(tr("notification", {file = OUT}))
 end
 
 -- ---- UI ----
 local gui = Instance.new("ScreenGui"); gui.Name = "SPRB_MiniDup"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
 pcall(function() gui.Parent = game:GetService("CoreGui") end); if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+
 local lbl = Instance.new("TextLabel", gui)
 lbl.Size = UDim2.new(0, 330, 0, 40); lbl.Position = UDim2.new(0, 12, 0, 12)
 lbl.BackgroundColor3 = Color3.fromRGB(20, 20, 22); lbl.BackgroundTransparency = 0.1
 lbl.TextColor3 = Color3.fromRGB(130, 220, 150); lbl.Font = Enum.Font.Code; lbl.TextSize = 14
-lbl.Text = " MiniDup: " .. #ITEMS .. " esya (BASLA'ya bas)"
+
 local btn = Instance.new("TextButton", gui)
 btn.Size = UDim2.new(0, 330, 0, 30); btn.Position = UDim2.new(0, 12, 0, 56)
 btn.BackgroundColor3 = Color3.fromRGB(60, 110, 70); btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-btn.Font = Enum.Font.Code; btn.TextSize = 15; btn.Text = "BASLA"
+btn.Font = Enum.Font.Code; btn.TextSize = 15
+
 local stopBtn = Instance.new("TextButton", gui)
 stopBtn.Size = UDim2.new(0, 330, 0, 30); stopBtn.Position = UDim2.new(0, 12, 0, 90)
 stopBtn.BackgroundColor3 = Color3.fromRGB(150, 60, 60); stopBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-stopBtn.Font = Enum.Font.Code; stopBtn.TextSize = 15; stopBtn.Text = "DURDUR"
+stopBtn.Font = Enum.Font.Code; stopBtn.TextSize = 15
+
+local langBtn = Instance.new("TextButton", gui)
+langBtn.Size = UDim2.new(0, 330, 0, 26); langBtn.Position = UDim2.new(0, 12, 0, 124)
+langBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 65); langBtn.TextColor3 = Color3.fromRGB(230, 230, 230)
+langBtn.Font = Enum.Font.Code; langBtn.TextSize = 13
+
 local running = false
+local function refreshUI()
+    lbl.Text = " " .. tr("title", {n = #ITEMS})
+    btn.Text = running and tr("starting") or tr("start")
+    stopBtn.Text = tr("stop")
+    langBtn.Text = LANG == "EN" and "Language: EN  |  Espanol: ES" or "Idioma: ES  |  English: EN"
+end
+refreshUI()
+
+langBtn.MouseButton1Click:Connect(function()
+    LANG = (LANG == "EN") and "ES" or "EN"
+    refreshUI()
+end)
+
 btn.MouseButton1Click:Connect(function()
     if running then return end
     stopBuild = false
-    running = true; btn.Text = "calisiyor..."; lbl.Text = " MiniDup calisiyor"
+    running = true
+    refreshUI()
+    lbl.Text = " " .. tr("running")
     task.spawn(function()
         local ok, e = pcall(run)
         if not ok then L("HATA: " .. tostring(e)) end
-        btn.Text = "BASLA (tekrar icin bas)"; lbl.Text = " MiniDup bitti -> " .. OUT; running = false
+        running = false
+        refreshUI()
+        lbl.Text = " " .. tr("done", {file = OUT})
     end)
 end)
+
 stopBtn.MouseButton1Click:Connect(function()
-    stopBuild = true; stopBtn.Text = "DURDURULUYOR..."; lbl.Text = " MiniDup DURDURULDU"
-    task.delay(1.5, function() stopBtn.Text = "DURDUR" end)
+    stopBuild = true
+    stopBtn.Text = tr("stopping")
+    lbl.Text = " " .. tr("stopped")
+    task.delay(1.5, function()
+        if not running then stopBtn.Text = tr("stop") end
+    end)
 end)
