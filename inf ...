@@ -4,8 +4,14 @@
      Kullanim: calistir -> "BASLA" butonu -> bitince SPRB_minidup.txt'yi bana at.
      Ayar: asagidaki ITEM ve HEDEF.
 ]]--
-local ITEM  = "Portal"   -- test edilecek esya
-local HEDEF = 13         -- kac kopya biriksin (sahip > =2 olmali)
+-- ESYA LISTESI: her esya SIRAYLA ve AYRI islenir (karismaz). hedef <= sahip ise EKSIK YOK, dup atlanir.
+-- adlari ve hedefleri KENDI envanterine gore ayarla: 2'sinde eksik olsun (dup), 1'inde olmasin (atla).
+local ITEMS = {
+    { ad = "Portal",   hedef = 13 },  -- ornek: sahip 8 -> eksik 5 -> DUP
+    { ad = "Plushie4", hedef = 13 },  -- eksik varsa -> DUP
+    { ad = "Plushie1", hedef = 1  },  -- sahip >= 1 -> EKSIK YOK -> dup atlanir
+}
+local ITEM, HEDEF   -- her esya icin runItem() oncesi ayarlanir (owned/newOf bunu okur)
 
 -- ===== HIZ AYARLARI: degerleri degistirip en hizli+saglam halini bul =====
 local CFG = {
@@ -23,7 +29,7 @@ local CFG = {
     SETTLE      = 0.40,   -- commit (BuildingTool re-equip) sonrasi bekleme (1.2 -> 0.4; sondaki ~2.4 sn -> ~0.8)
     DETECT_MARGIN = 0.40, -- (yeni) disaridaki kopya esigi: derinlik < STAGE - bu. MIRROR_OFF(0.8)'den KUCUK olmali
     MIRROR_REF  = "centroid",-- mirror referansi: "centroid"=4 blogun ortasi (manueldeki gibi, bos tur azaltir) / "first"=origs[1] (eski)
-    DUP_ONLY_DEFICIT = false, -- SADECE eksigi kopyala (HEDEF - sahip). false = HEDEF kadar
+    DUP_ONLY_DEFICIT = true, -- SADECE eksigi kopyala (HEDEF - sahip). coklu esyada ACIK olmali (eksik olmayan atlanir)
     WAIT_RESET  = true,   -- her tur basinda Used dusene kadar bekle (basarisiz turu azaltir)
     MAX_TUR     = 30,
     -- ===== VARYASYONLAR (hiz) =====
@@ -105,12 +111,16 @@ local function waitNew(folder, before, want)
     return f
 end
 
--- ---- ana is ----
-local function run()
-    L("== SPRB_MiniDup == ITEM=" .. ITEM .. " HEDEF=" .. HEDEF .. " oyuncu=" .. LP.Name)
+-- ---- tek esya isi (ITEM/HEDEF disaridan ayarlanir) ----
+local function runItem(rowOffset)
+    rowOffset = rowOffset or 0
     local sahip = owned()
-    L("sahip=" .. sahip .. " Used=" .. usedOf())
-    if sahip < 2 then L("sahip<2, bu yontemle olmaz. BITTI") return end
+    L(ITEM .. ": sahip=" .. sahip .. " hedef=" .. HEDEF .. " Used=" .. usedOf())
+    local koyOwned = math.min(sahip, HEDEF)       -- normal koyulacak sahip sayisi
+    local eksik = math.max(0, HEDEF - sahip)      -- duplanacak eksik
+    if eksik > 0 and sahip < 2 then L(ITEM .. ": sahip<2, dup olmaz -> sadece " .. koyOwned .. " sahip koyulacak") eksik = 0 end
+    if eksik <= 0 then L(ITEM .. ": EKSIK YOK -> dup atlanir, sadece " .. koyOwned .. " sahip normal koyulacak") end
+    L(ITEM .. ": plan = " .. koyOwned .. " sahip normal koy + " .. eksik .. " dup = hedef " .. HEDEF)
     local zone = findZone(); if not zone then L("zone bulunamadi. BITTI") return end
     L("zone=" .. zone.Name .. " pos=" .. tostring(zone.Position))
     local folder = myFolder(); if not folder then L("arsa klasoru yok. BITTI") return end
@@ -139,7 +149,7 @@ local function run()
     if CFG.N_MODE == "full" then N = math.max(1, sahip)
     elseif type(CFG.N_MODE) == "number" then N = math.max(1, math.floor(CFG.N_MODE))
     else N = math.max(1, math.floor(sahip / 2)) end
-    local need = CFG.DUP_ONLY_DEFICIT and math.max(0, HEDEF - sahip) or HEDEF
+    local need = eksik   -- DUP sadece eksik kadar; owned ayri normal koyulacak
     local guard = 0
     local tCopy0 = os.clock()
     L(string.format("cogaltma basliyor: gerek %d (HEDEF %d - sahip %d), parti N=%d, STEP=%.2f (orijinal ritim)", need, HEDEF, sahip, N, CFG.STEP))
@@ -248,30 +258,49 @@ local function run()
     L(string.format("COGALTMA BITTI: %d/%d kopya, %d tur, %.1f sn, Used=%s", #copies, need, guard, tCopyDone - tCopy0, usedOf()))
 
     if stopBuild then L("DURDURULDU (cogaltma asamasinda). disarda " .. #copies .. " kopya var. BITTI") return end
-    -- 2) HEPSI bitince TASI: gorunur bir satira (local Z=0, Y=6, X dagiik)
-    if #copies == 0 then L("kopya yok, tasima atlandi. BITTI") return end
+
+    -- 2) SAHIP OLANLARI NORMAL KOY (DUP'tan SONRA, kopyalar DISARIDA beklerken).
+    --    DOGRU SIRA: dup disarida bitti -> simdi owned normal koy -> sonra dup'lari iceri tasi.
+    --    (owned'i ilk koyarsan Used dolar, dup staging koyamaz; dup'i once iceri sokarsan owned koyamazsin.)
+    local placeRF2 = toolRF("BuildingTool", "RF")
+    local tOwn0 = os.clock()
+    local konan = 0
+    if placeRF2 then
+        for j = 1, koyOwned do
+            if stopBuild then break end
+            local aw = -18 + (j - 1) * 3
+            local lcf = stageLocal(aw, 6, rowOffset)
+            local wcf = zone.CFrame:ToWorldSpace(lcf)
+            local fire = function() pcall(function() placeRF2:InvokeServer(ITEM, sahip, zone, lcf, true, wcf, false) end) end
+            if CFG.PLACE_PARALLEL then task.spawn(fire); task.wait(CFG.PAR_GAP) else fire(); task.wait(CFG.PLACE_GAP) end
+            konan += 1
+        end
+    end
+    task.wait(CFG.STEP)
+    L(string.format("%s: SAHIP normal koyuldu %d/%d, %.1f sn, Used=%s", ITEM, konan, koyOwned, os.clock() - tOwn0, usedOf()))
+
+    -- 3) DUP kopyalarini ICERI tasi (owned'dan SONRAKI pozisyonlara: koyOwned+1 .. hedef)
     local tMove0 = os.clock()
-    local moveRF = toolRF("TrowelTool", "OperationRF")
-    local tasinan, moved = 0, {}
-    for i, c in ipairs(copies) do
-        if stopBuild then L("DURDURULDU (tasima asamasinda)") break end
-        if i > need then break end   -- sadece gerekeni tasi (fazla kopya kalsin)
-        if c and c.Parent and moveRF then
-            local aw = -18 + (i - 1) * 3
-            local target = zone.CFrame:ToWorldSpace(stageLocal(aw, 6, 0))
-            local okc, cur = pcall(function() return c:GetPivot() end)   -- blogun SU ANKI (gokyuzu) konumu = FROM
-            if okc and cur then
-                -- DOGRU: arg2=suanki(FROM), arg3=hedef(TO) -> sunucu gercekten otelesin (ceviri = target-cur)
-                -- client'ta sahte oynatma YOK; sadece sunucu tasisin, DOGRULAMA gercegi gorsun
-                pcall(function() moveRF:InvokeServer({c}, cur, target, "Move") end)
-                moved[#moved + 1] = c
-                tasinan += 1
+    local tasinan = 0
+    if #copies > 0 then
+        local moveRF = toolRF("TrowelTool", "OperationRF")
+        for i, c in ipairs(copies) do
+            if stopBuild then L("DURDURULDU (tasima asamasinda)") break end
+            if i > need then break end   -- sadece gerekeni tasi
+            if c and c.Parent and moveRF then
+                local aw = -18 + (koyOwned + i - 1) * 3   -- owned'dan SONRAKI pozisyon (ust uste gelmesin)
+                local target = zone.CFrame:ToWorldSpace(stageLocal(aw, 6, rowOffset))
+                local okc, cur = pcall(function() return c:GetPivot() end)   -- blogun SU ANKI (disari) konumu = FROM
+                if okc and cur then
+                    pcall(function() moveRF:InvokeServer({c}, cur, target, "Move") end)
+                    tasinan += 1
+                end
+                task.wait(CFG.MOVE_GAP)
             end
-            task.wait(CFG.MOVE_GAP)
         end
     end
     local tMoveDone = os.clock()
-    L(string.format("TASIMA BITTI: %d kopya tasindi, %.1f sn, Used=%s", tasinan, tMoveDone - tMove0, usedOf()))
+    L(string.format("TASIMA BITTI: %d dup kopya iceri tasindi, %.1f sn, Used=%s", tasinan, tMoveDone - tMove0, usedOf()))
 
     -- COMMIT: sunucuya GERCEKTEN yazdir. Calisan dup'ta sonda BuildingTool tekrar
     -- ele alininca sunucu yeniden sayip bloklari kaydediyordu (Used 0 -> gercek sayi).
@@ -293,20 +322,35 @@ local function run()
             if ok and p then
                 local lp = zone.CFrame:ToObjectSpace(CFrame.new(p))
                 local dcoord = useZ and lp.Z or lp.X
-                if math.abs(dcoord) < 20 and lp.Y > -5 and lp.Y < 40 then cnt += 1 end
+                if math.abs(dcoord - rowOffset) < 10 and lp.Y > -5 and lp.Y < 40 then cnt += 1 end
             end
         end
     end
-    L(string.format("DOGRULAMA: satirda %d adet %s (hedef %d). Used=%s", cnt, ITEM, need, usedOf()))
-    L(string.format("OZET: cogaltma %.1f sn (%d tur, %d basarili) | tasima %.1f sn | sonuc %d/%d",
-        tCopyDone - tCopy0, guard, basarili, tMoveDone - tMove0, cnt, need))
+    L(string.format("DOGRULAMA: satirda %d adet %s (hedef %d = %d sahip + %d dup). Used=%s", cnt, ITEM, HEDEF, koyOwned, need, usedOf()))
+    L(string.format("OZET: %s -> %d/%d (%d sahip + %d dup) | cogaltma %.1f sn | tasima %.1f sn",
+        ITEM, cnt, HEDEF, konan, tasinan, tCopyDone - tCopy0, tMoveDone - tMove0))
     L(string.format("AYAR: PWAIT=%.2f POLL=%.2f PLACE_GAP=%.2f EQUIP_WAIT=%.2f SWITCH_WAIT=%.2f SETTLE=%.2f DETECT_MARGIN=%.2f MIRROR_REF=%s N_MODE=%s",
         CFG.PWAIT, CFG.POLL, CFG.PLACE_GAP, CFG.EQUIP_WAIT, CFG.SWITCH_WAIT, CFG.SETTLE, CFG.DETECT_MARGIN, tostring(CFG.MIRROR_REF), tostring(CFG.N_MODE)))
     if swN > 0 then L(string.format("TOOL-GECIS: %d equip | ort %.3f sn | en kisa %.3f sn (manuel senin: ~0.001-0.009 sn)", swN, swSum / math.max(1, swN - 1), swMin == math.huge and 0 or swMin)) end
     L(string.format("VARYASYON: PLACE_PARALLEL=%s DEL_PARALLEL=%s PAR_GAP=%.3f WAIT_ORIGS=%s WAIT_COPIES=%s MIRROR_RETRY=%d RETRY_WAIT=%.2f",
         tostring(CFG.PLACE_PARALLEL), tostring(CFG.DEL_PARALLEL), CFG.PAR_GAP, tostring(CFG.WAIT_ORIGS), tostring(CFG.WAIT_COPIES), CFG.MIRROR_RETRY, CFG.RETRY_WAIT))
-    L("=== BITTI ===")
-    notify("MiniDup bitti: " .. OUT)
+end
+
+-- ---- ana is: esyalari SIRAYLA isle (her biri ayri, karismaz) ----
+local function run()
+    L("== SPRB_MiniDup (COKLU ESYA) == oyuncu=" .. LP.Name .. " | esya sayisi=" .. #ITEMS)
+    local tAll = os.clock()
+    for idx, it in ipairs(ITEMS) do
+        if stopBuild then L("DURDURULDU (esyalar arasinda, esya " .. idx .. " oncesi)") break end
+        ITEM, HEDEF = it.ad, it.hedef
+        L("")
+        L(string.format("########## ESYA %d/%d: %s (hedef %d) ##########", idx, #ITEMS, ITEM, HEDEF))
+        local ok, e = pcall(runItem, (idx - 1) * 5)   -- her esya kendi satirinda (derinlikte 5'er offset)
+        if not ok then L(ITEM .. " HATA: " .. tostring(e)) end
+    end
+    L("")
+    L(string.format("=== HEPSI BITTI === toplam %.1f sn", os.clock() - tAll))
+    notify("MiniDup: tum esyalar bitti -> " .. OUT)
 end
 
 -- ---- UI ----
@@ -316,7 +360,7 @@ local lbl = Instance.new("TextLabel", gui)
 lbl.Size = UDim2.new(0, 330, 0, 40); lbl.Position = UDim2.new(0, 12, 0, 12)
 lbl.BackgroundColor3 = Color3.fromRGB(20, 20, 22); lbl.BackgroundTransparency = 0.1
 lbl.TextColor3 = Color3.fromRGB(130, 220, 150); lbl.Font = Enum.Font.Code; lbl.TextSize = 14
-lbl.Text = " MiniDup: " .. ITEM .. " x" .. HEDEF .. " (BASLA'ya bas)"
+lbl.Text = " MiniDup: " .. #ITEMS .. " esya (BASLA'ya bas)"
 local btn = Instance.new("TextButton", gui)
 btn.Size = UDim2.new(0, 330, 0, 30); btn.Position = UDim2.new(0, 12, 0, 56)
 btn.BackgroundColor3 = Color3.fromRGB(60, 110, 70); btn.TextColor3 = Color3.fromRGB(255, 255, 255)
