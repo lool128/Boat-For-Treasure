@@ -84,6 +84,7 @@ local Settings = {
     buildOffsetY = 3,
     buildOffsetZ = 0,
     infBlockEnabled = false,
+    infV2Enabled = false,
     infBlockSlot1 = 2,
     infBlockSlot2 = 3,
     skyHeight = 3000,
@@ -4834,6 +4835,7 @@ end
 -- SPRB 55: Mr.Luk'un kendi alet degisikligi (alet birakilinca dur kontrolu bunu saymaz)
 function SPRB_ToolSelf() SPRB_ToolSelfT = tick() end
 local function equipAllTools()
+    if SPRB_DeferEquipAll then return end   -- SPRB 91b: dup sirasinda ERTELENIR, dup bitince tekrar acilir
     SPRB_ToolSelf()
     local ch = Character or LocalPlayer.Character
     if not ch or not LocalPlayer:FindFirstChild("Backpack") then return end
@@ -12962,7 +12964,7 @@ function SPRB_InfPanelSet(idx, name, cur, need, state)
         elseif state == "gonderiliyor" then stt = "istekler gönderiliyor..."
         elseif state == "tamam" then stt = "tamam" col = Colors.Green pct = 1
         elseif state == "seed gelmedi" then stt = "üretim bloğu gelmedi" col = Colors.Red
-        elseif state == "EKSIK" then stt = "60 sn doldu, bazı cevaplar gelmedi" col = Colors.Red
+        elseif state == "EKSIK" then stt = "sunucu cevap vermedi, duruldu" col = Colors.Red
         else stt = "cevap bekleniyor..." end
         r.st.Text = stt
         r.st.TextColor3 = (col == SPRB_INF_BLUE) and Colors.Muted or col
@@ -15391,6 +15393,13 @@ local function pasteBuild(buildData, statusCb)
         return deleted
     end
 
+    SPRB_InfV2_Handled = {}
+    SPRB_InfV2_State = {}
+    if Settings.infV2Enabled then
+        local okV2, eV2 = pcall(SPRB_InfV2_Dup, flat)   -- FAZ 1: sadece cogaltma (kopyalar disarida)
+        if not okV2 then SPRB_Log("INF v2 | HATA (dup): " .. tostring(eV2)) end
+        if SPRB_DeferEquipAll then SPRB_DeferEquipAll = false; pcall(equipAllTools) end   -- guvenlik: erteleme acik kalmasin
+    end
     if Settings.infBlockEnabled then
         equipAllTools()
         placeTool = Character:FindFirstChild("BuildingTool")
@@ -15445,7 +15454,7 @@ local function pasteBuild(buildData, statusCb)
             dupeSize = Vector3.new(298.99996948242, 1.1754999560161e-38, 251.79899597168)
         end
         local dupeCFrame = myZone and CFrame.new(myZone.Position.X, -3.0000000054978e38, myZone.Position.Z, 1, 0, 0, 0, 1, 0, 0, 0, 1)
-        if #missingList == 0 then SPRB_Log("INF: eksik blok yok, uretim gerekmiyor") end
+        if #missingList == 0 then SPRB_Log("INF: regular blok eksik yok (ozel esyalar ayri degerlendirilir)") end
         if #missingList > 0 then SPRB_InfPanelBegin(missingList) end
         local SPRB_infWarn = false
         for mi, miss in ipairs(missingList) do
@@ -15497,9 +15506,14 @@ local function pasteBuild(buildData, statusCb)
                         if os.clock() - SPRB_i0 > 0.008 then SPRB_i0 = SPRB_WorkYield(SPRB_i0) end   -- SPRB 53
                     end
                     local sendT = tick() - tSend
-                    -- butun cevaplar gelene kadar bekle (en fazla 60 sn); ilerleme = cevaplanan istek
+                    -- SPRB 90: sabit 60 sn YOK. Cevaplar geldikce (done artar) kuyruk bitene kadar bekle;
+                    -- done SPRB_InfStall sn boyunca hic artmazsa (sunucu cevap vermiyor) cik.
+                    local SPRB_InfStall = (Settings and tonumber(Settings.infStall)) or 12
                     local tw, lastUi = tick(), 0
-                    while inflight > 0 and tick() - tw < 60 and not stopBuild do
+                    local lastDone, lastProg = done, tick()
+                    while inflight > 0 and not stopBuild do
+                        if done ~= lastDone then lastDone = done lastProg = tick() end
+                        if tick() - lastProg >= SPRB_InfStall then break end   -- SPRB 90: cevapsiz -> cik
                         if tick() - lastUi >= 0.1 then
                             lastUi = tick()
                             local pct = done / calls
@@ -15512,11 +15526,16 @@ local function pasteBuild(buildData, statusCb)
                     local fin = cur()
                     local timeout = inflight > 0
                     if timeout or fin < miss.Need then SPRB_infWarn = true end
+                    -- SPRB 90: sunucu cevap vermeyip (stall) envanter hala eksikse, eksik envanterle yapiya GECME
+                    if timeout and fin < miss.Need then
+                        stopBuild = true
+                        SPRB_Log(string.format("INF %s: sunucu %d sn cevap vermedi, envanter eksik (%d/%d) -> yapiya gecilmedi, duruldu", miss.Name, SPRB_InfStall, fin, miss.Need))
+                    end
                     SPRB_InfPanelSet(mi, miss.Name, done, calls, timeout and "EKSIK" or "tamam")
                     updProg(string.format("INF %s: %%%d (%d/%d)", miss.Name, math.floor(done / calls * 100), done, calls), pBase + math.floor(34 / nTypes))
                     SPRB_Log(string.format("INF %s: %d istek (gonderme %.1f sn), cevaplanan %d, cevap bekleme %.1f sn%s | sayi once %d, sonra %d, gereken %d%s | toplam %.1f sn",
                         miss.Name, calls, sendT, done, tick() - tw,
-                        timeout and string.format(" (60 sn doldu, %d cevap gelmedi)", inflight) or "",
+                        timeout and string.format(" (%d sn cevapsiz kaldi, %d cevap gelmedi)", SPRB_InfStall, inflight) or "",
                         have0, fin, miss.Need,
                         fin >= miss.Need and "" or string.format(" (UYARI: %d az, sayi gecikmeli guncellenebilir)", miss.Need - fin),
                         tick() - tInf))
@@ -15526,6 +15545,24 @@ local function pasteBuild(buildData, statusCb)
         if #missingList > 0 then SPRB_InfPanelHide(SPRB_infWarn and 6 or 2) end
 
         updProg("INF ready, building", 35)
+    end
+
+    -- SPRB 91b: DURUST ozel esya eksik ozeti (v2 acik olsun olmasin). "eksik yok" yanilticiligini onler.
+    do
+        local ozelNeed = {}
+        for _, v in ipairs(flat) do
+            if v.worldCF and not isRegularBlock(v.Name) then ozelNeed[v.Name] = (ozelNeed[v.Name] or 0) + 1 end
+        end
+        local ozelEksikL = {}
+        for nm, need in pairs(ozelNeed) do
+            local have = tonumber(getBlockID(nm)) or 0
+            local handled = SPRB_InfV2_Handled and SPRB_InfV2_Handled[nm]
+            if have < need and not handled then ozelEksikL[#ozelEksikL + 1] = string.format("%s %d/%d", nm, have, need) end
+        end
+        if #ozelEksikL > 0 then
+            table.sort(ozelEksikL)
+            SPRB_Log("INF: ozel esya eksik (dup edilemiyor/kapali): " .. table.concat(ozelEksikL, ", "))
+        end
     end
 
     equipAllTools()
@@ -15548,6 +15585,8 @@ local function pasteBuild(buildData, statusCb)
     for _, v in ipairs(flat) do
         if v.Name == "Piston" then
             pistonFlat[#pistonFlat + 1] = v
+        elseif SPRB_InfV2_Handled and SPRB_InfV2_Handled[v.Name] then
+            -- INF v2 bu ozel esyayi kendi koydu (owned+dup); normal akis ATLAR
         else
             restFlat[#restFlat + 1] = v
         end
@@ -16260,6 +16299,12 @@ local function pasteBuild(buildData, statusCb)
         if stopBuild then isBuilding = false ; setStatus("Stopped") ; return false end
         applyPropertiesPhase(styledRest, rp(55), rp(60))
         for _, entry in ipairs(styledRest) do allStyled[#allStyled + 1] = entry end
+    end
+
+    -- SPRB 91b: FAZ 2 - INF v2 ozel esyalari (sahip koy + dup kopyalarini slotlara ICERI tasi + commit)
+    if Settings.infV2Enabled and not stopBuild then
+        local okV2p, eV2p = pcall(SPRB_InfV2_Place)
+        if not okV2p then SPRB_Log("INF v2 | HATA (yerlestirme): " .. tostring(eV2p)) end
     end
 
     local legacyCount = applyLegacySwitches(allStyled, propertiesRF)
@@ -18230,8 +18275,349 @@ function SPRB_UI74_Create(ScreenGui)
     local function buildLoaded() return currentBuild ~= nil and next(currentBuild) ~= nil and U.selName ~= nil and SPRB_SelName == U.selName end
 
     -- ------------------------------------------------------------ OZELLIKLER
+    -- ================= SPRB 91b: OYUNCU ENVANTER PANELI (overlay) =================
+    -- Ekran goruntulerindeki "Player Inventory Inspector". Ag'dan KOD yuklemez; sadece
+    -- oyundaki replike Data'yi OKUR. 0 olan (sahip olunmayan) bloklar GOSTERILMEZ.
+    -- ================= SPRB 91c: OYUNCU ENVANTER PANELI (ekran goruntuleriyle birebir) =================
+    -- Ag'dan KOD yuklemez; oyundaki replike Data'yi OKUR. 0 olan (sahip olunmayan) bloklar GOSTERILMEZ.
+    -- Kategori/deger ekran goruntulerindeki gercek yapiya gore; bilinmeyen eshya icin makul yedek.
+    U.openInv = function()
+        if U.invScreen then U.invScreen.Enabled = true U.invRoot.Visible = true return end
+        local Players = game:GetService("Players")
+        local LP = Players.LocalPlayer
+        local C = {
+            bg=Color3.fromRGB(24,24,28), panel=Color3.fromRGB(32,33,38), card=Color3.fromRGB(40,41,47),
+            cardHi=Color3.fromRGB(52,54,62), stroke=Color3.fromRGB(60,62,70), text=Color3.fromRGB(235,236,240),
+            sub=Color3.fromRGB(150,153,162), accent=Color3.fromRGB(120,160,255), gold=Color3.fromRGB(240,190,70),
+            unob=Color3.fromRGB(255,150,90), chip=Color3.fromRGB(46,47,54), chipOn=Color3.fromRGB(235,236,240),
+            tabText=Color3.fromRGB(30,31,36), royal=Color3.fromRGB(205,160,60), online=Color3.fromRGB(110,210,130),
+        }
+        local function pc(o,r) local u=Instance.new("UICorner",o) u.CornerRadius=UDim.new(0,r or 8) end
+        local function pst(o,col,th) local x=Instance.new("UIStroke",o) x.Color=col or C.stroke x.Thickness=th or 1 x.ApplyStrokeMode=Enum.ApplyStrokeMode.Border return x end
+        local function ppd(o,n) local u=Instance.new("UIPadding",o) u.PaddingLeft=UDim.new(0,n) u.PaddingRight=UDim.new(0,n) u.PaddingTop=UDim.new(0,n) u.PaddingBottom=UDim.new(0,n) return u end
+        local function pmk(cls,props,parent) local o=Instance.new(cls) for k,v in pairs(props or {}) do o[k]=v end if parent then o.Parent=parent end return o end
+        local function fmt(n) n=math.floor(tonumber(n) or 0) local x=tostring(n):reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","") return x end
+        local function short(n) n=tonumber(n) or 0 if n>=1e6 then return string.format("%.1fM",n/1e6) elseif n>=1e3 then return string.format("%.1fk",n/1e3) end return tostring(math.floor(n)) end
+
+        -- ---- ITEM META: {c=kategori, s=altkategori, g=gold, r=robux(ops), u=unobtainable(ops), d=gorunen ad(ops)} ----
+        local B,I,U2,D,US = "Building","Interactable","Decoration","Decoration","Usable"
+        local META = {
+            -- Building blocks
+            PlasticBlock={c=B,s="BuildingBlocks",g=6}, MetalBlock={c=B,s="BuildingBlocks",g=6},
+            TitaniumBlock={c=B,s="BuildingBlocks",g=8}, BrickBlock={c=B,s="BuildingBlocks",g=7},
+            ObsidianBlock={c=B,s="BuildingBlocks",g=8}, CoalBlock={c=B,s="BuildingBlocks",g=7},
+            ConcreteBlock={c=B,s="BuildingBlocks",g=7}, GoldBlock={c=B,s="BuildingBlocks",g=50,d="Gold Block"},
+            GlassBlock={c=B,s="BuildingBlocks",g=10}, GrassBlock={c=B,s="BuildingBlocks",g=6},
+            SensorBlock={c=B,s="BuildingBlocks",g=25}, Balloons={c=B,s="BuildingBlocks",g=15},
+            NeonBlock={c=B,s="BuildingBlocks",g=3,r=3,d="Neon Block"}, WoodBlock={c=B,s="BuildingBlocks",g=6},
+            IceBlock={c=B,s="BuildingBlocks",g=8}, MarbleBlock={c=B,s="BuildingBlocks",g=10},
+            SmoothWoodBlock={c=B,s="BuildingBlocks",g=6}, SandBlock={c=B,s="BuildingBlocks",g=6},
+            Throne={c="Block",g=100},
+            -- Interactable
+            Harpoon={c=I,s="Weapons",g=200}, Cannon={c=I,s="Weapons",g=80}, SpikeTrap={c=I,s="Weapons",g=25},
+            MiniGun={c=I,s="Weapons",g=150}, Piston={c=I,s="Mechanisms",g=65,d="Pistons"},
+            Portal={c=I,s="Mechanisms",g=31,r=31}, Servo={c=I,s="Mechanisms",g=65}, Hinge={c=I,s="Mechanisms",g=40},
+            Button={c=I,s="Activators",g=50}, Switch={c=I,s="Activators",g=50}, Gate={c=I,s="Activators",g=16},
+            Lever={c=I,s="Activators",g=30}, Delay={c=I,s="Activators",g=30}, SensorBlockI={c=I,s="Activators",g=25},
+            JetTurbine={c=I,s="Jets",g=1000}, SonicJetTurbine={c=I,s="Jets",g=1200},
+            Thruster={c=I,s="Thrusters",g=31}, UltraThruster={c=I,s="Thrusters",g=50,r=50,d="Ultra Thruster"},
+            CarSeat={c=I,s="PilotAndSeats",g=150}, Seat={c=I,s="PilotAndSeats",g=50}, PilotSeat={c=I,s="PilotAndSeats",g=150},
+            BackWheel={c=I,s="Wheels",g=150}, FrontWheel={c=I,s="Wheels",g=150},
+            HugeBackWheel={c=I,s="Wheels",g=62,r=62,d="HugeBackWheel"}, HugeFrontWheel={c=I,s="Wheels",g=62,r=62,d="HugeFrontWheel"},
+            Motor={c=I,s="Motors",g=80}, UltraBoatMotor={c=I,s="Motors",g=83,r=83,d="Ultra Boat Motor"},
+            JetPack={c=US,s="Jetpacks",g=100}, UltraJetpack={c=US,s="Jetpacks",g=83,r=83,d="Ultra Jetpack"},
+            GoldenHarpoon={c=I,s="Weapons",g=50,r=50,d="Golden Harpoon"}, EggCannon={c=I,s="Weapons",g=83,r=83,d="Egg Cannon"},
+            Camera={c=I,s="Mechanisms",g=50}, CameraDome={c=I,s="Mechanisms",g=50},
+            WoodRod={c=B,s="BuildingBlocks",g=6}, MetalRod={c=B,s="BuildingBlocks",g=8},
+            -- Decoration / Props
+            Sign={c=D,s="Props",g=45}, SoccerBall={c=D,s="Props",g=150,u=true,d="Soccer Ball"},
+            -- Unobtainable
+            Trophy1st={c=D,s="TrophiesAndPlushies",g=1000,u=true,d="Trophy 1st"},
+            Trophy2nd={c=D,s="TrophiesAndPlushies",g=750,u=true,d="Trophy 2nd"},
+            Plushie1={c=D,s="TrophiesAndPlushies",g=250,u=true,d="Plushie 1"},
+            Plushie2={c=D,s="TrophiesAndPlushies",g=250,u=true,d="Plushie 2"},
+            Plushie3={c=D,s="TrophiesAndPlushies",g=250,u=true,d="Plushie 3"},
+            Plushie4={c=D,s="TrophiesAndPlushies",g=250,u=true,d="Plushie 4"},
+            CandyPurple={c=US,s="Candies",g=50,u=true,d="Candy Purple"},
+            CandyOrange={c=US,s="Candies",g=50,u=true,d="Candy Orange"},
+            CandyBlue={c=US,s="Candies",g=50,u=true,d="Candy Blue"},
+            CandyPink={c=US,s="Candies",g=50,u=true,d="Candy Pink"},
+            Cake={c=US,s="FoodAndPotions",g=100,u=true},
+        }
+        local function meta(nm)
+            local m=META[nm]
+            if m then return m end
+            -- yedek: bilinmeyen eshya
+            if string.find(nm,"Block") or string.find(nm,"Rod") then return {c=B,s="BuildingBlocks",g=0} end
+            return {c=I,s="Misc",g=0}
+        end
+        local function dispName(nm) local m=META[nm] return (m and m.d) or nm end
+
+        local function isJunk(nm)
+            if string.find(nm,"Tool") then return true end
+            for _,sfx in ipairs({"XY","XZ","YZ"}) do if nm:sub(-#sfx)==sfx then return true end end
+            return false
+        end
+        local function readGold(plr)
+            local d=plr:FindFirstChild("Data"); if not d then return 0 end
+            for _,k in ipairs({"Gold","Money","Coins","Cash"}) do
+                local e=d:FindFirstChild(k); if e and e:IsA("ValueBase") then return tonumber(e.Value) or 0 end
+            end
+            return 0
+        end
+        local function readInventory(plr)
+            local out,totalBlocks,goldVal,robuxVal,unobCount,unobTypes={},0,0,0,0,0
+            local d=plr:FindFirstChild("Data"); if not d then return out,0,0,0,0,0 end
+            for _,ch in ipairs(d:GetChildren()) do
+                if ch:IsA("ValueBase") then
+                    local nm=ch.Name local low=string.lower(nm)
+                    if low~="gold" and low~="money" and low~="coins" and low~="cash" and not isJunk(nm) then
+                        local cnt=tonumber(ch.Value) or 0
+                        if cnt>0 then   -- 0 olan GOSTERILMEZ
+                            local m=meta(nm)
+                            out[#out+1]={name=nm,disp=dispName(nm),count=cnt,c=m.c,s=m.s,g=m.g or 0,r=m.r,u=m.u}
+                            totalBlocks+=cnt
+                            goldVal+=(m.g or 0)*cnt
+                            if m.r then robuxVal+=m.r*cnt end
+                            if m.u then unobCount+=cnt unobTypes+=1 end
+                        end
+                    end
+                end
+            end
+            table.sort(out,function(a,b) return a.count>b.count end)
+            return out,totalBlocks,goldVal,robuxVal,unobCount,unobTypes
+        end
+        local function readSlots(plr)
+            local out={} local od=plr:FindFirstChild("OtherData"); if not od then return out end
+            for _,ch in ipairs(od:GetChildren()) do
+                local num=string.match(ch.Name,"^NameOfSlot(%d*)$")
+                if num~=nil then out[#out+1]={idx=tonumber(num) or 1,name=tostring(ch.Value)} end
+            end
+            table.sort(out,function(a,b) return a.idx<b.idx end)
+            return out
+        end
+        local function itemIcons(nm)
+            local pg=LP:FindFirstChildOfClass("PlayerGui")
+            local bf=pg and pg:FindFirstChild("BuildGui")
+            bf=bf and bf:FindFirstChild("InventoryFrame"); bf=bf and bf:FindFirstChild("ScrollingFrame"); bf=bf and bf:FindFirstChild("BlocksFrame")
+            local t=bf and bf:FindFirstChild(nm)
+            if t and t:IsA("ImageButton") then return t.Image end
+            return ""
+        end
+
+        -- ---- CHIP tanimi ----
+        local CHIPS={
+            {key="All",      match=function(it) return true end},
+            {key="Building", match=function(it) return it.c==B end},
+            {key="Interactables", match=function(it) return it.c==I end},
+            {key="Unobtainable", match=function(it) return it.u==true end},
+            {key="Robux Exclusive", match=function(it) return it.r~=nil end},
+        }
+
+        -- ===== EKRAN + KOK =====
+        local scr=pmk("ScreenGui",{Name="SPRB_InvGui",ResetOnSpawn=false,ZIndexBehavior=Enum.ZIndexBehavior.Sibling,IgnoreGuiInset=true,DisplayOrder=100000})
+        local _p=false
+        pcall(function() if gethui then scr.Parent=gethui() _p=scr.Parent~=nil end end)
+        if not _p then pcall(function() scr.Parent=game:GetService("CoreGui") _p=scr.Parent~=nil end) end
+        if not _p then pcall(function() scr.Parent=LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui",5) end) end
+        U.invScreen=scr
+        local root=pmk("Frame",{Name="root",Size=UDim2.new(1,0,1,0),BackgroundColor3=Color3.fromRGB(0,0,0),BackgroundTransparency=0.45,BorderSizePixel=0},scr)
+        U.invRoot=root
+        pmk("TextButton",{Size=UDim2.new(1,0,1,0),BackgroundTransparency=1,Text="",ZIndex=1},root).MouseButton1Click:Connect(function() root.Visible=false end)
+
+        -- ===== SOL: OYUNCU LISTESI =====
+        local listF=pmk("Frame",{Size=UDim2.new(0,250,0,470),Position=UDim2.new(0,30,0.5,-235),BackgroundColor3=C.panel,Active=true,Draggable=true,ZIndex=2},root)
+        pc(listF,12) pst(listF)
+        pmk("TextLabel",{Size=UDim2.new(0,90,0,34),Position=UDim2.new(0,14,0,8),BackgroundTransparency=1,Text="Players",TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=17,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=2},listF)
+        local onlineTag=pmk("TextLabel",{Size=UDim2.new(0,70,0,20),Position=UDim2.new(0,104,0,15),BackgroundColor3=Color3.fromRGB(28,52,36),Text="0 Online",TextColor3=C.online,Font=Enum.Font.GothamMedium,TextSize=11,ZIndex=2},listF) pc(onlineTag,10)
+        local refreshB=pmk("TextButton",{Size=UDim2.new(0,24,0,24),Position=UDim2.new(1,-62,0,13),BackgroundColor3=C.card,Text="\u{21bb}",TextColor3=C.sub,Font=Enum.Font.GothamBold,TextSize=14,ZIndex=2},listF) pc(refreshB,6)
+        pmk("TextButton",{Size=UDim2.new(0,24,0,24),Position=UDim2.new(1,-32,0,13),BackgroundColor3=C.card,Text="\u{2715}",TextColor3=C.sub,Font=Enum.Font.GothamBold,TextSize=13,ZIndex=2},listF).MouseButton1Click:Connect(function() root.Visible=false end)
+        local pSearch=pmk("TextBox",{Size=UDim2.new(1,-20,0,30),Position=UDim2.new(0,10,0,46),BackgroundColor3=C.card,Text="",PlaceholderText="Search a player...",PlaceholderColor3=C.sub,TextColor3=C.text,Font=Enum.Font.Gotham,TextSize=13,ClearTextOnFocus=false,ZIndex=2},listF)
+        pc(pSearch,8) ppd(pSearch,8)
+        local pScroll=pmk("ScrollingFrame",{Size=UDim2.new(1,-16,1,-90),Position=UDim2.new(0,8,0,84),BackgroundTransparency=1,ScrollBarThickness=4,CanvasSize=UDim2.new(0,0,0,0),ScrollBarImageColor3=C.stroke,ZIndex=2},listF)
+        local pLayout=pmk("UIListLayout",{Padding=UDim.new(0,8),SortOrder=Enum.SortOrder.LayoutOrder},pScroll)
+        pLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function() pScroll.CanvasSize=UDim2.new(0,0,0,pLayout.AbsoluteContentSize.Y) end)
+
+        -- ===== MERKEZ: INSPECTOR =====
+        local insp=pmk("Frame",{Size=UDim2.new(0,780,0,500),Position=UDim2.new(0.5,-230,0.5,-250),BackgroundColor3=C.bg,Visible=false,Active=true,Draggable=true,ZIndex=3},root)
+        pc(insp,14) pst(insp)
+        pmk("TextLabel",{Size=UDim2.new(0,300,0,46),Position=UDim2.new(0,16,0,6),BackgroundTransparency=1,Text="Player Inventory Inspector",TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=15,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},insp)
+        local segBG=pmk("Frame",{Size=UDim2.new(0,240,0,30),Position=UDim2.new(0.5,-120,0,10),BackgroundColor3=C.card,ZIndex=3},insp) pc(segBG,8)
+        local segInv=pmk("TextButton",{Size=UDim2.new(0.5,-3,1,-6),Position=UDim2.new(0,3,0,3),BackgroundColor3=C.cardHi,Text="Inventory",TextColor3=C.text,Font=Enum.Font.GothamMedium,TextSize=12,AutoButtonColor=false,ZIndex=3},segBG) pc(segInv,6)
+        local segSlot=pmk("TextButton",{Size=UDim2.new(0.5,-3,1,-6),Position=UDim2.new(0.5,0,0,3),BackgroundColor3=C.card,Text="Save slots",TextColor3=C.sub,Font=Enum.Font.GothamMedium,TextSize=12,AutoButtonColor=false,ZIndex=3},segBG) pc(segSlot,6)
+        pmk("TextButton",{Size=UDim2.new(0,26,0,26),Position=UDim2.new(1,-36,0,11),BackgroundColor3=Color3.fromRGB(60,62,70),Text="\u{2715}",TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=13,ZIndex=3},insp).MouseButton1Click:Connect(function() insp.Visible=false end)
+
+        -- profil
+        local prof=pmk("Frame",{Size=UDim2.new(1,-24,0,64),Position=UDim2.new(0,12,0,48),BackgroundTransparency=1,ZIndex=3},insp)
+        local avatar=pmk("ImageLabel",{Size=UDim2.new(0,52,0,52),Position=UDim2.new(0,0,0,6),BackgroundColor3=C.card,ScaleType=Enum.ScaleType.Crop,ZIndex=3},prof) pc(avatar,10)
+        local uname=pmk("TextLabel",{Size=UDim2.new(0,180,0,22),Position=UDim2.new(0,64,0,6),BackgroundTransparency=1,Text="Username",TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=16,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},prof)
+        local badgeRoyal=pmk("TextLabel",{Size=UDim2.new(0,96,0,20),Position=UDim2.new(0,248,0,7),BackgroundColor3=Color3.fromRGB(58,48,26),Text="Royal Member",TextColor3=C.royal,Font=Enum.Font.GothamMedium,TextSize=11,ZIndex=3,Visible=false},prof) pc(badgeRoyal,6)
+        local badgeTeam=pmk("TextLabel",{Size=UDim2.new(0,84,0,20),Position=UDim2.new(0,350,0,7),BackgroundColor3=C.card,Text="Team",TextColor3=C.text,Font=Enum.Font.GothamMedium,TextSize=11,ZIndex=3,Visible=false},prof) pc(badgeTeam,6)
+        local usub=pmk("TextLabel",{Size=UDim2.new(0,360,0,18),Position=UDim2.new(0,64,0,32),BackgroundTransparency=1,Text="@user",TextColor3=C.sub,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},prof)
+        -- stat kutulari
+        local statWrap=pmk("Frame",{Size=UDim2.new(0,470,0,46),Position=UDim2.new(1,-470,0,9),BackgroundTransparency=1,ZIndex=3},prof)
+        pmk("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,6),HorizontalAlignment=Enum.HorizontalAlignment.Right,SortOrder=Enum.SortOrder.LayoutOrder},statWrap)
+        local function statBox(label,col,w)
+            local b=pmk("Frame",{Size=UDim2.new(0,w or 90,1,0),BackgroundColor3=C.card,ZIndex=3},statWrap) pc(b,8)
+            pmk("TextLabel",{Size=UDim2.new(1,-10,0,12),Position=UDim2.new(0,6,0,6),BackgroundTransparency=1,Text=label,TextColor3=C.sub,Font=Enum.Font.Gotham,TextSize=8,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},b)
+            local val=pmk("TextLabel",{Size=UDim2.new(1,-10,0,20),Position=UDim2.new(0,6,0,20),BackgroundTransparency=1,Text="-",TextColor3=col or C.text,Font=Enum.Font.GothamBold,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},b)
+            return val
+        end
+        local stGold=statBox("GOLD BALANCE",C.gold,86)
+        local stTotal=statBox("TOTAL BLOCKS",C.text,86)
+        local stEst=statBox("EST. GOLD VAL",C.text,92)
+        local stRobux=statBox("ROBUX VALUE",C.text,86)
+        local stUnob=statBox("UNOBTAINABLE",C.unob,96)
+
+        -- chip bar + arama
+        local tabBar=pmk("Frame",{Size=UDim2.new(1,-220,0,30),Position=UDim2.new(0,12,0,120),BackgroundTransparency=1,ZIndex=3},insp)
+        pmk("UIListLayout",{FillDirection=Enum.FillDirection.Horizontal,Padding=UDim.new(0,6),SortOrder=Enum.SortOrder.LayoutOrder},tabBar)
+        local search=pmk("TextBox",{Size=UDim2.new(0,190,0,30),Position=UDim2.new(1,-202,0,120),BackgroundColor3=C.card,Text="",PlaceholderText="Search blocks...",PlaceholderColor3=C.sub,TextColor3=C.text,Font=Enum.Font.Gotham,TextSize=12,ClearTextOnFocus=false,ZIndex=3},insp)
+        pc(search,8) ppd(search,8)
+        local content=pmk("ScrollingFrame",{Size=UDim2.new(1,-24,1,-200),Position=UDim2.new(0,12,0,158),BackgroundTransparency=1,ScrollBarThickness=5,CanvasSize=UDim2.new(0,0,0,0),ScrollBarImageColor3=C.stroke,ZIndex=3},insp)
+        local grid=pmk("UIGridLayout",{CellSize=UDim2.new(0,245,0,58),CellPadding=UDim2.new(0,10,0,10),SortOrder=Enum.SortOrder.LayoutOrder},content)
+        grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function() content.CanvasSize=UDim2.new(0,0,0,grid.AbsoluteContentSize.Y) end)
+        local footer=pmk("TextLabel",{Size=UDim2.new(0,520,0,20),Position=UDim2.new(0,12,1,-30),BackgroundTransparency=1,Text="",TextColor3=C.sub,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},insp)
+        pmk("TextButton",{Size=UDim2.new(0,110,0,30),Position=UDim2.new(1,-250,1,-40),BackgroundColor3=C.card,Text="Copy Summary",TextColor3=C.text,Font=Enum.Font.GothamMedium,TextSize=12,ZIndex=3},insp).MouseButton1Click:Connect(function()
+            pcall(function() if setclipboard then setclipboard(footer.Text) end end)
+        end)
+        local pcc=pmk("TextButton",{Size=UDim2.new(0,120,0,30),Position=UDim2.new(1,-132,1,-40),BackgroundColor3=Color3.fromRGB(230,232,238),Text="Close Inspector",TextColor3=C.tabText,Font=Enum.Font.GothamMedium,TextSize=12,ZIndex=3},insp) pc(pcc,8)
+        pcc.MouseButton1Click:Connect(function() insp.Visible=false end)
+
+        -- ---- durum ----
+        local curPlayer,curMode,curChip,invCache="",{},"All",{}
+        curMode="inventory"
+        local chipBtns={}
+        local function renderGrid()
+            for _,ch in ipairs(content:GetChildren()) do if ch:IsA("Frame") then ch:Destroy() end end
+            if curMode=="slots" then
+                grid.CellSize=UDim2.new(1,-6,0,46) grid.CellPadding=UDim2.new(0,0,0,8)
+                local slots=curPlayer and readSlots(curPlayer) or {}
+                local q=string.lower(search.Text) local shown=0
+                for _,sdef in ipairs(slots) do
+                    local label=sdef.name~="" and sdef.name or ("Slot "..sdef.idx)
+                    if q=="" or string.find(string.lower(label),q,1,true) then
+                        shown+=1
+                        local row=pmk("Frame",{BackgroundColor3=C.card,LayoutOrder=sdef.idx,ZIndex=3},content) pc(row,8)
+                        pmk("TextLabel",{Size=UDim2.new(1,-70,1,0),Position=UDim2.new(0,16,0,0),BackgroundTransparency=1,Text=label,TextColor3=C.text,Font=Enum.Font.GothamMedium,TextSize=14,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},row)
+                        pmk("TextLabel",{Size=UDim2.new(0,44,1,0),Position=UDim2.new(1,-56,0,0),BackgroundTransparency=1,Text="#"..sdef.idx,TextColor3=C.sub,Font=Enum.Font.Gotham,TextSize=12,TextXAlignment=Enum.TextXAlignment.Right,ZIndex=3},row)
+                    end
+                end
+                footer.Text="Showing "..shown.." of "..#slots.." save slots"
+                return
+            end
+            grid.CellSize=UDim2.new(0,245,0,58) grid.CellPadding=UDim2.new(0,10,0,10)
+            local chipDef for _,cd in ipairs(CHIPS) do if cd.key==curChip then chipDef=cd end end
+            local q=string.lower(search.Text) local shown=0 local useRobux=(curChip=="Robux Exclusive")
+            for i,it in ipairs(invCache) do
+                if chipDef.match(it) and (q=="" or string.find(string.lower(it.disp),q,1,true)) then
+                    shown+=1
+                    local card=pmk("Frame",{BackgroundColor3=C.card,LayoutOrder=i,ZIndex=3},content) pc(card,8) pst(card,C.stroke,1)
+                    local ic=itemIcons(it.name)
+                    pmk("ImageLabel",{Size=UDim2.new(0,40,0,40),Position=UDim2.new(0,9,0,9),BackgroundColor3=C.cardHi,Image=ic,ZIndex=3},card)
+                    pmk("TextLabel",{Size=UDim2.new(1,-120,0,16),Position=UDim2.new(0,58,0,8),BackgroundTransparency=1,Text=it.disp,TextColor3=C.text,Font=Enum.Font.GothamMedium,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},card)
+                    local catLine=it.c..(it.s and (" \u{00b7} "..it.s) or "")
+                    pmk("TextLabel",{Size=UDim2.new(1,-120,0,13),Position=UDim2.new(0,58,0,25),BackgroundTransparency=1,Text=catLine,TextColor3=C.sub,Font=Enum.Font.Gotham,TextSize=10,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},card)
+                    local priceTxt
+                    if useRobux and it.r then priceTxt="R$ "..it.r.." / ea ("..fmt(it.r*it.count).." Total)"
+                    elseif it.g>0 then priceTxt=it.g.." G / ea ("..short(it.g*it.count).." Total)"
+                    else priceTxt="\u{2014}" end
+                    pmk("TextLabel",{Size=UDim2.new(1,-120,0,12),Position=UDim2.new(0,58,0,39),BackgroundTransparency=1,Text=priceTxt,TextColor3=C.sub,Font=Enum.Font.Gotham,TextSize=10,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=3},card)
+                    local chipC=pmk("TextLabel",{Size=UDim2.new(0,58,0,22),Position=UDim2.new(1,-66,0.5,-11),BackgroundColor3=C.chip,Text="x"..fmt(it.count),TextColor3=C.text,Font=Enum.Font.GothamBold,TextSize=12,ZIndex=3},card) pc(chipC,6)
+                end
+            end
+            footer.Text="Showing "..shown.." of "..#invCache.." blocks owned \u{00b7} Total inventory items: "..fmt((function() local t=0 for _,x in ipairs(invCache) do t+=x.count end return t end)()).." blocks"
+        end
+        local function rebuildChips()
+            for _,b in ipairs(chipBtns) do b:Destroy() end chipBtns={}
+            for _,cd in ipairs(CHIPS) do
+                local n=0 for _,it in ipairs(invCache) do if cd.match(it) then n+=1 end end
+                local on=(cd.key==curChip)
+                local b=pmk("TextButton",{Size=UDim2.new(0,0,1,0),AutomaticSize=Enum.AutomaticSize.X,BackgroundColor3=(on and C.chipOn or C.chip),Text=cd.key.." ("..n..")",TextColor3=(on and C.tabText or C.sub),Font=Enum.Font.GothamMedium,TextSize=12,AutoButtonColor=true,LayoutOrder=#chipBtns,ZIndex=3},tabBar)
+                pc(b,8) ppd(b,10)
+                b.MouseButton1Click:Connect(function() curChip=cd.key rebuildChips() renderGrid() end)
+                chipBtns[#chipBtns+1]=b
+            end
+        end
+        local function loadPlayer(plr)
+            curPlayer=plr insp.Visible=true
+            uname.Text=plr.DisplayName or plr.Name
+            usub.Text="@"..plr.Name.."  \u{00b7}  Account Age: "..(plr.AccountAge or 0).." days"
+            pcall(function() avatar.Image=Players:GetUserThumbnailAsync(plr.UserId,Enum.ThumbnailType.HeadShot,Enum.ThumbnailSize.Size100x100) end)
+            if plr.Team then badgeTeam.Text=plr.Team.Name badgeTeam.Visible=true else badgeTeam.Visible=false end
+            local royal=false
+            pcall(function() local d=plr:FindFirstChild("Data") if d then for _,k in ipairs({"Royal","RoyalMember","VIP","Premium"}) do local e=d:FindFirstChild(k) if e and (e.Value==true or (tonumber(e.Value) or 0)>0) then royal=true end end end end)
+            badgeRoyal.Visible=royal
+            badgeTeam.Position=UDim2.new(0,royal and 350 or 248,0,7)
+            local inv,total,goldVal,robuxVal,unobCount,unobTypes=readInventory(plr)
+            invCache=inv
+            stGold.Text=fmt(readGold(plr)).." G"
+            stTotal.Text=fmt(total)
+            stEst.Text=fmt(goldVal).." G"
+            stRobux.Text="R$ "..fmt(robuxVal)
+            stUnob.Text=fmt(unobCount).." ("..unobTypes.." Types)"
+            curChip="All" rebuildChips() renderGrid()
+        end
+
+        local function playerCard(plr)
+            if pScroll:FindFirstChild(plr.Name) then return end
+            local card=pmk("Frame",{Name=plr.Name,Size=UDim2.new(1,-4,0,118),BackgroundColor3=C.card,ZIndex=2},pScroll) pc(card,8)
+            local av=pmk("ImageLabel",{Size=UDim2.new(0,34,0,34),Position=UDim2.new(0,10,0,10),BackgroundColor3=C.cardHi,ZIndex=2},card) pc(av,8)
+            pcall(function() av.Image=Players:GetUserThumbnailAsync(plr.UserId,Enum.ThumbnailType.HeadShot,Enum.ThumbnailSize.Size48x48) end)
+            pmk("TextLabel",{Size=UDim2.new(1,-100,0,18),Position=UDim2.new(0,52,0,10),BackgroundTransparency=1,Text=plr.DisplayName or plr.Name,TextColor3=C.text,Font=Enum.Font.GothamMedium,TextSize=13,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=2},card)
+            local teamN=plr.Team and plr.Team.Name or "No Team"
+            pmk("TextLabel",{Size=UDim2.new(1,-100,0,14),Position=UDim2.new(0,52,0,28),BackgroundTransparency=1,Text=teamN.." \u{00b7} "..(plr.AccountAge or 0).."d age \u{00b7} Member",TextColor3=C.sub,Font=Enum.Font.Gotham,TextSize=10,TextXAlignment=Enum.TextXAlignment.Left,ZIndex=2},card)
+            if plr~=LP then pmk("Frame",{Size=UDim2.new(0,8,0,8),Position=UDim2.new(1,-18,0,12),BackgroundColor3=C.online,ZIndex=2},card).Name="dot" end
+            -- buton satiri 1: Teleport / Spectate
+            local function mkbtn(txt,x,w,y,fn,prim)
+                local b=pmk("TextButton",{Size=UDim2.new(0,w,0,26),Position=UDim2.new(0,x,0,y),BackgroundColor3=(prim and C.cardHi or C.panel),Text=txt,TextColor3=C.text,Font=Enum.Font.GothamMedium,TextSize=11,AutoButtonColor=true,ZIndex=2},card) pc(b,6) pst(b,C.stroke,1)
+                b.MouseButton1Click:Connect(fn) return b
+            end
+            mkbtn("Teleport",10,110,52,function()
+                pcall(function()
+                    local a=LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+                    local t=plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+                    if a and t then a.CFrame=t.CFrame*CFrame.new(0,0,4) end
+                end)
+            end)
+            mkbtn("Spectate",124,110,52,function()
+                pcall(function()
+                    local cam=workspace.CurrentCamera
+                    local h=plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+                    if cam and h then if cam.CameraSubject==h then cam.CameraSubject=LP.Character and LP.Character:FindFirstChildOfClass("Humanoid") else cam.CameraSubject=h end end
+                end)
+            end)
+            mkbtn("View Inventory",10,150,82,function() loadPlayer(plr) end,true)
+            mkbtn("Copy ID",166,74,82,function() pcall(function() if setclipboard then setclipboard(tostring(plr.UserId)) end end) end)
+        end
+        local function refreshList()
+            for _,c in ipairs(pScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+            for _,pl in ipairs(Players:GetPlayers()) do playerCard(pl) end
+            onlineTag.Text=#Players:GetPlayers().." Online"
+        end
+        refreshList()
+        refreshB.MouseButton1Click:Connect(refreshList)
+        U.invConns=U.invConns or {}
+        U.invConns[#U.invConns+1]=Players.PlayerAdded:Connect(function(p) playerCard(p) onlineTag.Text=#Players:GetPlayers().." Online" end)
+        U.invConns[#U.invConns+1]=Players.PlayerRemoving:Connect(function(p) local cx=pScroll:FindFirstChild(p.Name) if cx then cx:Destroy() end onlineTag.Text=(#Players:GetPlayers()-1).." Online" end)
+        pSearch:GetPropertyChangedSignal("Text"):Connect(function()
+            local q=string.lower(pSearch.Text)
+            for _,cx in ipairs(pScroll:GetChildren()) do if cx:IsA("Frame") then cx.Visible=(q=="" or string.find(string.lower(cx.Name),q,1,true)~=nil) end end
+        end)
+        search:GetPropertyChangedSignal("Text"):Connect(renderGrid)
+        local function setMode(m)
+            curMode=m
+            segInv.BackgroundColor3=m=="inventory" and C.cardHi or C.card segInv.TextColor3=m=="inventory" and C.text or C.sub
+            segSlot.BackgroundColor3=m=="slots" and C.cardHi or C.card segSlot.TextColor3=m=="slots" and C.text or C.sub
+            tabBar.Visible=(m=="inventory") renderGrid()
+        end
+        segInv.MouseButton1Click:Connect(function() setMode("inventory") end)
+        segSlot.MouseButton1Click:Connect(function() setMode("slots") end)
+        setMode("inventory")
+    end
+
     U.builders["hub"] = function()
-        local pg = makePage("hub", {brandOnly = true, sub = "6 özellik"})
+        local pg = makePage("hub", {brandOnly = true, sub = "7 özellik"})
         local sr = frame(pg.body, UDim2.new(1, 0, 0, 36), "soft")
         corner(sr, 10)
         icon(sr, "ara", 14, "muted", {Position = UDim2.new(0, 12, 0, 11)})
@@ -18239,7 +18625,7 @@ function SPRB_UI74_Create(ScreenGui)
             PlaceholderText = "Özellik ara...", TextSize = 12, Font = Enum.Font.Gotham, TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false}, sr)
         th(sb, {TextColor3 = "text", PlaceholderColor3 = "muted"})
         local cards = {}
-        local function fcard(kind, title, desc, page)
+        local function fcard(kind, title, desc, page, onClick)
             local c = new("TextButton", {Size = UDim2.new(1, 0, 0, 78), BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, pg.body)
             th(c, {BackgroundColor3 = "card"}) corner(c, 10) stroke(c, "line")
             local tile = frame(c, UDim2.new(0, 76, 0, 58), "soft", {Position = UDim2.new(0, 9, 0, 10)})
@@ -18249,7 +18635,7 @@ function SPRB_UI74_Create(ScreenGui)
             text(c, desc, 11, "muted", nil, {Position = UDim2.new(0, 97, 0, 42), Size = UDim2.new(1, -110, 0, 14), TextTruncate = Enum.TextTruncate.AtEnd})
             local badge = text(c, "Aktif", 10, "text", nil, {Position = UDim2.new(1, -54, 0, 12), Size = UDim2.new(0, 44, 0, 20), TextXAlignment = Enum.TextXAlignment.Center})
             th(badge, {TextColor3 = "text", BackgroundColor3 = "soft"}) badge.BackgroundTransparency = 0 corner(badge, 6)
-            c.MouseButton1Click:Connect(function() U.go(page) end)
+            c.MouseButton1Click:Connect(function() if onClick then onClick() else U.go(page) end end)
             cards[#cards + 1] = {c = c, key = (title .. " " .. desc):lower()}
         end
         fcard("yapi", "Yapı yükle", ".Build dosyasından arsana kur", "yapi")
@@ -18258,6 +18644,7 @@ function SPRB_UI74_Create(ScreenGui)
         fcard("resim", "Resim yükleyici", "Resmi bloklarla arsana kur", "resim")
         fcard("altin", "Altın farmı", "Mağara aşamalarından altın toplar", "altin")
         fcard("client", "Client Settings", "Hız, zıplama, FOV, uçma, noclip", "client")
+        fcard("client", "Oyuncu envanteri", "Oyuncuların envanterini incele (salt-okunur)", "envanter", function() U.openInv() end)
         sb:GetPropertyChangedSignal("Text"):Connect(function()
             local q = sb.Text:lower()
             for _, it in ipairs(cards) do it.c.Visible = (q == "" or it.key:find(q, 1, true) ~= nil) end
@@ -18481,6 +18868,30 @@ function SPRB_UI74_Create(ScreenGui)
             if U.refreshStats then U.refreshStats() end
         end)
         refresh()
+        -- SPRB 91b: ikinci kutu - Sonsuz esya (INF v2)
+        local c2 = new("TextButton", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BorderSizePixel = 0, AutoButtonColor = false, Text = "", LayoutOrder = nextOrder()}, parent)
+        th(c2, {BackgroundColor3 = "card"}) corner(c2, 10) stroke(c2, "line") pad(c2, 12)
+        local box2 = frame(c2, UDim2.new(0, 20, 0, 20), "pri") corner(box2, 5)
+        local ck2 = icon(box2, "check", 16, "priText", {Position = UDim2.new(0, 2, 0, 2)})
+        local inner2 = frame(c2, UDim2.new(1, -30, 0, 0), nil, {Position = UDim2.new(0, 30, 0, 0), AutomaticSize = Enum.AutomaticSize.Y})
+        vlist(inner2, 6)
+        text(inner2, "Sonsuz esya (INF v2) (yeni)", 12, "text", Enum.Font.GothamMedium)
+        wraptext(inner2, "Plushie, Portal gibi INF'in uretemedigi ozel esyalar icin. Kurulumdan ONCE oyunun Used sayacini sifirlayarak cogaltir. Deneysel.")
+        local function refresh2()
+            local on = Settings.infV2Enabled == true
+            th(box2, {BackgroundColor3 = on and "pri" or "card"})
+            ck2.Visible = on
+            local s2 = box2:FindFirstChildOfClass("UIStroke") or stroke(box2, "line", 1.5, true)
+            s2.Enabled = not on
+        end
+        c2.MouseButton1Click:Connect(function()
+            Settings.infV2Enabled = not Settings.infV2Enabled
+            pcall(saveSettings)
+            task.wait(0.05)
+            refresh2()
+            if U.refreshStats then U.refreshStats() end
+        end)
+        refresh2()
         return c, refresh
     end
     U.builders["y1"] = function()
@@ -27594,3 +28005,305 @@ end)
 
 -- SPRB: auto-hop / auto-farm / auto-build-on-join bloklari cikarildi
 -- (orijinalde de bozuktu: farmSettings bu kapsamda nil)
+
+-- ================= SPRB 91b: INF v2 (ozel esya cogaltma) =================
+-- paylasilan baglam: zone + geometri + yardimcilar (hem FAZ1 hem FAZ2 kullanir)
+local function SPRB_InfV2_Ctx()
+    local LP = game:GetService("Players").LocalPlayer
+    local zone = getPlayerZone(LP)
+    if not zone then return nil, "zone bulunamadi" end
+    local blocksF = workspace:FindFirstChild("Blocks")
+    local myBlocks = blocksF and blocksF:FindFirstChild(LP.Name)
+    if not myBlocks then return nil, "arsa klasoru yok" end
+    local sz = zone.Size
+    local useZ = (sz.Z >= sz.X)
+    local depth = useZ and sz.Z or sz.X
+    local wide  = useZ and sz.X or sz.Z
+    local c = {}
+    c.LP = LP; c.zone = zone; c.myBlocks = myBlocks
+    c.useZ = useZ; c.depth = depth; c.wide = wide
+    c.STAGE = -(depth / 2 - 1)
+    c.MIRROR_OFF = 0.8
+    c.DETECT_MARGIN = 0.4
+    c.halfWide = wide / 2
+    function c.stageLocal(a, y, sc) if useZ then return CFrame.new(a, y, sc) else return CFrame.new(sc, y, a) end end
+    function c.depthL(b)
+        local ok, p = pcall(function() return b:GetPivot().Position end)
+        if not ok or not p then return nil end
+        local lp = zone.CFrame:ToObjectSpace(CFrame.new(p))
+        return useZ and lp.Z or lp.X
+    end
+    function c.snap() local m = {} for _, b in ipairs(myBlocks:GetChildren()) do m[b] = true end return m end
+    function c.newOf(nm, beforeMap)
+        local t = {}
+        for _, b in ipairs(myBlocks:GetChildren()) do
+            if not beforeMap[b] and b.Name == nm then t[#t + 1] = b end
+        end
+        return t
+    end
+    function c.outsideCopies(nm)
+        local t = {}
+        local thr = c.STAGE - c.DETECT_MARGIN
+        for _, b in ipairs(myBlocks:GetChildren()) do
+            if b.Name == nm then local d = c.depthL(b); if d and d < thr then t[#t + 1] = b end end
+        end
+        return t
+    end
+    function c.waitCount(fn, target, timeout)
+        local tw = os.clock()
+        while fn() < target and (os.clock() - tw) < timeout and not stopBuild do task.wait(0.04) end
+        return fn()
+    end
+    -- mini ile BIREBIR: aleti GERCEKTEN ele al (hum:EquipTool), sadece RF cekme degil
+    function c.equip(name)
+        local hum = c.LP.Character and c.LP.Character:FindFirstChildOfClass("Humanoid")
+        local bp = c.LP:FindFirstChild("Backpack")
+        local t = (c.LP.Character and c.LP.Character:FindFirstChild(name)) or (bp and bp:FindFirstChild(name))
+        if t and hum then pcall(function() hum:EquipTool(t) end); task.wait(0.02) end
+        return c.LP.Character and c.LP.Character:FindFirstChild(name)
+    end
+    function c.toolRF(name, rfName) local t = c.equip(name); return t and t:FindFirstChild(rfName or "RF") end
+    function c.toolSwitch() SPRB_ToolSelf(); c.equip("BuildingTool") end
+    function c.propRF() SPRB_ToolSelf(); local pt = c.equip("PropertiesTool"); return pt and pt:FindFirstChild("SetPropertieRF") end
+    function c.deleteRF()
+        local bp = LP:FindFirstChild("Backpack")
+        local dt = (bp and bp:FindFirstChild("DeleteTool")) or (LP.Character and LP.Character:FindFirstChild("DeleteTool"))
+        return dt and dt:FindFirstChild("RF")
+    end
+    return c
+end
+
+local function SPRB_InfV2_UsedOf(nm)
+    local LP = game:GetService("Players").LocalPlayer
+    local ok, u = pcall(function()
+        local d = LP:FindFirstChild("Data")
+        local e = d and d:FindFirstChild(nm)
+        if not e then return nil end
+        local uu = e:FindFirstChild("Used")
+        if uu then return uu.Value end
+        return e:GetAttribute("Used")
+    end)
+    if ok then return u end
+    return nil
+end
+
+-- FAZ 1: SADECE COGALTMA. Kopyalar DISARIDA birikir; yerlestirme/commit YOK (o FAZ 2'de).
+SPRB_InfV2_Dup = function(flat)
+    local function log91(s) pcall(function() SPRB_Log("INF v2 | " .. tostring(s)) end) end
+    local function notify(t, d) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "INF v2", Text = tostring(t), Duration = d or 3}) end) end
+
+    SPRB_InfV2_Handled = {}
+    SPRB_InfV2_Report = {}
+    SPRB_InfV2_State = { items = {} }
+
+    local slotsByName = {}
+    for _, v in ipairs(flat or {}) do
+        local nm = v and v.Name
+        if nm and not isRegularBlock(nm) and v.worldCF then
+            slotsByName[nm] = slotsByName[nm] or {}
+            table.insert(slotsByName[nm], v)
+        end
+    end
+    if not next(slotsByName) then log91("ozel esya yok") return end
+
+    local c = SPRB_InfV2_Ctx()
+    if not c then log91("baglam kurulamadi (zone/arsa yok)") return end
+
+    -- ALET KORUMASINI KAPAT: dup cok alet degistiriyor, "aleti biraktin" build'i durdurmasin
+    SPRB_DeferEquipAll = true   -- SPRB 91b: dup boyunca butun aletleri ele alma ERTELENIR (mini gibi temiz calissin)
+    pcall(function() if SPRB_OPT then SPRB_OPT.toolStop = false end end)
+    task.spawn(function()
+        local t0 = os.clock()
+        while not stopBuild and (os.clock() - t0) < 300 do SPRB_ToolSelfT = tick(); task.wait(0.3) end
+    end)
+    log91("FAZ 1 (cogaltma) basladi; alet korumasi kapatildi")
+    log91(string.format("zone %.1f x %.1f (useZ=%s) STAGE=%.1f", c.zone.Size.X, c.zone.Size.Z, tostring(c.useZ), c.STAGE))
+
+    local PWAIT, RETRY_WAIT, MIRROR_RETRY = 0.9, 0.3, 3
+
+    for nm, slots in pairs(slotsByName) do
+        if stopBuild then break end
+        local gerek = #slots
+        local owned = tonumber(getBlockID(nm)) or 0
+        local koyOwned = math.min(owned, gerek)
+        local eksik = math.max(0, gerek - owned)
+        SPRB_InfV2_Report[nm] = { gerek = gerek, owned = owned, eksik = eksik, v2 = false, placed = nil }
+
+        if eksik <= 0 then
+            log91(string.format("%s: eksik yok (sahip %d >= gerek %d) -> normal akisa birakildi", nm, owned, gerek))
+        elseif owned < 2 then
+            log91(string.format("%s: sahip<2 (%d), dup olamaz -> EKSIK kalacak", nm, owned))
+        else
+            SPRB_InfV2_Report[nm].v2 = true
+            SPRB_InfV2_Handled[nm] = true   -- normal akis bu esyayi ATLAR; FAZ 2 koyacak
+            SPRB_InfV2_State.items[nm] = { slots = slots, owned = owned, gerek = gerek, koyOwned = koyOwned, eksik = eksik }
+            notify(nm .. " cogaltiliyor (eksik " .. eksik .. ")...", 4)
+            log91(string.format("%s: gerek %d, sahip %d, eksik %d -> %d sahip + %d dup (FAZ 2'de konacak)", nm, gerek, owned, eksik, koyOwned, eksik))
+
+            local N = math.max(1, math.floor(owned / 2))
+            -- SPRB 91b: tur siniri OTOMATIK (sabit degil): eksige gore hesaplanir -> kucuk eksikte azalir, buyukte (999 vb.) yeter.
+            -- Guvenlik: 4 tur ust uste kopya artmazsa (bosTur) yine durur, sonsuz dongu olmaz.
+            local maxTur = math.max(20, math.ceil(eksik / N) + 10)
+            local guard, bosTur = 0, 0
+            log91(string.format("%s: tur siniri otomatik %d (eksik %d, tur basi ~%d kopya)", nm, maxTur, eksik, N))
+            while #c.outsideCopies(nm) < eksik and not stopBuild and guard < maxTur do
+                guard += 1
+                local placeRF = c.toolRF("BuildingTool", "RF")   -- mini gibi: once ELE AL
+                if not placeRF then log91(nm .. ": BuildingTool RF yok, duruldu") break end
+                SPRB_ToolSelf()
+                local before = c.snap()
+                local thisN = math.max(1, math.min(N, eksik - #c.outsideCopies(nm)))
+                for k = 1, thisN do
+                    local y = 12000 + (((guard * N + k) * 6133) % 80000)
+                    local a = math.random(-math.floor(c.halfWide) + 6, math.floor(c.halfWide) - 6)
+                    local lcf = c.stageLocal(a, y, c.STAGE)
+                    local wcf = c.zone.CFrame:ToWorldSpace(lcf)
+                    task.spawn(function() pcall(function() placeRF:InvokeServer(nm, owned, c.zone, lcf, true, wcf, false) end) end)
+                    task.wait(0.005)
+                end
+                c.waitCount(function() return #c.newOf(nm, before) end, thisN, PWAIT)
+                local origs = c.newOf(nm, before)
+                if #origs == 0 then
+                    bosTur += 1
+                    if bosTur >= 4 then log91(nm .. ": staging gelmedi, duruldu") break end
+                    c.toolSwitch()
+                else
+                    bosTur = 0
+                    local haveBefore = #c.outsideCopies(nm)
+                    SPRB_ToolSelf()
+                    local tt = c.equip("TrowelTool")
+                    local trowelRF = tt and tt:FindFirstChild("OperationRF")
+                    local sx, syy, szz, cn = 0, 0, 0, 0
+                    for _, m in ipairs(origs) do
+                        local ok, p = pcall(function() return c.zone.CFrame:ToObjectSpace(m:GetPivot()) end)
+                        if ok and p then sx += (c.useZ and p.X or p.Z); syy += p.Y; szz += (c.useZ and p.Z or p.X); cn += 1 end
+                    end
+                    local aw = cn > 0 and sx / cn or 0
+                    local by = cn > 0 and syy / cn or 12000
+                    local dc = cn > 0 and szz / cn or c.STAGE
+                    local a2 = c.zone.CFrame:ToWorldSpace(c.stageLocal(aw, by, dc))
+                    local a3 = c.zone.CFrame:ToWorldSpace(c.stageLocal(aw, by, dc - c.MIRROR_OFF) * CFrame.Angles(0, math.pi, 0))
+                    local tries = 0
+                    repeat
+                        if trowelRF then pcall(function() trowelRF:InvokeServer(origs, a2, a3, "Mirror") end) end
+                        c.waitCount(function() return #c.outsideCopies(nm) end, haveBefore + #origs, RETRY_WAIT)
+                        tries += 1
+                    until (#c.outsideCopies(nm) >= haveBefore + #origs) or (tries > MIRROR_RETRY) or stopBuild
+                    SPRB_ToolSelf()
+                    local drf = c.deleteRF()
+                    if drf then
+                        for _, m in ipairs(origs) do
+                            local d = m and m.Parent and c.depthL(m)
+                            local isOrig = (not d) or (d >= c.STAGE - c.DETECT_MARGIN)
+                            if m and m.Parent and isOrig then task.spawn(function() pcall(function() drf:InvokeServer(m) end) end); task.wait(0.005) end
+                        end
+                    end
+                    c.toolSwitch()
+                    log91(string.format("%s: tur %d, disarda %d/%d", nm, guard, #c.outsideCopies(nm), eksik))
+                    if #c.outsideCopies(nm) <= haveBefore then
+                        bosTur += 1
+                        if bosTur >= 4 then log91(nm .. ": 4 tur kopya artmadi, duruldu") break end
+                    end
+                end
+            end
+            local copies = #c.outsideCopies(nm)
+            SPRB_InfV2_State.items[nm].dupped = copies
+            log91(string.format("%s: dup bitti, disarda %d/%d kopya", nm, copies, eksik))
+        end
+        task.wait(0.05)
+    end
+    SPRB_DeferEquipAll = false   -- dup bitti: butun aletleri ele alma TEKRAR ACILDI
+    SPRB_ToolSelf(); equipAllTools()
+    log91("FAZ 1 (cogaltma) bitti; butun aletler tekrar elde (equipAllTools)")
+end
+
+-- FAZ 2: SAHIP olanlari koy + DUP kopyalarini slotlara ICERI tasi + commit. (Normal yerlestirmeden sonra cagrilir.)
+SPRB_InfV2_Place = function()
+    local function log91(s) pcall(function() SPRB_Log("INF v2 | " .. tostring(s)) end) end
+    local function notify(t, d) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "INF v2", Text = tostring(t), Duration = d or 3}) end) end
+    local st = SPRB_InfV2_State
+    if not st or not st.items or not next(st.items) then return end
+    local c = SPRB_InfV2_Ctx()
+    if not c then log91("FAZ 2: baglam kurulamadi") return end
+    log91("FAZ 2 (yerlestirme) basladi")
+
+    for nm, it in pairs(st.items) do
+        if stopBuild then break end
+        local slots, owned, gerek, koyOwned, eksik = it.slots, it.owned, it.gerek, it.koyOwned, it.eksik
+
+        -- 1) SAHIP olanlari normal koy -> slots[1..koyOwned]
+        local placeRF2 = c.toolRF("BuildingTool", "RF")
+        local konan = 0
+        if placeRF2 then
+            for j = 1, koyOwned do
+                if stopBuild then break end
+                local e = slots[j]
+                if e and e.worldCF then
+                    local lcf = c.zone.CFrame:ToObjectSpace(e.worldCF)
+                    task.spawn(function() pcall(function() placeRF2:InvokeServer(nm, owned, c.zone, lcf, true, e.worldCF, false) end) end)
+                    konan += 1
+                    task.wait(0.01)
+                end
+            end
+        end
+        task.wait(0.2)
+        log91(string.format("%s: sahip normal koyuldu %d/%d", nm, konan, koyOwned))
+
+        -- 2) DUP kopyalarini kalan slotlara ICERI tasi -> slots[koyOwned+1..] + Density
+        SPRB_ToolSelf()
+        local tt2 = c.equip("TrowelTool")
+        local moveRF = tt2 and tt2:FindFirstChild("OperationRF")
+        local copies = c.outsideCopies(nm)
+        local byDensity = {}
+        local tasinan = 0
+        for i, cc in ipairs(copies) do
+            if stopBuild then break end
+            if i > eksik then break end
+            local e = slots[koyOwned + i]
+            if cc and cc.Parent and moveRF and e and e.worldCF then
+                local okc, cur = pcall(function() return cc:GetPivot() end)
+                if okc and cur then
+                    pcall(function() moveRF:InvokeServer({cc}, cur, e.worldCF, "Move") end)
+                    local dens = e.MValues and e.MValues.Density
+                    if dens then
+                        local key = tostring(dens)
+                        byDensity[key] = byDensity[key] or {}
+                        table.insert(byDensity[key], cc)
+                    end
+                    tasinan += 1
+                    task.wait(0.03)
+                end
+            end
+        end
+        local prf2 = c.propRF()
+        if prf2 then
+            for key, mods in pairs(byDensity) do
+                if #mods > 0 then pcall(function() prf2:InvokeServer("Density", mods, key) end) task.wait(0.08) end
+            end
+        end
+
+        -- 3) COMMIT: sunucuya gercekten yazdir
+        SPRB_ToolSelf(); c.equip("BuildingTool"); task.wait(0.4)
+        SPRB_ToolSelf(); c.equip("TrowelTool"); task.wait(0.03)
+        SPRB_ToolSelf(); c.equip("BuildingTool"); task.wait(0.4)
+        local placedNow = tonumber(SPRB_InfV2_UsedOf(nm)) or (konan + tasinan)
+        if SPRB_InfV2_Report[nm] then SPRB_InfV2_Report[nm].placed = placedNow end
+        log91(string.format("%s: COMMIT, Used %s (hedef %d = %d sahip + %d dup)", nm, tostring(SPRB_InfV2_UsedOf(nm)), gerek, konan, tasinan))
+        task.wait(0.1)
+    end
+    SPRB_ToolSelf(); c.equip("BuildingTool")
+
+    -- v2 sonucu + EKSIK raporu (ozel esyalar dahil, DURUST)
+    local islenen, tam, eksikToplam = 0, 0, 0
+    for nm, r in pairs(SPRB_InfV2_Report) do
+        if r.v2 then
+            islenen += 1
+            local have = tonumber(SPRB_InfV2_UsedOf(nm)) or (r.placed or 0)
+            local kalan = math.max(0, (r.gerek or 0) - have)
+            eksikToplam += kalan
+            if kalan <= 0 then tam += 1 else log91(string.format("EKSIK: %s -> Used %d / gerek %d (%d eksik)", nm, have, r.gerek, kalan)) end
+        end
+    end
+    log91(string.format("FAZ 2 bitti (v2: %d ozel esya islendi, %d tam, %d eksik)", islenen, tam, eksikToplam))
+    notify(eksikToplam > 0 and ("Esya cogaltma: " .. eksikToplam .. " eksik") or "Esya cogaltma tamam", 3)
+end
