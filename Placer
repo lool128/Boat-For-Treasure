@@ -1,0 +1,1691 @@
+--[[ SPRB_Placer.lua v3 -- GHOST + malzeme secici + Servo-icli yerlestirme (bagimsiz TEST scripti)
+     Kayitlardan (Cobalt + TamIzle YAZIM) cikan GERCEK dizi birebir uygulanir:
+       1) BuildingTool.RF(blok, envanter, zone, CFrame(0,1200,0), true)      -> sahne noktasina blok
+       2) BuildingTool.RF("Servo", envanter, zone, CFrame(0,1200,0), false)  -> ayni noktaya Servo (icice)
+       3) PropertiesTool.SetPropertieRF("Anchored",{blok})                    -> blok serbest
+       4) istemcide: blok CFrame = hedef (Velocity=0)                         -> blok+Servo hedefe gecer
+       5) QueueBlocksRequest({{servo,nil,nil,nil,karakter,true,false,true,false}})
+       6) SetPropertieRF("Anchored",{blok}) -> sabit; 7) DeleteTool.RF(servo) (istenirse Servo kalir)
+     Tum cagrilar Trowel elde iken yapilir. Sonuc/hata SPRB_placer_log.txt dosyasina yazilir.
+     SINIR: kendi arsan ici; ARSA DISI acikken kendi arsanin 120 stud cevresi (baska oyuncunun arsasi hep reddedilir).
+     Kullanim: calistir -> malzeme sec -> SPRB_Placer tool'unu ele al -> tikla. R = 90 derece dondur.
+]]--
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local RunS = game:GetService("RunService")
+local RepS = game:GetService("ReplicatedStorage")
+local WS = game:GetService("Workspace")
+local LP = Players.LocalPlayer
+local GENV = (getgenv and getgenv()) or _G
+if GENV.SPRB_PlacerStop then pcall(GENV.SPRB_PlacerStop) end
+
+-- ===== AYAR =====
+local blockName = "PlasticBlock"
+local snap = true
+local outsideOK = true           -- arsa disina (kendi arsanin yaninda) koymaya izin
+local verify = false              -- bitince sunucu konumunu dogrula; sahneye donen blok silinir ve is yeniden denenir
+local keepServo = false          -- DENEYSEL/BOZUK: sunucuda Servo sahne noktasinda kaliyor, blok Anchored acilinca ona cekiliyor
+local rowMode = false             -- tek tikla ROW_N blok yan yana (aralarinda ROW_GAP stud bosluk)
+local ROW_N, ROW_GAP, ROW_PER_LINE = 20, 1, 20   -- ROW_N: 20 / 40 / 100; her sirada 20 blok, fazlasi bir sonraki siraya (Z yonunde)
+local writeMode = 1                -- hedef konum yazimi: 1=sadece BLOK (eski davranis, varsayilan), 2=sadece SERVO, 3=IKISI
+local holdEach = true              -- TUTMA: true = blok serbestken her karede hedefe yaz, false = PLACER gibi sadece birkac yazim
+local servoCC = false              -- EN IYI: Servo CC'ye dokunma. SERVO CC: true = Servo parcalarinin CanCollide'ini da kapat, false = Servo'ya dokunma
+local ccDelay = true               -- CC GECIKME: true = blok varistan ~1.0 sn sonra kati (PLACER gibi), false = Servo silinir silinmez
+local queueWait = 2               -- SABIT 0.8sn (EN IYI). BEKLEME (Queue -> Anchored#2): 1 = 0.4 sn, 2 = 0.8 sn, 3 = PING'e gore (0.4 + 2*ping, en fazla 1.5)
+local lockWait = 1                -- SILME ONCESI (Anchored#2 -> Servo silme): 1 = 0.15 sn, 2 = 0.5 sn
+local QW_NAMES, LW_NAMES = {"0.4sn", "0.8sn", "PING"}, {"0.15sn", "0.5sn"}
+local function pingSec()
+    local ok, v = pcall(function() return LP:GetNetworkPing() end)
+    return (ok and tonumber(v)) or 0.15
+end
+local function queueWaitSec()
+    if queueWait == 2 then return 0.8 end
+    if queueWait == 3 then return math.min(1.5, 0.4 + 2 * pingSec()) end
+    return 0.4
+end
+local ghostStyle, ghostAlpha = 1, 1   -- ONIZLEME: 1 ORIJINAL (blogun kendi malzeme/rengi), 2 MAVI, 3 SARI, 4 YESIL | SAYDAM: 0.5 / 0.3 / 0.7
+local GS_NAMES, GA_VALS = {"ORIJINAL", "MAVI", "SARI", "YESIL"}, {0.5, 0.3, 0.7}
+local GS_COLS = {nil, Color3.fromRGB(120, 220, 255), Color3.fromRGB(255, 200, 80), Color3.fromRGB(110, 230, 120)}
+local clickMode = false           -- TIKLA MODU: tool elde olmadan da tiklayinca koyar (tool birakilsa da bozulmaz)
+local ccServer = false            -- CC YONTEM: false = istemcide CanCollide yaz, true = sunucu istegi SetPropertieRF("Collision") (kayittaki diger arac boyle)
+local servoHide = true            -- SERVO GIZLI: Servo sadece BIZIM ekranimizda gorunmez (LocalTransparencyModifier), sunucuya bir sey gitmez
+local nearMode = false            -- DENEYSEL: Anchored oncesi karakteri hedefe yaklastir (PLACER karakterin 4-46 stud yaninda yaziyor)
+local NEAR_DIST = 25
+local fast = false                -- HIZLI: sabit beklemeleri kisaltir (hata orani artabilir)
+local toolsReady = false          -- arac equip sadece ilk isde (ayni kuyruk icinde tekrar etmez)
+local rotY = 0                   -- derece (R ile 90 artar)
+local STAGE_Y = 1200
+local WAIT_BLOCK, WAIT_STATE = 3.0, 2.5
+local MATERIALS = {"Plastic", "Wood", "SmoothWood", "Brick", "Stone", "Concrete", "Marble", "Metal", "Gold", "Titanium", "Obsidian", "Coal", "Rusted", "Sand", "Grass", "Fabric", "Glass", "Ice", "Neon", "Balloon", "Bouncy", "Parachute", "Toy", "Display", "Sensor"}   -- butun normal bloklar (adi Block ile biten)
+
+-- ===== log =====
+local T0 = os.clock()
+local LOG = {}
+local function log(s)
+    LOG[#LOG + 1] = string.format("[%7.3f] %s", os.clock() - T0, tostring(s))
+    pcall(function() if writefile then writefile("SPRB_placer_log.txt", table.concat(LOG, "\n")) end end)
+end
+local function notify(t) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = tostring(t), Duration = 2}) end) end
+
+-- ===== yardimcilar =====
+local conns = {}
+local mselHandleClick   -- Shift+tik coklu secme (Tasi); govdesi asagida atanir
+local setThrowHidden, bringFront   -- tool elde iken: oyunun Firlat GUI'sini gizle + panel one gel (govdeleri panel kurulduktan sonra atanir)
+local queue, busy, doneCount, failCount = {}, false, 0, 0
+local tool
+local function hum() local c = LP.Character return c and c:FindFirstChildOfClass("Humanoid") end
+local function findTool(name)
+    for _, cont in ipairs({LP.Character, LP:FindFirstChild("Backpack")}) do
+        if cont then local t = cont:FindFirstChild(name); if t and t:IsA("Tool") then return t end end
+    end
+end
+local function equip(name)
+    local t, h = findTool(name), hum()
+    if t and h then pcall(function() h:EquipTool(t) end) task.wait(0.03) end
+    return t
+end
+local function rfOf(toolName, rfName)
+    local t = findTool(toolName)
+    return t and t:FindFirstChild(rfName or "RF")
+end
+local function ownedOf(nm)
+    local d = LP:FindFirstChild("Data")
+    local e = d and d:FindFirstChild(nm)
+    return (e and tonumber(e.Value)) or 0
+end
+local function myZone()
+    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    local pos = hrp and hrp.Position or Vector3.new()
+    local best, bestD = nil, math.huge
+    for _, z in ipairs(WS:GetChildren()) do
+        if z:IsA("BasePart") and string.find(z.Name, "Zone") then
+            local d = (z.Position - pos).Magnitude
+            if d < bestD then bestD = d; best = z end
+        end
+    end
+    return best
+end
+local function blocksRoot()
+    local b = WS:FindFirstChild("Blocks")
+    if not b then return WS end
+    return b:FindFirstChild(LP.Name) or b
+end
+local function pivotPos(m)
+    local ok, cf = pcall(function() return m:GetPivot() end)
+    return ok and cf.Position or nil
+end
+local function ppart(m)
+    return m and (m:FindFirstChild("PPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart"))
+end
+local function waitBlockAt(name, pos, timeout, skip)
+    local t0 = os.clock()
+    while os.clock() - t0 < timeout do
+        for _, m in ipairs(blocksRoot():GetChildren()) do
+            if m.Name == name and m ~= skip then
+                local p = pivotPos(m)
+                if p and (p - pos).Magnitude < 3 then return m end
+            end
+        end
+        task.wait(0.03)
+    end
+end
+local function waitFor(fn, timeout)
+    local t0 = os.clock()
+    while os.clock() - t0 < timeout do
+        local ok, v = pcall(fn)
+        if ok and v then return true end
+        task.wait(0.03)
+    end
+    return false
+end
+local function blockSize(nm)
+    local bp = RepS:FindFirstChild("BuildingParts")
+    local tpl = bp and bp:FindFirstChild(nm)
+    local pp = tpl and (tpl:FindFirstChild("PPart") or tpl.PrimaryPart)
+    return (pp and pp.Size) or Vector3.new(2, 2, 2)
+end
+-- arsa siniri: TamIzle ile ayni kural (yerel X/Z, zone boyutunun yarisi)
+local function insidePlot(zone, worldPos)
+    local l = zone.CFrame:PointToObjectSpace(worldPos)
+    return math.abs(l.X) <= zone.Size.X / 2 - 1 and math.abs(l.Z) <= zone.Size.Z / 2 - 1
+end
+
+local function inFootprint(z, pos, pad)
+    local l = z.CFrame:PointToObjectSpace(pos)
+    return math.abs(l.X) <= z.Size.X / 2 + pad and math.abs(l.Z) <= z.Size.Z / 2 + pad
+end
+-- izin: kendi arsa icinde VEYA (acik ise) kendi arsanin 120 stud cevresinde ve BASKA oyuncunun arsasinin icinde degil
+local function allowed(zone, pos)
+    if insidePlot(zone, pos) then return true, "ici" end
+    if not outsideOK then return false, "arsa disi kapali" end
+    if not inFootprint(zone, pos, 120) then return false, "arsadan cok uzak" end
+    for _, z in ipairs(WS:GetChildren()) do
+        if z ~= zone and z:IsA("BasePart") and string.find(z.Name, "Zone") and inFootprint(z, pos, 4) then
+            return false, "baska oyuncunun arsasi"
+        end
+    end
+    return true, "disi"
+end
+
+-- ===== ghost =====
+local ghostFolder = Instance.new("Folder"); ghostFolder.Name = "SPRB_Ghosts"; ghostFolder.Parent = WS
+local function ghostLook(g, queued)
+    local a = GA_VALS[ghostAlpha]
+    if ghostStyle == 1 then
+        local bp = RepS:FindFirstChild("BuildingParts")
+        local tpl = bp and bp:FindFirstChild(blockName)
+        local tp = tpl and (tpl:FindFirstChild("PPart") or tpl.PrimaryPart)
+        g.Material = tp and tp.Material or Enum.Material.SmoothPlastic
+        g.Color = tp and tp.Color or Color3.fromRGB(200, 200, 200)
+    else
+        g.Material = Enum.Material.Neon; g.Color = GS_COLS[ghostStyle]
+    end
+    g.Transparency = queued and math.min(0.85, a + 0.15) or a
+end
+local function newGhost(cf, size, col, queued)
+    local g = Instance.new("Part")
+    g.Anchored = true; g.CanCollide = false; g.CanQuery = false; g.CanTouch = false
+    ghostLook(g, queued)
+    g.Size = size; g.CFrame = cf; g.Parent = ghostFolder
+    return g
+end
+
+-- ===== GERCEK yerlestirme =====
+-- PLACER'da RF yolu Workspace.<oyuncu>.<Arac>.RF (Karakter altinda); biz Backpack altindan cagirinca sunucu kabul etmiyordu.
+local function ensure(name)
+    local t, ch = findTool(name), LP.Character
+    if t and ch and t.Parent ~= ch then pcall(function() t.Parent = ch end) end
+    return t
+end
+local TOOLS = {"BuildingTool", "ScalingTool", "PropertiesTool", "DeleteTool", "PaintingTool", "BindTool", "TrowelTool"}
+pcall(function() if setsimulationradius then setsimulationradius(1e6, 1e6) end end)
+pcall(function() if sethiddenproperty then sethiddenproperty(LP, "SimulationRadius", 1e6); sethiddenproperty(LP, "MaximumSimulationRadius", 1e6) end end)
+local activeHold
+local autoInfEnsure   -- otomatik INF (envanter yetmezse blok uretir); govdesi INF bloklarindan sonra atanir
+-- ===== KONULAN BLOK TAKIBI: is bittikten sonra da izlenir; elle Anchored acilinca donup donmedigi kaydedilir =====
+local placed, nPlaced, nStay, nBack, nFall = {}, 0, 0, 0, 0
+local trackedBy = {}   -- model -> takip kaydi
+local function saveList()
+    pcall(function()
+        if not writefile then return end
+        local out = {"no | blok | hedef | durum | ayarlar | mesafe | A2ms | sahne-ping"}
+        for i, e in ipairs(placed) do
+            out[#out + 1] = string.format("#%d | %s | %.1f/%.1f/%.1f | %s | %s | %s | %s | %s", i, e.name, e.target.X, e.target.Y, e.target.Z,
+                e.state, e.set or "?", e.dist and string.format("%.0f", e.dist) or "?", e.a2 and string.format("%.0f", e.a2) or "?",
+                e.ping and string.format("%.0f", e.ping) or "?")
+        end
+        out[#out + 1] = string.format("TOPLAM %d | manuel kontrol: yerinde %d | SAHNEYE DONDU %d | kaydi/dustu %d", nPlaced, nStay, nBack, nFall)
+        writefile("SPRB_placer_bloklar.txt", table.concat(out, "\n"))
+    end)
+end
+local function track(model, part, target, job)
+    local old = trackedBy[model]
+    if old then   -- TASI/BOYUT ile yeniden islenen blok: yeni kayit acma, hedefi guncelle, takibe devam
+        old.target = target.Position; old.paused = false; old.a2 = job.a2; old.trace = job.trace or old.trace
+        if old.mark then pcall(function() old.mark:Destroy() end) old.mark = nil end
+        return
+    end
+    nPlaced = nPlaced + 1
+    local e = {name = model.Name, target = target.Position, state = "kondu (sabit)", set = job.set, dist = job.dist, a2 = job.a2, ping = job.ping, back = 0, trace = job.trace or {}}
+    placed[#placed + 1] = e
+    trackedBy[model] = e
+    local no = #placed
+    local checking = false
+    local c1, c2
+    c1 = part:GetPropertyChangedSignal("Anchored"):Connect(function()
+        if part.Anchored or checking or e.paused then return end
+        checking = true
+        task.spawn(function()
+            local t0, maxD, maxY = os.clock(), 0, -math.huge
+            while os.clock() - t0 < 1.2 and part.Parent do
+                local d = (part.Position - e.target).Magnitude
+                if d > maxD then maxD = d end
+                if part.Position.Y > maxY then maxY = part.Position.Y end
+                task.wait(0.03)
+            end
+            local now
+            if maxY > e.target.Y + 100 then now = "SAHNEYE DONDU"; nBack = nBack + 1; e.back = e.back + 1
+            elseif maxD > 3 then now = string.format("kaydi/dustu %.1f stud", maxD); nFall = nFall + 1; e.back = e.back + 1
+            else now = "yerinde (manuel acildi)"; nStay = nStay + 1 end
+            -- bir kez donen blok listede hep isaretli kalir (sonraki acmada yerinde gorunse bile)
+            e.state = e.back > 0 and string.format("!!! SORUNLU (%d kez) son: %s", e.back, now) or now
+            if now ~= "yerinde (manuel acildi)" then
+                log(string.format("DONEN BLOK #%d %s (loga yazildi, ekranda isaret yok). Koyulurken asama asama durumu:", no, e.name))
+                for _, tl in ipairs(e.trace) do log("      " .. tl) end
+            end
+            log(string.format("MANUEL KONTROL #%d %s | %s | maks sapma %.1f | maks Y %.1f (hedef Y %.1f) | ayarlar %s | mesafe %s | A2 %s ms",
+                no, e.name, e.state, maxD, maxY, e.target.Y, e.set or "?", e.dist and string.format("%.0f", e.dist) or "?", e.a2 and string.format("%.0f", e.a2) or "?"))
+            saveList()
+            checking = false
+        end)
+    end)
+    c2 = model.AncestryChanged:Connect(function()
+        if not model.Parent then e.state = e.state .. " / silindi"; saveList(); pcall(function() c1:Disconnect() c2:Disconnect() end) end
+    end)
+    table.insert(conns, c1); table.insert(conns, c2)
+    saveList()
+end
+local function stopHoldAll() if activeHold then pcall(function() activeHold:Disconnect() end) activeHold = nil end end
+local function materialize(job)
+    local zone, target, nm = job.zone, job.worldCF, job.name
+    local stageLocal = CFrame.new(0, STAGE_Y, 0)
+    local stagePos = zone.CFrame:ToWorldSpace(stageLocal).Position
+    job.trace = {}
+    local ch = LP.Character
+    local carrier, servo, pp
+    local MAXAX = Vector3.new(251.799, 2047.9, 298.999)   -- senin build dosyasindaki tek-blok max boyutu
+    if job.newSize then
+        job.newSize = Vector3.new(math.min(job.newSize.X, MAXAX.X), math.min(job.newSize.Y, MAXAX.Y), math.min(job.newSize.Z, MAXAX.Z))
+    end
+    log(string.format("IS BASLADI | %s hedef %.1f/%.1f/%.1f servo_kalsin=%s yazim=%s", nm, target.X, target.Y, target.Z, tostring(job.keepServo), ({"BLOK","SERVO","IKISI"})[writeMode]))
+    pcall(function()
+        local r = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+        if r then local d = r.Position - target.Position; job.dist = math.sqrt(d.X*d.X + d.Z*d.Z); log(string.format("  karakter-hedef yatay mesafe: %.0f stud%s", job.dist, nearMode and " | YAKIN modu ACIK" or "")) end
+    end)
+    log(string.format("  ayarlar: hiz=%s dogrula=%s tutma=%s servoCC=%s ccGecikme=%s yakin=%s yazim=%s snap=%s",
+        fast and "HIZLI" or "NORMAL", tostring(verify), holdEach and "HER KARE" or "TEK", servoCC and "KAPAT" or "DOKUNMA",
+        tostring(ccDelay), tostring(nearMode), ({"BLOK", "SERVO", "IKISI"})[writeMode], tostring(snap)))
+    log("  ayarlar+: bekleme=" .. QW_NAMES[queueWait] .. " silmeOncesi=" .. LW_NAMES[lockWait])
+    job.set = string.format("hiz=%s dogrula=%s tutma=%s scc=%s ccg=%s yakin=%s yazim=%s bekle=%s silme=%s", fast and "H" or "N", verify and "A" or "K",
+        holdEach and "HER" or "TEK", servoCC and "K" or "D", ccDelay and "A" or "K", nearMode and "A" or "K", ({"BLOK", "SERVO", "IKISI"})[writeMode],
+        QW_NAMES[queueWait], LW_NAMES[lockWait])
+    job.ping = pingSec() * 1000
+    local okA, whyA = allowed(zone, target.Position)
+    if not okA then log("RED | " .. whyA) return false end
+
+    local function cleanup()
+        local drf = rfOf("DeleteTool")
+        local list = {}
+        if servo then list[#list + 1] = servo end
+        if carrier and not job.existing then list[#list + 1] = carrier end   -- TASI/BOYUT: kullanicinin blogu asla silinmez
+        for _, m in ipairs(list) do
+            if m and m.Parent and drf then pcall(function() drf:InvokeServer(m) end) task.wait(0.05) end
+        end
+    end
+    local homeCF
+    local function chDist()
+        local c = LP.Character; local r = c and c:FindFirstChild("HumanoidRootPart")
+        if not r then return nil end
+        local d = r.Position - target.Position
+        return math.sqrt(d.X * d.X + d.Z * d.Z), r
+    end
+    local function restoreHome()
+        if homeCF then local _, r = chDist(); if r then pcall(function() r.AssemblyLinearVelocity = Vector3.zero; r.CFrame = homeCF end) end homeCF = nil end
+    end
+    job.restore = restoreHome
+    local hold
+    local function stopHold() if hold then pcall(function() hold:Disconnect() end) hold = nil end end
+    local function fail(msg) stopHold(); restoreHome(); log("HATA: " .. msg); cleanup(); if job.existing and trackedBy[job.existing] then trackedBy[job.existing].paused = false end; return false end
+    local function call(label, f)
+        local ok, a, b = pcall(f)
+        log(string.format("  %s -> %s %s", label, ok and "ok" or "HATA", tostring(ok and (a ~= nil and a or "") or a)))
+        return ok, a
+    end
+
+    local function snapLog(label)
+        pcall(function()
+            local sp = servo and servo.Parent and ppart(servo)
+            local function st(m, q)
+                if not (m and m.Parent and q) then return "yok" end
+                return string.format("%.1f/%.1f/%.1f anchor=%s cc=%s", q.Position.X, q.Position.Y, q.Position.Z, tostring(q.Anchored), tostring(q.CanCollide))
+            end
+            local d = (sp and pp) and (sp.Position - pp.Position).Magnitude
+            local line = string.format("  [%s] blok %s | servo %s%s", label, st(carrier, pp), st(servo, sp), d and string.format(" | blok-servo %.2f", d) or "")
+            log(line)
+            job.trace[#job.trace + 1] = line
+        end)
+    end
+    local servoOff = CFrame.new()   -- blok -> servo goreli konum (sahnede olculur)
+    local function moveParts()
+        local list = {}
+        if writeMode ~= 2 then list[#list + 1] = {pp, target} end
+        if writeMode ~= 1 and servo and servo.Parent then local sp = ppart(servo); if sp then list[#list + 1] = {sp, target * servoOff} end end
+        if #list == 0 then list[1] = {pp, target} end
+        return list
+    end
+    local function applyTarget(quiet)
+        for _, e in ipairs(moveParts()) do
+            local q, cfq = e[1], e[2]
+            pcall(function()
+                if quiet then q.AssemblyLinearVelocity = Vector3.zero; q.AssemblyAngularVelocity = Vector3.zero
+                else q.Velocity = Vector3.zero; q.AssemblyLinearVelocity = Vector3.zero end
+                q.CFrame = cfq
+            end)
+        end
+    end
+    local function connLog(label)
+        pcall(function()
+            local function kids(m)
+                local t = {}
+                for _, d in ipairs(m:GetDescendants()) do t[#t + 1] = d.ClassName .. ":" .. d.Name end
+                return t
+            end
+            local sp = servo and servo.Parent and ppart(servo)
+            log(string.format("  [%s] BAGLANTI | blok icerik %d: %s", label, #carrier:GetDescendants(), table.concat(kids(carrier), ",")))
+            if servo and servo.Parent then log(string.format("  [%s] BAGLANTI | servo icerik %d: %s", label, #servo:GetDescendants(), table.concat(kids(servo), ","))) end
+            local joints = {}
+            for _, m in ipairs({carrier, servo}) do
+                if m and m.Parent then
+                    for _, d in ipairs(m:GetDescendants()) do
+                        if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") or d:IsA("Attachment") then
+                            local function side(n)
+                                local ok, v = pcall(function() return d["Part" .. n] end)
+                                if ok and v then return v.Parent.Name .. "." .. v.Name end
+                                ok, v = pcall(function() return d["Attachment" .. n] end)
+                                if ok and v and v.Parent then return "att@" .. v.Parent.Parent.Name .. "." .. v.Parent.Name end
+                                return "-"
+                            end
+                            joints[#joints + 1] = string.format("%s %s (%s <-> %s)", d.ClassName, d.Name, side(0), side(1))
+                        end
+                    end
+                end
+            end
+            log(string.format("  [%s] BAGLANTI | eklemler %d: %s", label, #joints, table.concat(joints, " ; ")))
+            local con = pp:GetConnectedParts(true)
+            local names = {}
+            for _, q in ipairs(con) do names[#names + 1] = (q.Parent and q.Parent.Name or "?") .. "." .. q.Name end
+            log(string.format("  [%s] BAGLANTI | birlesik parca %d: %s | blok kok=%s servo kok=%s", label, #con, table.concat(names, ","),
+                tostring(pp.AssemblyRootPart == pp), tostring(sp and sp.AssemblyRootPart == pp)))
+            local near = 0
+            for _, m in ipairs(blocksRoot():GetChildren()) do local pv = pivotPos(m); if pv and (pv - stagePos).Magnitude < 3 then near = near + 1 end end
+            log(string.format("  [%s] BAGLANTI | sahne noktasindaki model sayisi %d", label, near))
+        end)
+    end
+    if not toolsReady then for _, tn in ipairs(TOOLS) do equip(tn) end toolsReady = true end   -- Trowel en sonda elde kalir
+    for _, tn in ipairs(TOOLS) do ensure(tn) end  -- hepsi Karakter altina
+    do
+        local bt = findTool("BuildingTool")
+        log("araclar ele alindi (Trowel elde) | BuildingTool ebeveyn: " .. (bt and bt.Parent and bt.Parent.Name or "yok"))
+    end
+
+    local bRF, pRF, dRF = rfOf("BuildingTool"), rfOf("PropertiesTool", "SetPropertieRF"), rfOf("DeleteTool")
+    log("RF yollari: " .. (bRF and bRF:GetFullName() or "yok"))
+    local qrf = RepS:FindFirstChild("InputLocalScript") and RepS.InputLocalScript:FindFirstChild("QueueBlocksRequest")
+    if not (bRF and pRF and dRF and qrf) then return fail("arac/remote eksik (Building/Properties/Delete/Queue)") end
+    local have, haveS = ownedOf(nm), ownedOf("Servo")
+    if not job.existing and autoInfEnsure then
+        autoInfEnsure(nm, job.newSize or blockSize(nm), nil)   -- OTOMATIK: hedef boyut icin yeterli blok yoksa INF uretir
+        have = ownedOf(nm)
+    end
+    if not job.existing and have < 1 then return fail(nm .. " envanterde yok (" .. have .. ")") end
+    if haveS < 1 then return fail("Servo envanterde yok") end
+
+    if job.existing then
+        -- TASI / BOYUT: kayittaki dongu -> TrowelTool Move ile blogu sahne noktasina (arsa ici) cek,
+        -- (BOYUT ise) orada ScalingTool ile olcekle, sonra asagidaki Servo dongusuyle hedefe goturulur.
+        carrier = job.existing
+        do local te = trackedBy[carrier]; if te then te.paused = true; if te.mark then pcall(function() te.mark:Destroy() end) te.mark = nil end end end
+        job.carrier = carrier
+        pp = ppart(carrier)
+        if not (carrier.Parent and pp) then return fail("secilen blok artik yok") end
+        local tRF = rfOf("TrowelTool", "OperationRF")
+        if not tRF then return fail("TrowelTool.OperationRF yok") end
+        local stageCF = CFrame.new(stagePos)
+        log(string.format("  %s: blok %.1f/%.1f/%.1f -> sahneye cekiliyor", job.newSize and "BOYUT" or "TASI", pp.Position.X, pp.Position.Y, pp.Position.Z))
+        ensure("TrowelTool")
+        call("TrowelTool Move -> sahne", function() return tRF:InvokeServer({carrier}, pp.CFrame, stageCF, "Move") end)
+        local atStage = waitFor(function() return (pp.Position - stagePos).Magnitude < 3 end, WAIT_BLOCK)
+        if not atStage then return fail("blok sahneye gelmedi (Trowel Move kabul edilmedi)") end
+        if job.newSize then
+            if autoInfEnsure then autoInfEnsure(carrier.Name, job.newSize, pp.Size) end   -- OTOMATIK: buyutme icin eksik blogu INF uretir
+            local sRF = rfOf("ScalingTool")
+            if not sRF then return fail("ScalingTool yok") end
+            ensure("ScalingTool")
+            call(string.format("ScalingTool %.2f/%.2f/%.2f", job.newSize.X, job.newSize.Y, job.newSize.Z), function() return sRF:InvokeServer(carrier, job.newSize, stageCF) end)
+            local okS = waitFor(function() return (pp.Size - job.newSize).Magnitude < 0.05 end, WAIT_STATE)
+            log("  boyut " .. (okS and "UYGULANDI" or string.format("DEGISMEDI (su an %.2f/%.2f/%.2f)", pp.Size.X, pp.Size.Y, pp.Size.Z)))
+        end
+    else
+    -- 1) blok sahne noktasina
+    ensure("BuildingTool")
+    call("BuildingTool " .. nm, function() return bRF:InvokeServer(nm, have, zone, stageLocal, true) end)
+    carrier = waitBlockAt(nm, stagePos, WAIT_BLOCK)
+    job.carrier = carrier
+    if not carrier then return fail(nm .. " sahne noktasinda gorunmedi") end
+    pp = ppart(carrier)
+    if job.newSize and (pp.Size - job.newSize).Magnitude > 0.01 then
+        local sRF = rfOf("ScalingTool")
+        if sRF then
+            ensure("ScalingTool")
+            call(string.format("ScalingTool (klon) %.2f/%.2f/%.2f", job.newSize.X, job.newSize.Y, job.newSize.Z), function() return sRF:InvokeServer(carrier, job.newSize, CFrame.new(stagePos)) end)
+            local okS = waitFor(function() return (pp.Size - job.newSize).Magnitude < 0.05 end, WAIT_STATE)
+            log("  klon boyutu " .. (okS and "UYGULANDI" or "DEGISMEDI"))
+        end
+    end
+    if job.color and pp.Color ~= job.color then
+        local cRF = rfOf("PaintingTool")
+        if cRF then ensure("PaintingTool"); call("PaintingTool (klon rengi)", function() return cRF:InvokeServer({carrier, job.color}) end) end
+    end
+    end
+    -- 2) ayni noktaya Servo (5. arguman false)
+    ensure("BuildingTool")
+    call("BuildingTool Servo", function() return bRF:InvokeServer("Servo", haveS, zone, stageLocal, false) end)
+    servo = waitBlockAt("Servo", stagePos, WAIT_BLOCK, carrier)
+    if not servo then
+        -- PLACER de ayni seyi yapiyor: Servo istegi bos donerse (~%9) istegi bir kez daha gonderir
+        log("Servo gelmedi, istek tekrarlaniyor (PLACER gibi)")
+        ensure("BuildingTool")
+        call("BuildingTool Servo (tekrar)", function() return bRF:InvokeServer("Servo", haveS, zone, stageLocal, false) end)
+        servo = waitBlockAt("Servo", stagePos, WAIT_BLOCK, carrier)
+    end
+    if not servo then return fail("Servo sahnede gorunmedi") end
+    log("blok + servo sahnede (icice)")
+    job.carrier, job.servo = carrier, servo
+    if servoHide then pcall(function()
+        for _, d in ipairs(servo:GetDescendants()) do if d:IsA("BasePart") then d.LocalTransparencyModifier = 1 end end
+    end) end
+    pcall(function()
+        local sp = ppart(servo)
+        if sp then servoOff = pp.CFrame:ToObjectSpace(sp.CFrame) end
+        log(string.format("  blok->servo ofset: %.2f/%.2f/%.2f", servoOff.X, servoOff.Y, servoOff.Z))
+    end)
+    snapLog("sahne")
+    connLog("sahne")
+    if nearMode then
+        local d1, root = chDist()
+        if d1 and d1 > NEAR_DIST and root then
+            homeCF = root.CFrame
+            local dir = Vector3.new(target.X - root.Position.X, 0, target.Z - root.Position.Z).Unit
+            local to = Vector3.new(target.X, root.Position.Y, target.Z) - dir * (NEAR_DIST - 5)
+            pcall(function() root.AssemblyLinearVelocity = Vector3.zero; root.CFrame = CFrame.new(to, to + dir) end)
+            log(string.format("  karakter yaklastirildi: %.0f -> ~%d stud", d1, NEAR_DIST - 5))
+            task.wait(0.15)
+        end
+    end
+
+    -- PLACER sirasi: CanCollide kapat, Anchored degistir, CFrame yaz
+    if ccServer then ensure("PropertiesTool"); call("Collision (kapat, sunucu)", function() return pRF:InvokeServer("Collision", {carrier}) end)
+    else pcall(function() pp.CanCollide = false end) end
+    if servoCC then pcall(function()
+        local sp = ppart(servo)
+        log("  servo CanCollide (once): " .. tostring(sp and sp.CanCollide))
+        for _, d in ipairs(servo:GetDescendants()) do if d:IsA("BasePart") then d.CanCollide = false end end
+        if sp then sp.CanCollide = false end
+        log("  servo CanCollide (sonra): " .. tostring(sp and sp.CanCollide))
+    end) else log("  servo CanCollide: dokunulmadi (" .. tostring(ppart(servo) and ppart(servo).CanCollide) .. ")") end
+    local tCollOff, tArrive = os.clock(), nil
+    ensure("PropertiesTool")
+    call("Anchored #1", function() return pRF:InvokeServer("Anchored", {carrier}) end)
+    local freed = waitFor(function() return pp.Anchored == false end, WAIT_STATE)
+    log("blok serbest: " .. tostring(freed))
+    snapLog("Anchored#1 sonrasi")
+    local function writeCF()
+        applyTarget(false)
+    end
+    -- Blok serbestken yercekimiyle dusmesin: her karede hedefe sabitle (onceki surumde ~0.5 stud yere gomuluyor,
+    -- sonra Anchored acilinca cakisma cozumu blogu firlatiyordu)
+    writeCF()
+    tArrive = os.clock()
+    log(string.format("  CanCollide=%s (blok tasinirken) | kapatildiktan %.2f sn sonra hedefe yazildi", tostring(pp.CanCollide), tArrive - tCollOff))
+    if holdEach then
+        hold = RunS.Heartbeat:Connect(function()
+            applyTarget(true)
+        end)
+        activeHold = hold
+    end
+    snapLog("hedefe yazildi")
+    task.wait(fast and 0.05 or 0.1)
+
+    -- 5) QueueBlocksRequest (9 elemanli giris; bos yerler nil)
+    -- onceki calisan surum: tek QueueBlocksRequest + bekleme. Ag sahibi sadece LOGLANIR (bloga mudahale etmez).
+    pcall(function() qrf:FireServer({{[1] = servo, [5] = ch, [6] = true, [7] = false, [8] = true, [9] = false}}) end)
+    log("  QueueBlocksRequest gonderildi")
+    writeCF()
+    do local qw = queueWaitSec(); log(string.format("  bekleme Queue->Anchored#2: %.2f sn (ping %.0f ms)", qw, pingSec() * 1000)); task.wait(qw) end
+    writeCF()
+    snapLog("Queue sonrasi")
+    if isnetworkowner then local ok, v = pcall(isnetworkowner, pp); log("  ag sahibi (bilgi): " .. tostring(ok and v)) end
+
+    -- 6) tekrar Anchored -> sabit
+    ensure("PropertiesTool")
+    local tA2 = os.clock()
+    call("Anchored #2", function() return pRF:InvokeServer("Anchored", {carrier}) end)
+    job.a2 = (os.clock() - tA2) * 1000
+    job.trace[#job.trace + 1] = string.format("  Anchored #2 cevabi %.0f ms", job.a2)
+    log(string.format("  Anchored #2 sunucu cevabi: %.0f ms (ping %.0f ms)%s", (os.clock() - tA2) * 1000, pingSec() * 1000, (os.clock() - tA2) > 0.4 and " <<< YAVAS" or ""))
+    local anch = waitFor(function() return pp.Anchored == true end, WAIT_STATE)
+    task.wait(lockWait == 2 and 0.5 or 0.15)
+    stopHold()
+    restoreHome()
+    log("blok sabit: " .. tostring(anch))
+    snapLog("Anchored#2 sonrasi")
+    connLog("Anchored#2 sonrasi")
+
+    -- 7) Servo sil (ya da birak)
+    local gone = true
+    if job.keepServo then
+        log("Servo birakildi (keepServo)")
+    else
+        ensure("DeleteTool")
+        call("DeleteTool Servo", function() return dRF:InvokeServer(servo) end)
+        gone = waitFor(function() return not servo.Parent end, 2)
+        log("servo silindi: " .. tostring(gone))
+        snapLog("servo silindi")
+    end
+    if ccDelay then local rest = 1.0 - (os.clock() - (tArrive or os.clock())); if rest > 0 then task.wait(rest) end end  -- PLACER gibi: varistan ~1.0 sn sonra kati
+    if ccServer then ensure("PropertiesTool"); call("Collision (ac, sunucu)", function() return pRF:InvokeServer("Collision", {carrier}) end)
+    else pcall(function() pp.CanCollide = true end) end
+    snapLog("CanCollide acildi")
+    log(string.format("  CanCollide ACILDI: hedefe varistan %.2f sn sonra (toplam kapali %.2f sn)", os.clock() - (tArrive or tCollOff), os.clock() - tCollOff))
+
+    -- DOGRULAMA: Anchored'i kisaca ac, SUNUCUNUN gercek konumuna bak. Hedef sadece bizde kaldiysa blok sahneye (y~1180) doner.
+    if verify and anch and not job.keepServo then
+        ensure("PropertiesTool")
+        call("Anchored dogrulama (ac)", function() return pRF:InvokeServer("Anchored", {carrier}) end)
+        waitFor(function() return pp.Anchored == false end, 1.5)
+        local t0, bad, maxDy = os.clock(), false, 0
+        while os.clock() - t0 < 0.3 do
+            local pc = pivotPos(carrier)
+            if pc then
+                maxDy = math.max(maxDy, math.abs(pc.Y - target.Position.Y))
+                if maxDy > 3 then bad = true break end
+            end
+            task.wait(0.03)
+        end
+        if bad then
+            log(string.format("DOGRULAMA BASARISIZ: blok sahneye dondu (dy %.1f) -> silinip yeniden denenecek", maxDy))
+            if not job.existing then
+                ensure("DeleteTool")
+                call("DeleteTool blok", function() return dRF:InvokeServer(carrier) end)
+            end
+            return "retry"
+        end
+        -- sunucu konumu dogru: hedefe sabitleyip tekrar kilitle
+        hold = RunS.Heartbeat:Connect(function()
+            applyTarget(true)
+        end)
+        activeHold = hold
+        ensure("PropertiesTool")
+        call("Anchored dogrulama (kapat)", function() return pRF:InvokeServer("Anchored", {carrier}) end)
+        waitFor(function() return pp.Anchored == true end, WAIT_STATE)
+        task.wait(0.15)
+        stopHold()
+        anch = pp.Anchored == true
+        log("dogrulama tamam: sunucu konumu dogru (maks dy " .. string.format("%.2f", maxDy) .. ")")
+    end
+
+    local pf = pivotPos(carrier)
+    local ps = servo.Parent and pivotPos(servo)
+    log(string.format("IS BITTI | blok %.1f/%.1f/%.1f (hedefe %.2f)%s", pf.X, pf.Y, pf.Z, (pf - target.Position).Magnitude,
+        ps and string.format(" | servo %.2f uzakta", (ps - pf).Magnitude) or ""))
+    local okFin = anch and gone and (pf - target.Position).Magnitude < 1.5
+    if okFin then pcall(track, carrier, pp, target, job) end
+    return okFin
+end
+
+local function worker()
+    if busy then return end
+    busy = true
+    task.spawn(function()
+        while #queue > 0 do
+            local job = table.remove(queue, 1)
+            local ok, res, fin = nil, nil, false
+            local th = task.spawn(function() ok, res = pcall(materialize, job); fin = true end)
+            local t0 = os.clock()
+            while not fin and os.clock() - t0 < 60 do task.wait(0.1) end
+            if not fin then
+                pcall(task.cancel, th); stopHoldAll(); ok, res = true, false
+                if job.restore then pcall(job.restore) end
+                local drf = rfOf("DeleteTool")
+                local list = {}
+                if job.servo then list[#list + 1] = job.servo end
+                if job.carrier and not job.existing then list[#list + 1] = job.carrier end
+                for _, m in ipairs(list) do
+                    if m and m.Parent and drf then pcall(function() drf:InvokeServer(m) end) task.wait(0.05) end
+                end
+                log("ZAMAN ASIMI: is 60 sn'de bitmedi, iptal edildi, kalan blok/servo silindi (kuyruk devam eder)")
+            end
+            if ok and res == "retry" then
+                job.tries = (job.tries or 0) + 1
+                if job.tries <= 3 then
+                    log("YENIDEN DENEME " .. job.tries .. "/3")
+                    table.insert(queue, 1, job)
+                    job.ghost = job.ghost  -- ghost kalsin
+                    continue
+                end
+                failCount += 1; log("3 denemede de sunucu konumu tutmadi, vazgecildi")
+            elseif ok and res then doneCount += 1 else failCount += 1; if not ok then log("HATA(pcall): " .. tostring(res)) end end
+            if job.ghost then job.ghost:Destroy() end
+            task.wait(fast and 0.02 or 0.05)
+        end
+        busy = false
+        toolsReady = false
+        if not clickMode and tool and tool.Parent and hum() then pcall(function() hum():EquipTool(tool) end) end
+    end)
+end
+
+local infStop = false
+local infBusy = false
+-- ================= INF v1 + INF v2 (otobuild ile BIREBIR: ayni tool istekleri, sira, bekleme) =================
+-- takip ENVANTER sayisina degil ISTEKLERE bakar: v1'de gonderilen/cevaplanan ScalingTool istegi.
+local BlockData = LP:FindFirstChild("Data")
+local function getBlockID(nm) local e = BlockData and BlockData:FindFirstChild(nm); return (e and tonumber(e.Value)) or 0 end
+local function isRegularBlock(n) return n:sub(-5) == "Block" end
+local function infZone()
+    for _, z in pairs(WS:GetChildren()) do
+        if z:FindFirstChild("TeamColor") and z.TeamColor.Value == LP.TeamColor then return z end
+    end
+end
+local function UsedOf(nm)
+    local ok, u = pcall(function()
+        local e = BlockData and BlockData:FindFirstChild(nm)
+        if not e then return nil end
+        local uu = e:FindFirstChild("Used"); if uu then return uu.Value end
+        return e:GetAttribute("Used")
+    end)
+    if ok then return u end
+end
+local function equipAllTools()
+    local ch = LP.Character
+    if not ch or not LP:FindFirstChild("Backpack") then return end
+    local names = {BuildingTool = true, PaintingTool = true, PropertiesTool = true, ScalingTool = true, DeleteTool = true, TrowelTool = true, BindTool = true}
+    for _, t in pairs(LP.Backpack:GetChildren()) do if t:IsA("Tool") and names[t.Name] then pcall(function() t.Parent = ch end) end end
+    task.wait(0.03)
+    for _, t in pairs(ch:GetChildren()) do if t:IsA("Tool") then pcall(function() t:Activate() end) end end
+end
+local function infBlocks() local b = WS:FindFirstChild("Blocks"); return b and b:FindFirstChild(LP.Name) end
+
+-- INF v1 canli takip (ISTEK tabanli)
+local infV1 = {name = "", sent = 0, done = 0, calls = 0, have0 = 0, now = 0, state = "hazir"}
+local lastInf = {name = "", amt = 0}   -- ust satirda gosterilecek: hangi blok, ne kadar dup yapildi
+local infRunning = false   -- INF dup su an calisiyor mu (canli takip icin)
+
+-- otobuild SPRB_Inv ile ayni: InvokeServer'i spawn eder, 4 sn cevap gelmezse birakir
+local function inv(rf, ...)
+    if not rf then return false, "rf yok" end
+    local args = table.pack(...)
+    local fin, okc, res = false, nil, nil
+    task.spawn(function() okc, res = pcall(function() return rf:InvokeServer(table.unpack(args, 1, args.n)) end); fin = true end)
+    local t0 = os.clock()
+    while not fin do if infStop then return false, "durduruldu" end if os.clock() - t0 > 4 then return false, "4 sn cevap yok (arka planda surebilir)" end task.wait(0.03) end
+    return okc, res
+end
+
+local function runInfV1(name, missing)
+    local folder = infBlocks()
+    if not folder then log("INF v1 | arsa klasoru yok") notify("arsa yok") return end
+    if not isRegularBlock(name) then log("INF v1 | " .. name .. " normal blok degil (ad 'Block' ile bitmeli)") notify("ad 'Block' ile bitmeli") return end
+    equipAllTools()
+    local ch = LP.Character
+    local placeTool, scaleTool = ch and ch:FindFirstChild("BuildingTool"), ch and ch:FindFirstChild("ScalingTool")
+    local placeRF, scaleRF = placeTool and placeTool:FindFirstChild("RF"), scaleTool and scaleTool:FindFirstChild("RF")
+    local zone = infZone()
+    if not (zone and placeRF and scaleRF) then log("INF v1 | zone/BuildingTool/ScalingTool yok") notify("alet ya da arsa yok") return end
+
+    local have0 = tonumber(getBlockID(name)) or 0
+    local need = have0 + missing
+    local calls = math.max(1, math.ceil(missing / 4) + 1)   -- otobuild ile birebir (sinir yok)
+    local function cur() return tonumber(getBlockID(name)) or 0 end
+    infV1.name, infV1.sent, infV1.done, infV1.calls, infV1.have0, infV1.now, infV1.state = name, 0, 0, calls, have0, have0, "seed bekleniyor"
+    lastInf.name, lastInf.amt = name, missing
+    local tInf = tick()
+    log(string.format("INF v1 | %s: envanter %d, eklenecek %d (hedef %d), ScalingTool istegi %d", name, have0, missing, need, calls))
+
+    local dupeSize = Vector3.new(251.79899597168, 1.1754999560161e-38, 298.99996948242)
+    if math.abs(zone.CFrame.LookVector.X) > 0.5 then dupeSize = Vector3.new(298.99996948242, 1.1754999560161e-38, 251.79899597168) end
+    local dupeCFrame = CFrame.new(zone.Position.X, -3.0000000054978e38, zone.Position.Z, 1, 0, 0, 0, 1, 0, 0, 0, 1)
+
+    local beforeMap, nBefore = {}, 0
+    for _, b in ipairs(folder:GetChildren()) do beforeMap[b] = true; nBefore = nBefore + 1 end
+    log(string.format("INF v1 | seed istegi: RF=%s | arsada %d blok (once) | BuildingTool ebeveyn=%s", placeRF:GetFullName(), nBefore, (placeTool and placeTool.Parent and placeTool.Parent.Name) or "yok"))
+    local okSeed, seedRes = inv(placeRF, name, getBlockID(name), zone, CFrame.new(0, -3.0000000054978e38, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1), true)
+    log(string.format("INF v1 | seed InvokeServer sonuc: %s (%s)", tostring(okSeed), tostring(seedRes)))
+    local dupBlock, tSeed = nil, tick()
+    while not dupBlock and tick() - tSeed < 8 and not infStop do
+        for _, b in ipairs(folder:GetChildren()) do
+            if not beforeMap[b] and b.Name:gsub("%d+$", "") == name then dupBlock = b break end
+        end
+        if not dupBlock then task.wait(0.1) end
+    end
+    if not dupBlock then
+        infV1.state = "seed gelmedi"
+        -- TESHIS: ne degisti? yeni gelen butun bloklarin adlari (ilk 8)
+        local news, nNow = {}, 0
+        for _, b in ipairs(folder:GetChildren()) do
+            nNow = nNow + 1
+            if not beforeMap[b] then news[#news + 1] = b.Name end
+        end
+        log(string.format("INF v1 | %s: uretim blogu 8 sn icinde gelmedi | arsada %d->%d blok | yeni gelenler: %s",
+            name, nBefore, nNow, #news > 0 and table.concat(news, ",", 1, math.min(8, #news)) or "YOK (hic yeni blok gelmedi)"))
+        notify("uretim blogu gelmedi") return false
+    end
+    log(string.format("INF v1 | uretim blogu geldi (%.2f sn), %d ScalingTool istegi gonderiliyor", tick() - tSeed, calls))
+    infV1.state = "istek gonderiliyor"
+    local done, inflight = 0, 0
+    local tSend, y0 = tick(), os.clock()
+    for _ = 1, calls do
+        if infStop then break end
+        inflight = inflight + 1
+        infV1.sent = inflight + done
+        task.spawn(function()
+            pcall(function() scaleRF:InvokeServer(dupBlock, dupeSize, dupeCFrame) end)
+            inflight = inflight - 1
+            done = done + 1
+            infV1.done = done
+        end)
+        if os.clock() - y0 > 0.008 then task.wait(); y0 = os.clock() end
+    end
+    local sendT = tick() - tSend
+    local STALL = 12
+    local tw, lastDone, lastProg = tick(), done, tick()
+    while inflight > 0 and not infStop do
+        if done ~= lastDone then lastDone = done lastProg = tick() end
+        if tick() - lastProg >= STALL then break end
+        infV1.now = cur()
+        task.wait(0.05)
+    end
+    local fin = cur()
+    infV1.done, infV1.now, infV1.state = done, fin, (inflight > 0 and "cevapsiz kaldi" or "bitti")
+    log(string.format("INF v1 | %s: %d istek (gonderme %.1f sn), CEVAPLANAN %d/%d, cevap bekleme %.1f sn%s | envanter once %d, sonra %d, hedef %d | toplam %.1f sn",
+        name, calls, sendT, done, calls, tick() - tw, inflight > 0 and string.format(" (%d cevap gelmedi)", inflight) or "",
+        have0, fin, need, tick() - tInf))
+    notify(string.format("INF v1 %s: istek %d/%d cevaplandi", name, done, calls), 5)
+    return true
+end
+
+-- ---- INF v2 (otobuild SPRB_InfV2_Ctx / Dup / Place birebir) ----
+local function v2Ctx()
+    local zone = infZone(); if not zone then return nil end
+    local mb = infBlocks(); if not mb then return nil end
+    local sz = zone.Size
+    local useZ = (sz.Z >= sz.X)
+    local depth = useZ and sz.Z or sz.X
+    local wide = useZ and sz.X or sz.Z
+    local c = {zone = zone, myBlocks = mb, useZ = useZ, depth = depth, wide = wide}
+    c.STAGE = -(depth / 2 - 1); c.MIRROR_OFF = 0.8; c.DETECT_MARGIN = 0.4; c.halfWide = wide / 2
+    function c.stageLocal(a, y, s) if useZ then return CFrame.new(a, y, s) else return CFrame.new(s, y, a) end end
+    function c.depthL(b)
+        local ok, p = pcall(function() return b:GetPivot().Position end)
+        if not ok or not p then return nil end
+        local lp = zone.CFrame:ToObjectSpace(CFrame.new(p))
+        return useZ and lp.Z or lp.X
+    end
+    function c.snap() local m = {} for _, b in ipairs(mb:GetChildren()) do m[b] = true end return m end
+    function c.newOf(nm, before) local t = {} for _, b in ipairs(mb:GetChildren()) do if not before[b] and b.Name == nm then t[#t + 1] = b end end return t end
+    function c.outsideCopies(nm)
+        local t, thr = {}, c.STAGE - c.DETECT_MARGIN
+        for _, b in ipairs(mb:GetChildren()) do if b.Name == nm then local d = c.depthL(b); if d and d < thr then t[#t + 1] = b end end end
+        return t
+    end
+    function c.waitCount(fn, target, timeout)
+        local tw = os.clock()
+        while fn() < target and (os.clock() - tw) < timeout and not infStop do task.wait(0.04) end
+        return fn()
+    end
+    function c.equip(name)
+        local h = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+        local bp = LP:FindFirstChild("Backpack")
+        local t = (LP.Character and LP.Character:FindFirstChild(name)) or (bp and bp:FindFirstChild(name))
+        if t and h then pcall(function() h:EquipTool(t) end); task.wait(0.02) end
+        return LP.Character and LP.Character:FindFirstChild(name)
+    end
+    function c.toolRF(name, rfName) local t = c.equip(name); return t and t:FindFirstChild(rfName or "RF") end
+    function c.toolSwitch() c.equip("BuildingTool") end
+    function c.propRF() local pt = c.equip("PropertiesTool"); return pt and pt:FindFirstChild("SetPropertieRF") end
+    function c.deleteRF()
+        local bp = LP:FindFirstChild("Backpack")
+        local dt = (bp and bp:FindFirstChild("DeleteTool")) or (LP.Character and LP.Character:FindFirstChild("DeleteTool"))
+        return dt and dt:FindFirstChild("RF")
+    end
+    return c
+end
+
+local function runInfV2Dup(nm, eksik)
+    local c = v2Ctx()
+    if not c then log("INF v2 | baglam kurulamadi (zone/arsa yok)") notify("arsa yok") return end
+    local owned = tonumber(getBlockID(nm)) or 0
+    if owned < 2 then log(string.format("INF v2 | %s: sahip<2 (%d), dup olamaz", nm, owned)) notify("en az 2 tane olmali") return end
+    log(string.format("INF v2 | FAZ 1 | %s: sahip %d, istenen kopya %d | zone %.1f x %.1f useZ=%s STAGE=%.1f", nm, owned, eksik, c.zone.Size.X, c.zone.Size.Z, tostring(c.useZ), c.STAGE))
+    local PWAIT, RETRY_WAIT, MIRROR_RETRY = 0.9, 0.3, 3
+    local N = math.max(1, math.floor(owned / 2))
+    local maxTur = math.max(20, math.ceil(eksik / N) + 10)
+    local guard, bosTur = 0, 0
+    local start = #c.outsideCopies(nm)
+    local target = start + eksik
+    log(string.format("INF v2 | %s: tur siniri %d, tur basi ~%d kopya, disarda zaten %d", nm, maxTur, N, start))
+    while #c.outsideCopies(nm) < target and not infStop and guard < maxTur do
+        guard += 1
+        local placeRF = c.toolRF("BuildingTool", "RF")
+        if not placeRF then log("INF v2 | BuildingTool RF yok, duruldu") break end
+        local before = c.snap()
+        local thisN = math.max(1, math.min(N, target - #c.outsideCopies(nm)))
+        for k = 1, thisN do
+            local y = 12000 + (((guard * N + k) * 6133) % 80000)
+            local a = math.random(-math.floor(c.halfWide) + 6, math.floor(c.halfWide) - 6)
+            local lcf = c.stageLocal(a, y, c.STAGE)
+            local wcf = c.zone.CFrame:ToWorldSpace(lcf)
+            task.spawn(function() pcall(function() placeRF:InvokeServer(nm, owned, c.zone, lcf, true, wcf, false) end) end)
+            task.wait(0.005)
+        end
+        c.waitCount(function() return #c.newOf(nm, before) end, thisN, PWAIT)
+        local origs = c.newOf(nm, before)
+        if #origs == 0 then
+            bosTur += 1
+            if bosTur >= 4 then log("INF v2 | staging gelmedi, duruldu") break end
+            c.toolSwitch()
+        else
+            bosTur = 0
+            local haveBefore = #c.outsideCopies(nm)
+            local tt = c.equip("TrowelTool")
+            local trowelRF = tt and tt:FindFirstChild("OperationRF")
+            local sx, syy, szz, cn = 0, 0, 0, 0
+            for _, m in ipairs(origs) do
+                local ok, p = pcall(function() return c.zone.CFrame:ToObjectSpace(m:GetPivot()) end)
+                if ok and p then sx += (c.useZ and p.X or p.Z); syy += p.Y; szz += (c.useZ and p.Z or p.X); cn += 1 end
+            end
+            local aw = cn > 0 and sx / cn or 0
+            local by = cn > 0 and syy / cn or 12000
+            local dc = cn > 0 and szz / cn or c.STAGE
+            local a2 = c.zone.CFrame:ToWorldSpace(c.stageLocal(aw, by, dc))
+            local a3 = c.zone.CFrame:ToWorldSpace(c.stageLocal(aw, by, dc - c.MIRROR_OFF) * CFrame.Angles(0, math.pi, 0))
+            local tries = 0
+            repeat
+                if trowelRF then pcall(function() trowelRF:InvokeServer(origs, a2, a3, "Mirror") end) end
+                c.waitCount(function() return #c.outsideCopies(nm) end, haveBefore + #origs, RETRY_WAIT)
+                tries += 1
+            until (#c.outsideCopies(nm) >= haveBefore + #origs) or (tries > MIRROR_RETRY) or infStop
+            local drf = c.deleteRF()
+            if drf then
+                for _, m in ipairs(origs) do
+                    local d = m and m.Parent and c.depthL(m)
+                    local isOrig = (not d) or (d >= c.STAGE - c.DETECT_MARGIN)
+                    if m and m.Parent and isOrig then task.spawn(function() pcall(function() drf:InvokeServer(m) end) end); task.wait(0.005) end
+                end
+            end
+            c.toolSwitch()
+            log(string.format("INF v2 | %s: tur %d, disarda %d/%d (ayna denemesi %d)", nm, guard, #c.outsideCopies(nm) - start, eksik, tries))
+            if #c.outsideCopies(nm) <= haveBefore then
+                bosTur += 1
+                if bosTur >= 4 then log("INF v2 | 4 tur kopya artmadi, duruldu") break end
+            end
+        end
+    end
+    equipAllTools()
+    local got = #c.outsideCopies(nm) - start
+    log(string.format("INF v2 | FAZ 1 bitti | %s: %d/%d kopya disarida (toplam disarda %d), %d tur", nm, got, eksik, #c.outsideCopies(nm), guard))
+    notify(string.format("INF v2 %s: %d/%d kopya", nm, got, eksik), 5)
+end
+
+local function runInfV2Place(nm)
+    local c = v2Ctx()
+    if not c then log("INF v2 | FAZ 2 | baglam yok") return end
+    local copies = c.outsideCopies(nm)
+    if #copies == 0 then log("INF v2 | FAZ 2 | " .. nm .. ": disarida kopya yok") notify("disarida kopya yok") return end
+    local hrp = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local look = Vector3.new(hrp.CFrame.LookVector.X, 0, hrp.CFrame.LookVector.Z).Unit
+    local right = Vector3.new(-look.Z, 0, look.X)
+    local okS, ext = pcall(function() return copies[1]:GetExtentsSize() end)
+    local sz = okS and ext or Vector3.new(4, 4, 4)
+    local step = math.max(sz.X, sz.Z) + 1
+    local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = {LP.Character}
+    local function inZone(p) local l = c.zone.CFrame:PointToObjectSpace(p) return math.abs(l.X) <= c.zone.Size.X / 2 - 1 and math.abs(l.Z) <= c.zone.Size.Z / 2 - 1 end
+    local tt2 = c.equip("TrowelTool")
+    local moveRF = tt2 and tt2:FindFirstChild("OperationRF")
+    if not moveRF then log("INF v2 | FAZ 2 | TrowelTool OperationRF yok") return end
+    log(string.format("INF v2 | FAZ 2 | %s: %d kopya karakterin onune tasiniyor (adim %.1f)", nm, #copies, step))
+    local tasinan, atlanan = 0, 0
+    for i, cc in ipairs(copies) do
+        if infStop then break end
+        local col, row = (i - 1) % 10, math.floor((i - 1) / 10)
+        local base = hrp.Position + look * (8 + row * step) + right * ((col - 4.5) * step)
+        local hit = WS:Raycast(base + Vector3.new(0, 40, 0), Vector3.new(0, -120, 0), rp)
+        local p = hit and (hit.Position + Vector3.new(0, sz.Y / 2, 0)) or base
+        if not inZone(p) then atlanan += 1 continue end
+        local okc, cur = pcall(function() return cc:GetPivot() end)
+        if okc and cur and cc.Parent then
+            local dst = CFrame.new(p, p + look)
+            pcall(function() moveRF:InvokeServer({cc}, cur, dst, "Move") end)
+            rp.FilterDescendantsInstances = {LP.Character, cc}
+            tasinan += 1
+            task.wait(0.03)
+        end
+    end
+    c.equip("BuildingTool"); task.wait(0.4)
+    c.equip("TrowelTool"); task.wait(0.03)
+    c.equip("BuildingTool"); task.wait(0.4)
+    log(string.format("INF v2 | FAZ 2 | %s: tasinan %d, arsa disi atlanan %d | COMMIT, Used %s | sahip %s", nm, tasinan, atlanan, tostring(UsedOf(nm)), tostring(getBlockID(nm))))
+    notify(string.format("%s: %d kopya arsaya tasindi", nm, tasinan), 5)
+end
+
+local function deleteCopies(nm)
+    local c = v2Ctx(); if not c then return end
+    local drf = c.deleteRF(); if not drf then return end
+    local n = 0
+    for _, m in ipairs(c.outsideCopies(nm)) do task.spawn(function() pcall(function() drf:InvokeServer(m) end) end); n += 1; task.wait(0.01) end
+    log(string.format("INF v2 | %s: disaridaki %d kopya silindi", nm, n))
+    notify(n .. " kopya silindi")
+end
+
+
+-- ===== OTOMATIK INF: Boyut/Klon/Yerlestirme envanteri yetmezse eksik blogu uretir =====
+-- Kural (olculdu): bir blogun tukettigi miktar = hacim / taban_hacmi. Musait = Value - Used.
+autoInfEnsure = function(nm, targetSize, oldSize)
+    if not isRegularBlock(nm) then return end   -- ozel esya INF v1 ile dolmaz (Servo/Portal vb.)
+    local bp = RepS:FindFirstChild("BuildingParts"); local tpl = bp and bp:FindFirstChild(nm)
+    local tpp = tpl and (tpl:FindFirstChild("PPart") or tpl.PrimaryPart)
+    local bs = (tpp and tpp.Size) or Vector3.new(2, 2, 2)
+    local baseVol = bs.X * bs.Y * bs.Z; if baseVol <= 0 then baseVol = 8 end
+    local function vv(sz) return sz and (sz.X * sz.Y * sz.Z) or 0 end
+    local needExtra = math.ceil((vv(targetSize) - vv(oldSize)) / baseVol)
+    if needExtra <= 0 then return end
+    local avail = (tonumber(ownedOf(nm)) or 0) - (tonumber(UsedOf(nm)) or 0)
+    if avail >= needExtra then return end
+    -- otobuild ile ayni: eksik kadar INF uret, tek pass. Sinir/uyari yok.
+    -- otobuild ile birebir: eksik = ihtiyac - envanter (otobuild 7206 istek gonderip basariyla kuruyor; sel degil, seed sorunu)
+    local missing = needExtra - (tonumber(ownedOf(nm)) or 0)
+    if missing < 1 then missing = 1 end
+    log(string.format("AUTO-INF | %s: gereken %d slot, envanter %d -> INF eksik %d (otobuild gibi)", nm, needExtra, tonumber(ownedOf(nm)) or 0, missing))
+    infRunning = true
+    runInfV1(nm, missing)
+    infRunning = false
+end
+
+-- ===== TOOL =====
+tool = Instance.new("Tool")
+tool.Name = "SPRB_Placer"; tool.RequiresHandle = false; tool.CanBeDropped = false
+tool.Parent = LP:FindFirstChild("Backpack") or LP:WaitForChild("Backpack")
+
+local mouse = LP:GetMouse()
+local rp = RaycastParams.new(); rp.FilterType = Enum.RaycastFilterType.Exclude
+local preview, equipped = nil, false
+
+local function aimCF(szOver, skipModel)
+    local zone = myZone(); if not zone then return nil end
+    rp.FilterDescendantsInstances = {ghostFolder, LP.Character, skipModel}
+    local ray = mouse.UnitRay
+    local res = WS:Raycast(ray.Origin, ray.Direction * 1000, rp)
+    if not res then return nil end
+    local sz = szOver or blockSize(blockName)
+    local n = res.Normal
+    local p = res.Position + Vector3.new(n.X * sz.X / 2, n.Y * sz.Y / 2, n.Z * sz.Z / 2)
+    local l = zone.CFrame:PointToObjectSpace(p)
+    local lx, ly, lz = l.X, l.Y, l.Z
+    if snap then lx = math.floor(lx + 0.5); lz = math.floor(lz + 0.5); ly = math.floor(ly - 0.1 + 0.5) + 0.1 end
+    local cf = zone.CFrame:ToWorldSpace(CFrame.new(lx, ly, lz)) * CFrame.Angles(0, math.rad(rotY), 0)
+    return cf, zone, sz
+end
+
+tool.Equipped:Connect(function() equipped = true; if bringFront then bringFront() end; if setThrowHidden then setThrowHidden(true) end end)
+tool.Unequipped:Connect(function() equipped = false; if preview then preview.Transparency = 1 end; if setThrowHidden then setThrowHidden(false) end end)
+local function active() return equipped or clickMode end
+table.insert(conns, RunS.RenderStepped:Connect(function()
+    if not active() then if preview then preview.Transparency = 1 end return end
+    local cf, zone, sz = aimCF()
+    if not cf then if preview then preview.Transparency = 1 end return end
+    if not preview or not preview.Parent then preview = newGhost(cf, sz) end
+    preview.Size = sz; preview.CFrame = cf
+    ghostLook(preview, false)
+    if not allowed(zone, cf.Position) then preview.Color = Color3.fromRGB(255, 60, 60); preview.Material = Enum.Material.Neon end
+end))
+table.insert(conns, game:GetService("UserInputService").InputBegan:Connect(function(i, gp)
+    if gp or not active() then return end
+    if i.KeyCode == Enum.KeyCode.R then rotY = (rotY + 90) % 360 end
+end))
+local function doPlace()
+    local cf, zone, sz = aimCF()
+    if not cf then notify("hedef yok") return end
+    local okT, whyT = allowed(zone, cf.Position)
+    if not okT then notify("yerlestirilmez: " .. whyT) return end
+    local count = rowMode and ROW_N or 1
+    local added = 0
+    for i = 0, count - 1 do
+        local col, line = i % ROW_PER_LINE, math.floor(i / ROW_PER_LINE)
+        local cfi = cf * CFrame.new(col * (sz.X + ROW_GAP), 0, line * (sz.Z + ROW_GAP))
+        local okI = allowed(zone, cfi.Position)
+        if okI then
+            local g = newGhost(cfi, sz, nil, true)
+            queue[#queue + 1] = {name = blockName, worldCF = cfi, zone = zone, ghost = g, keepServo = keepServo}
+            added = added + 1
+        end
+    end
+    log(string.format("TIK | %s kuyruga alindi: %d blok%s (kuyruk %d)", blockName, added, rowMode and " (SIRA)" or "", #queue))
+    if added < count then notify("sira: " .. (count - added) .. " blok izin disi, atlandi") end
+    worker()
+end
+tool.Activated:Connect(doPlace)
+-- TIKLA MODU: tool elde degilken (oyunun araclari eldeyken bile) sol tik = koy. Panel/arayuz tiklamalari sayilmaz (gp).
+table.insert(conns, game:GetService("UserInputService").InputBegan:Connect(function(i, gp)
+    if gp or equipped or not clickMode then return end
+    if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then doPlace() end
+end))
+
+-- ===== UI: malzeme secici =====
+local gui = Instance.new("ScreenGui"); gui.Name = "SPRB_PlacerGui"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 1000000
+local _pg = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 5)
+local _hidden = {}
+local function _topContainer(d)
+    local x = d
+    while x and x.Parent and not x.Parent:IsA("ScreenGui") and not x.Parent:IsA("PlayerGui") do x = x.Parent end
+    return x
+end
+local _TOOLGUIS = {BuildGui = true, PaintGui = true, ScaleToolDisplayGui = true, TabletToolGui = true,
+    PropertiesToolDisplayGui = true, TrowelToolDisplayGui = true, BindToolDisplayGui = true, DeleteToolDisplayGui = true}
+setThrowHidden = function(hide)
+    if hide then
+        if not _pg then return end
+        for _, g in ipairs(_pg:GetChildren()) do
+            if g:IsA("ScreenGui") and g.Name ~= "SPRB_PlacerGui" and not _TOOLGUIS[g.Name] and g.Enabled then
+                for _, d in ipairs(g:GetDescendants()) do
+                    if (d:IsA("TextLabel") or d:IsA("TextButton")) and type(d.Text) == "string" then
+                        local t = d.Text
+                        if string.find(t, "rlat") or string.find(t, "hrow") or string.find(t, "rlatma") then
+                            local c = _topContainer(d)
+                            if c and c:IsA("GuiObject") and c.Visible then
+                                _hidden[#_hidden + 1] = {o = c, kind = "vis"}; c.Visible = false
+                            end
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    else
+        for _, e in ipairs(_hidden) do pcall(function() if e.kind == "en" then e.o.Enabled = true else e.o.Visible = true end end) end
+        _hidden = {}
+    end
+end
+-- SUREKLI GIZLEME: tool elde VEYA blok koyarken/dup sirasinda oyunun alet ekranlarini kapali tut
+-- (koyma sirasinda otobuild gibi gecici alet degistirmeleri GUI'leri geri aciyordu; bu dongu onu bastirir)
+local _toolMode = {mp = nil, sp = nil}
+local _panelCache = setmetatable({}, {__mode = "k"})
+local _gameHidden = setmetatable({}, {__mode = "k"})
+task.spawn(function()
+    while true do
+        task.wait(0.1)
+        if not _pg then continue end
+        local active = busy or infRunning   -- SADECE islem sirasinda gizle; is bitince oyun GUI'leri geri gelir
+        if active then
+            for _, g in ipairs(_pg:GetChildren()) do
+                if g:IsA("ScreenGui") and g.Name ~= "SPRB_PlacerGui" and g.Enabled then
+                    local hit = _TOOLGUIS[g.Name]
+                    if not hit then
+                        if _panelCache[g] == nil then
+                            local found = false
+                            for _, d in ipairs(g:GetDescendants()) do
+                                if (d:IsA("TextLabel") or d:IsA("TextButton")) and type(d.Text) == "string" then
+                                    local t = d.Text
+                                    if string.find(t, "apa blo") or string.find(t, "rselleri") or string.find(t, "m\u{00FC}n\u{00FC} se") then found = true break end
+                                end
+                            end
+                            _panelCache[g] = found
+                        end
+                        hit = _panelCache[g]
+                    end
+                    if hit then pcall(function() g.Enabled = false end); _gameHidden[g] = true end
+                end
+            end
+        elseif next(_gameHidden) then
+            for g in pairs(_gameHidden) do pcall(function() if g and g.Parent then g.Enabled = true end end) end
+            _gameHidden = setmetatable({}, {__mode = "k"})
+        end
+    end
+end)
+bringFront = function() pcall(function() gui.Enabled = true; gui.DisplayOrder = 1000000 end) end
+local _p = false
+pcall(function() if gethui then gui.Parent = gethui(); _p = gui.Parent ~= nil end end)
+if not _p then pcall(function() gui.Parent = CoreGui; _p = gui.Parent ~= nil end) end
+if not _p then pcall(function() gui.Parent = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 5) end) end
+
+local frame = Instance.new("Frame", gui)
+frame.Size = UDim2.new(0, 300, 0, 320); frame.Position = UDim2.new(0, 12, 0, 12)
+frame.BackgroundColor3 = Color3.fromRGB(18, 18, 22); frame.BackgroundTransparency = 0.08; frame.Active = true; frame.Draggable = true
+local lbl = Instance.new("TextLabel", frame)
+lbl.Size = UDim2.new(1, -8, 0, 24); lbl.Position = UDim2.new(0, 4, 0, 4); lbl.BackgroundTransparency = 1
+lbl.TextColor3 = Color3.fromRGB(150, 220, 150); lbl.Font = Enum.Font.Code; lbl.TextSize = 12; lbl.TextXAlignment = Enum.TextXAlignment.Left
+local grid = Instance.new("ScrollingFrame", frame)
+grid.Size = UDim2.new(1, -8, 0, 210); grid.Position = UDim2.new(0, 4, 0, 32); grid.BackgroundTransparency = 1
+grid.CanvasSize = UDim2.new(0, 0, 0, 0); grid.AutomaticCanvasSize = Enum.AutomaticSize.Y; grid.ScrollBarThickness = 4
+local gl = Instance.new("UIGridLayout", grid); gl.CellSize = UDim2.new(0, 92, 0, 44); gl.CellPadding = UDim2.new(0, 4, 0, 4)
+local btns = {}
+local function refreshGrid()
+    for m, b in pairs(btns) do
+        local nm = m .. "Block"
+        local n = ownedOf(nm)
+        b.Text = m .. "\n" .. n
+        b.BackgroundColor3 = (blockName == nm) and Color3.fromRGB(60, 130, 90) or (n > 0 and Color3.fromRGB(45, 48, 60) or Color3.fromRGB(70, 40, 40))
+    end
+end
+for _, m in ipairs(MATERIALS) do
+    local b = Instance.new("TextButton", grid)
+    b.Font = Enum.Font.Code; b.TextSize = 12; b.TextColor3 = Color3.fromRGB(240, 240, 245)
+    b.MouseButton1Click:Connect(function() blockName = m .. "Block"; if preview then preview:Destroy(); preview = nil end; refreshGrid() end)
+    btns[m] = b
+end
+local function mkBtn(txt, y, col, cb)
+    local b = Instance.new("TextButton", frame)
+    b.Size = UDim2.new(0.5, -6, 0, 26); b.Position = UDim2.new(txt.pos, txt.pos == 0 and 4 or 2, 0, y)
+    b.BackgroundColor3 = col; b.TextColor3 = Color3.fromRGB(255, 255, 255); b.Font = Enum.Font.Code; b.TextSize = 12
+    b.Text = txt.t; b.MouseButton1Click:Connect(function() cb(b) end)
+    return b
+end
+local B = {}
+B.row = mkBtn({pos = 0, t = "SIRA: KAPALI"}, 248, Color3.fromRGB(50, 70, 110), function(b)
+    if not rowMode then rowMode, ROW_N = true, 20
+    elseif ROW_N == 20 then ROW_N = 40
+    elseif ROW_N == 40 then ROW_N = 100
+    else rowMode = false end
+    b.Text = rowMode and ("SIRA: x" .. ROW_N) or "SIRA: KAPALI"
+end)
+B.out = mkBtn({pos = 0.5, t = "ARSA DISI: ACIK"}, 248, Color3.fromRGB(50, 70, 110), function(b) outsideOK = not outsideOK; b.Text = outsideOK and "ARSA DISI: ACIK" or "ARSA DISI: KAPALI" end)
+local stopBtn = mkBtn({pos = 0, t = "DURDUR + TEMIZLE"}, 282, Color3.fromRGB(110, 40, 40), function() GENV.SPRB_PlacerStop() end)
+stopBtn.Size = UDim2.new(1, -8, 0, 26)
+
+-- ===== IKI ARAC: oyundaki Trowel / Olcek paneline benzer =====
+-- SPRB_Tasi : mod (Hareket et / Dondur / Klonla) -> bloga tikla -> tutamacla surukle -> BIRAKINCA otomatik uygulanir
+-- SPRB_Boyut: bloga tikla -> yuzeylerden surukle ya da boyut kutusuna yaz -> otomatik uygulanir
+-- Uygulama: TrowelTool Move ile sahneye (arsa ici), Boyut ise orada olcek, sonra Servo dongusuyle hayaletin yerine.
+local function ownBlock(part)
+    local root = WS:FindFirstChild("Blocks") and WS.Blocks:FindFirstChild(LP.Name)
+    local m = part
+    while m and root and m.Parent ~= root do m = m.Parent end
+    if m and root and m.Parent == root and m:FindFirstChild("PPart") and m.Name ~= "Servo" then return m end
+end
+local adornRoot = CoreGui
+pcall(function() if gethui then adornRoot = gethui() end end)
+local bp = LP:FindFirstChild("Backpack") or LP:WaitForChild("Backpack")
+local tMove = Instance.new("Tool"); tMove.Name = "SPRB_Tasi"; tMove.RequiresHandle = false; tMove.CanBeDropped = false; tMove.Parent = bp
+local tScale = Instance.new("Tool"); tScale.Name = "SPRB_Boyut"; tScale.RequiresHandle = false; tScale.CanBeDropped = false; tScale.Parent = bp
+local MOVE_STEPS, ANG_STEPS = {1, 0.5, 2, 4}, {15, 45, 90, 5}
+local moveStep, angStep, sizeStepVal = 1, 1, 1
+local MODES = {{id = "dondur", ad = "D\u{00F6}nd\u{00FC}r", ic = "\u{21BB}"}, {id = "klon", ad = "Klonla", ic = "\u{2750}"}, {id = "hareket", ad = "Hareket et", ic = "\u{2725}"}}
+local modeIdx = 3
+local edit = {blk = nil, ghost = nil, box = nil, h = nil, dragging = false, startCF = nil, startSize = nil, tool = nil}
+
+-- ---------- panel ortak parcalari ----------
+local function corner(o, r) local c = Instance.new("UICorner"); c.CornerRadius = r or UDim.new(0, 6); c.Parent = o end
+local function mkCard(parent, y)
+    local card = Instance.new("Frame", parent)
+    card.Size = UDim2.new(0, 118, 0, 118); card.Position = UDim2.new(0, 0, 0, y); card.BackgroundColor3 = Color3.new(1, 1, 1)
+    corner(card, UDim.new(0, 4))
+    local vp = Instance.new("ViewportFrame", card)
+    vp.Size = UDim2.new(1, -8, 1, -8); vp.Position = UDim2.new(0, 4, 0, 4); vp.BackgroundTransparency = 1
+    vp.Ambient = Color3.fromRGB(200, 200, 200); vp.LightColor = Color3.new(1, 1, 1); vp.LightDirection = Vector3.new(-1, -2, -1)
+    local cam = Instance.new("Camera", vp); vp.CurrentCamera = cam
+    local cnt = Instance.new("TextLabel", card)
+    cnt.BackgroundTransparency = 1; cnt.Size = UDim2.new(1, -6, 0, 30); cnt.Position = UDim2.new(0, 6, 1, -32)
+    cnt.Font = Enum.Font.Arcade; cnt.TextSize = 28; cnt.TextColor3 = Color3.fromRGB(30, 30, 30)
+    cnt.TextStrokeTransparency = 0.4; cnt.TextStrokeColor3 = Color3.new(1, 1, 1); cnt.TextXAlignment = Enum.TextXAlignment.Left; cnt.ZIndex = 3
+    local ic = Instance.new("TextLabel", card)
+    ic.BackgroundTransparency = 1; ic.Size = UDim2.new(0, 40, 0, 40); ic.Position = UDim2.new(1, -42, 0, 2)
+    ic.Font = Enum.Font.GothamBold; ic.TextSize = 30; ic.TextColor3 = Color3.fromRGB(25, 25, 35); ic.Text = ""; ic.ZIndex = 3
+    return {card = card, vp = vp, cam = cam, cnt = cnt, ic = ic}
+end
+local function setCard(c, blockModel, nameFallback)
+    pcall(function()
+        for _, ch in ipairs(c.vp:GetChildren()) do if ch:IsA("BasePart") or ch:IsA("Model") then ch:Destroy() end end
+        local src
+        if blockModel and blockModel:FindFirstChild("PPart") then src = blockModel.PPart
+        else
+            local bpf = RepS:FindFirstChild("BuildingParts"); local tpl = bpf and bpf:FindFirstChild(nameFallback or blockName)
+            src = tpl and (tpl:FindFirstChild("PPart") or tpl.PrimaryPart)
+        end
+        if src then
+            local p = src:Clone()
+            for _, d in ipairs(p:GetChildren()) do if not d:IsA("DataModelMesh") and not d:IsA("Decal") and not d:IsA("Texture") then d:Destroy() end end
+            p.Anchored = true; p.CFrame = CFrame.new(); p.Parent = c.vp
+            local m = math.max(p.Size.X, p.Size.Y, p.Size.Z)
+            c.cam.CFrame = CFrame.new(Vector3.new(1, 0.85, 1).Unit * m * 1.55, Vector3.zero)
+        end
+        local nm = blockModel and blockModel.Name or nameFallback or blockName
+        c.cnt.Text = tostring(ownedOf(nm))
+    end)
+end
+local function mkSmall(parent, txt, x, y, w)
+    local b = Instance.new("TextButton", parent)
+    b.Size = UDim2.new(0, w or 22, 0, 22); b.Position = UDim2.new(0, x, 0, y); b.BackgroundColor3 = Color3.fromRGB(120, 120, 120)
+    b.BackgroundTransparency = 0.35; b.TextColor3 = Color3.new(1, 1, 1); b.Font = Enum.Font.GothamBold; b.TextSize = 16; b.Text = txt
+    corner(b, UDim.new(0, 3))
+    return b
+end
+
+-- ---------- SPRB_Tasi paneli ----------
+local mp = Instance.new("Frame", gui)
+_toolMode.mp = mp
+mp.BackgroundTransparency = 1; mp.Size = UDim2.new(0, 140, 0, 220); mp.Position = UDim2.new(0, 22, 0.42, 0); mp.Visible = false
+local mPlus = mkSmall(mp, "+", 2, 0)
+local mCard = mkCard(mp, 30)
+local pill = Instance.new("Frame", mp)
+pill.Size = UDim2.new(0, 132, 0, 32); pill.Position = UDim2.new(0, -7, 0, 154); pill.BackgroundColor3 = Color3.fromRGB(150, 150, 150); pill.BackgroundTransparency = 0.3
+corner(pill, UDim.new(0.5, 0))
+local pl = Instance.new("TextLabel", pill)
+pl.BackgroundTransparency = 1; pl.Size = UDim2.new(1, -50, 1, 0); pl.Position = UDim2.new(0, 25, 0, 0)
+pl.Font = Enum.Font.Fantasy; pl.TextSize = 20; pl.TextColor3 = Color3.fromRGB(70, 70, 70)
+local pL = Instance.new("TextButton", pill); pL.BackgroundTransparency = 1; pL.Size = UDim2.new(0, 24, 1, 0); pL.Text = "\u{25C0}"
+pL.TextColor3 = Color3.fromRGB(110, 110, 110); pL.Font = Enum.Font.GothamBold; pL.TextSize = 18
+local pR = pL:Clone(); pR.Parent = pill; pR.Position = UDim2.new(1, -24, 0, 0); pR.Text = "\u{25B6}"
+-- + ayar acilir kutusu
+local mSet = Instance.new("Frame", mp)
+mSet.Size = UDim2.new(0, 150, 0, 92); mSet.Position = UDim2.new(0, 30, 0, 0); mSet.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+mSet.BackgroundTransparency = 0.15; mSet.Visible = false; corner(mSet)
+local function setBtn(t, y, cb)
+    local b = Instance.new("TextButton", mSet)
+    b.Size = UDim2.new(1, -8, 0, 24); b.Position = UDim2.new(0, 4, 0, y); b.BackgroundColor3 = Color3.fromRGB(60, 70, 95)
+    b.TextColor3 = Color3.new(1, 1, 1); b.Font = Enum.Font.Code; b.TextSize = 12; b.Text = t; corner(b, UDim.new(0, 4))
+    b.MouseButton1Click:Connect(function() cb(b) end)
+    return b
+end
+setBtn("ADIM: 1 stud", 4, function(b) moveStep = moveStep % #MOVE_STEPS + 1; b.Text = "ADIM: " .. MOVE_STEPS[moveStep] .. " stud" end)
+setBtn("ACI: 15 derece", 32, function(b) angStep = angStep % #ANG_STEPS + 1; b.Text = "ACI: " .. ANG_STEPS[angStep] .. " derece" end)
+setBtn("CC: ISTEMCI", 60, function(b) ccServer = not ccServer; b.Text = ccServer and "CC: SUNUCU" or "CC: ISTEMCI" end)
+mPlus.MouseButton1Click:Connect(function() mSet.Visible = not mSet.Visible end)
+
+-- ---------- SPRB_Boyut paneli ----------
+local sp = Instance.new("Frame", gui)
+_toolMode.sp = sp
+sp.BackgroundTransparency = 1; sp.Size = UDim2.new(0, 200, 0, 220); sp.Position = UDim2.new(0, 22, 0.42, 0); sp.Visible = false
+local sPlus = mkSmall(sp, "+", 2, 0)
+local sLbl = Instance.new("TextLabel", sp)
+sLbl.BackgroundColor3 = Color3.fromRGB(150, 150, 150); sLbl.BackgroundTransparency = 0.3; sLbl.Size = UDim2.new(0, 66, 0, 26); sLbl.Position = UDim2.new(0, 28, 0, -2)
+sLbl.Font = Enum.Font.Fantasy; sLbl.TextSize = 20; sLbl.TextColor3 = Color3.new(1, 1, 1); sLbl.Text = "\u{00D6}l\u{00E7}ek:"; corner(sLbl, UDim.new(0, 3))
+local sStep = Instance.new("TextBox", sp)
+sStep.BackgroundColor3 = Color3.fromRGB(120, 120, 120); sStep.BackgroundTransparency = 0.3; sStep.Size = UDim2.new(0, 44, 0, 26); sStep.Position = UDim2.new(0, 98, 0, -2)
+sStep.Font = Enum.Font.Fantasy; sStep.TextSize = 20; sStep.TextColor3 = Color3.new(1, 1, 1); sStep.Text = "1"; sStep.ClearTextOnFocus = false; corner(sStep, UDim.new(0, 3))
+local sArrow = Instance.new("TextButton", sp)
+sArrow.BackgroundTransparency = 1; sArrow.Size = UDim2.new(0, 24, 0, 26); sArrow.Position = UDim2.new(0, 144, 0, -2)
+sArrow.Text = "\u{25B6}"; sArrow.TextColor3 = Color3.fromRGB(150, 150, 150); sArrow.Font = Enum.Font.GothamBold; sArrow.TextSize = 20
+local SIZE_PRESETS = {1, 0.5, 2, 4, 15}
+local function readStep() local v = tonumber(sStep.Text); if v and v > 0 then sizeStepVal = v else sStep.Text = tostring(sizeStepVal) end end
+sStep.FocusLost:Connect(readStep)
+sArrow.MouseButton1Click:Connect(function()
+    local nxt = SIZE_PRESETS[1]
+    for i, v in ipairs(SIZE_PRESETS) do if v == sizeStepVal then nxt = SIZE_PRESETS[i % #SIZE_PRESETS + 1] end end
+    sizeStepVal = nxt; sStep.Text = tostring(nxt)
+end)
+local sCard = mkCard(sp, 30)
+local sSize = Instance.new("TextBox", sp)
+sSize.BackgroundColor3 = Color3.fromRGB(70, 70, 70); sSize.BackgroundTransparency = 0.25; sSize.Size = UDim2.new(0, 100, 0, 30); sSize.Position = UDim2.new(0, 8, 0, 154)
+sSize.Font = Enum.Font.Fantasy; sSize.TextSize = 22; sSize.TextColor3 = Color3.new(1, 1, 1); sSize.Text = ""; sSize.ClearTextOnFocus = false
+corner(sSize, UDim.new(0, 2))
+sPlus.MouseButton1Click:Connect(function() ccServer = not ccServer; notify(ccServer and "CC: SUNUCU" or "CC: ISTEMCI") end)
+
+local function fmt(v) return (string.format("%.2f", v):gsub("%.?0+$", "")) end
+local function refreshPanels()
+    local m = MODES[modeIdx]
+    pl.Text = m.ad; mCard.ic.Text = edit.blk and m.ic or ""
+    setCard(mCard, edit.blk, blockName)
+    sCard.ic.Text = edit.blk and "\u{21F2}" or ""
+    setCard(sCard, edit.blk, blockName)
+    if edit.ghost then local z = edit.ghost.Size; sSize.Text = fmt(z.X) .. "," .. fmt(z.Y) .. "," .. fmt(z.Z) else sSize.Text = "" end
+end
+
+-- ---------- duzenleme / tutamaclar ----------
+local function editClear()
+    for _, k in ipairs({"ghost", "box", "h"}) do
+        if edit[k] then pcall(function() edit[k]:Destroy() end) edit[k] = nil end
+    end
+    edit.blk = nil; edit.dragging = false
+    refreshPanels()
+end
+local function ghostColor()
+    local g, zone = edit.ghost, myZone()
+    if not (g and zone and edit.blk and edit.blk.Parent) then return end
+    local pp0 = edit.blk.PPart
+    g.Material = pp0.Material; g.Color = pp0.Color; g.Transparency = GA_VALS[ghostAlpha]
+    if not allowed(zone, g.Position) then g.Material = Enum.Material.Neon; g.Color = Color3.fromRGB(255, 60, 60) end
+end
+-- otomatik uygulama: ayni blogun henuz BASLAMAMIS isi kuyruktaysa yenisi eklenmez, o is guncellenir (son konum kazanir)
+local function autoApply(kind)
+    if not (edit.blk and edit.blk.Parent and edit.ghost) then return end
+    local zone = myZone(); if not zone then return end
+    local g = edit.ghost
+    local okT, why = allowed(zone, g.Position)
+    if not okT then notify("olmaz: " .. why) return end
+    local pp0 = edit.blk.PPart
+    if kind == "klon" then
+        local tplSize = blockSize(edit.blk.Name)
+        local job = {name = edit.blk.Name, worldCF = g.CFrame, zone = zone, keepServo = false,
+            newSize = ((g.Size - tplSize).Magnitude > 0.01) and g.Size or nil, color = pp0.Color}
+        job.ghost = newGhost(g.CFrame, g.Size, nil, true)
+        queue[#queue + 1] = job
+        log(string.format("KLON | %s -> %.1f/%.1f/%.1f (envanter %d)", edit.blk.Name, g.Position.X, g.Position.Y, g.Position.Z, ownedOf(edit.blk.Name)))
+        worker(); return
+    end
+    local newSize = (kind == "boyut" and (g.Size - pp0.Size).Magnitude > 0.01) and g.Size or nil
+    for _, q in ipairs(queue) do
+        if q.existing == edit.blk then
+            q.worldCF = g.CFrame
+            if kind == "boyut" then q.newSize = newSize or q.newSize end
+            if q.ghost then pcall(function() q.ghost.CFrame = g.CFrame; q.ghost.Size = g.Size end) end
+            log("  (bekleyen is guncellendi: son konum/boyut)")
+            return
+        end
+    end
+    local job = {name = edit.blk.Name, worldCF = g.CFrame, zone = zone, keepServo = false, existing = edit.blk, newSize = newSize}
+    job.ghost = newGhost(g.CFrame, g.Size, nil, true)
+    queue[#queue + 1] = job
+    log(string.format("%s | %s -> %.1f/%.1f/%.1f%s", kind == "boyut" and "BOYUT" or "TASI", edit.blk.Name, g.Position.X, g.Position.Y, g.Position.Z,
+        newSize and string.format(" boyut %s,%s,%s", fmt(newSize.X), fmt(newSize.Y), fmt(newSize.Z)) or ""))
+    worker()
+end
+local function buildHandles()
+    if edit.h then pcall(function() edit.h:Destroy() end) edit.h = nil end
+    local g = edit.ghost; if not g then return end
+    local kind
+    if edit.tool == "boyut" then
+        kind = "boyut"
+        local h = Instance.new("Handles"); h.Style = Enum.HandlesStyle.Resize; h.Adornee = g; h.Color3 = Color3.fromRGB(13, 105, 172); h.Parent = adornRoot
+        h.MouseButton1Down:Connect(function() readStep(); edit.dragging = true; edit.startCF = g.CFrame; edit.startSize = g.Size end)
+        h.MouseDrag:Connect(function(face, dist)
+            local st = sizeStepVal
+            local d = math.floor(dist / st + 0.5) * st
+            local n = Vector3.FromNormalId(face)
+            local an = Vector3.new(math.abs(n.X), math.abs(n.Y), math.abs(n.Z))
+            local ns = edit.startSize + an * d
+            ns = Vector3.new(math.max(0.1, ns.X), math.max(0.1, ns.Y), math.max(0.1, ns.Z))
+            local grow = (ns - edit.startSize):Dot(an)
+            g.Size = ns
+            g.CFrame = edit.startCF + edit.startCF:VectorToWorldSpace(n * grow / 2)
+            ghostColor(); refreshPanels()
+        end)
+        h.MouseButton1Up:Connect(function() edit.dragging = false; autoApply("boyut") end)
+        edit.h = h
+    else
+        kind = MODES[modeIdx].id
+        if kind == "dondur" then
+            local r = Instance.new("ArcHandles"); r.Adornee = g; r.Parent = adornRoot
+            r.MouseButton1Down:Connect(function() edit.dragging = true; edit.startCF = g.CFrame end)
+            r.MouseDrag:Connect(function(axis, ang)
+                local st = math.rad(ANG_STEPS[angStep])
+                g.CFrame = edit.startCF * CFrame.fromAxisAngle(Vector3.FromAxis(axis), math.floor(ang / st + 0.5) * st)
+                ghostColor()
+            end)
+            r.MouseButton1Up:Connect(function() edit.dragging = false; autoApply("tasi") end)
+            edit.h = r
+        else
+            local h = Instance.new("Handles"); h.Style = Enum.HandlesStyle.Movement; h.Adornee = g; h.Parent = adornRoot
+            h.Color3 = (kind == "klon") and Color3.fromRGB(0, 210, 160) or Color3.fromRGB(13, 105, 172)
+            h.MouseButton1Down:Connect(function() edit.dragging = true; edit.startCF = g.CFrame end)
+            h.MouseDrag:Connect(function(face, dist)
+                local st = MOVE_STEPS[moveStep]
+                g.CFrame = edit.startCF + edit.startCF:VectorToWorldSpace(Vector3.FromNormalId(face)) * (math.floor(dist / st + 0.5) * st)
+                ghostColor()
+            end)
+            h.MouseButton1Up:Connect(function()
+                edit.dragging = false
+                if kind == "klon" then
+                    if (g.Position - edit.startCF.Position).Magnitude > 0.01 then autoApply("klon") end
+                    g.CFrame = edit.blk and edit.blk.Parent and edit.blk.PPart.CFrame or g.CFrame   -- klondan sonra hayalet asil bloga doner
+                    ghostColor()
+                else
+                    autoApply("tasi")
+                end
+            end)
+            edit.h = h
+        end
+    end
+end
+local function editStart(m, toolKind)
+    for _, k in ipairs({"ghost", "box", "h"}) do if edit[k] then pcall(function() edit[k]:Destroy() end) edit[k] = nil end end
+    edit.blk, edit.tool = m, toolKind
+    local pp0 = m.PPart
+    local g = Instance.new("Part")
+    g.Anchored = true; g.CanCollide = false; g.CanQuery = false; g.CanTouch = false
+    g.Size = pp0.Size; g.CFrame = pp0.CFrame; g.Parent = ghostFolder
+    edit.ghost = g
+    ghostColor()
+    local sb = Instance.new("SelectionBox"); sb.Adornee = pp0; sb.LineThickness = 0.05; sb.Color3 = Color3.fromRGB(13, 105, 172); sb.Parent = ghostFolder
+    edit.box = sb
+    buildHandles(); refreshPanels()
+end
+local function stepMode(d)
+    modeIdx = (modeIdx - 1 + d) % #MODES + 1
+    if edit.blk and edit.tool == "tasi" then
+        if edit.ghost and edit.blk.Parent then edit.ghost.CFrame = edit.blk.PPart.CFrame; ghostColor() end
+        buildHandles()
+    end
+    refreshPanels()
+end
+pL.MouseButton1Click:Connect(function() stepMode(-1) end)
+pR.MouseButton1Click:Connect(function() stepMode(1) end)
+sSize.FocusLost:Connect(function()
+    if edit.tool ~= "boyut" or not edit.ghost then refreshPanels() return end
+    local x, y, z = string.match(sSize.Text, "^%s*([%d%.]+)%s*[,; ]%s*([%d%.]+)%s*[,; ]%s*([%d%.]+)%s*$")
+    x, y, z = tonumber(x), tonumber(y), tonumber(z)
+    if x and y and z and x > 0 and y > 0 and z > 0 then
+        edit.ghost.Size = Vector3.new(x, y, z); ghostColor(); refreshPanels(); autoApply("boyut")
+    else refreshPanels() end
+end)
+local function onToolClick(toolKind)
+    if edit.dragging then return end
+    local m = ownBlock(mouse.Target)
+    if m and (m ~= edit.blk or edit.tool ~= toolKind) then editStart(m, toolKind)
+    elseif not m and not edit.blk then notify("kendi blogunu tikla") end
+end
+tMove.Activated:Connect(function() end)   -- sol tik UIS MB1 ile islenir (asagida)
+tScale.Activated:Connect(function() onToolClick("boyut") end)
+tMove.Equipped:Connect(function() mp.Visible = true; sp.Visible = false; refreshPanels(); if bringFront then bringFront() end; if setThrowHidden then setThrowHidden(true) end end)
+tMove.Unequipped:Connect(function() mp.Visible = false; mSet.Visible = false; if edit.tool == "tasi" then editClear() end; if setThrowHidden then setThrowHidden(false) end end)
+tScale.Equipped:Connect(function() sp.Visible = true; mp.Visible = false; refreshPanels(); if bringFront then bringFront() end; if setThrowHidden then setThrowHidden(true) end end)
+tScale.Unequipped:Connect(function() sp.Visible = false; if edit.tool == "boyut" then editClear() end; if setThrowHidden then setThrowHidden(false) end end)
+-- ===== COKLU SECME (Shift+tik ekle/cikar; Sag-tik surukle kutu secme; grup tasima) =====
+local UIS_ms = game:GetService("UserInputService")
+local CAM = function() return WS.CurrentCamera end
+local FAINT = Color3.fromRGB(120, 200, 255)
+local msel, mselList = {}, {}
+local gH, gAnchor, gGhosts = nil, nil, {}
+local function tasiActive() return mp.Visible end
+local function clearGroupMove()
+    if gH then pcall(function() gH:Destroy() end) gH = nil end
+    if gAnchor then pcall(function() gAnchor:Destroy() end) gAnchor = nil end
+    for _, g in ipairs(gGhosts) do pcall(function() g:Destroy() end) end
+    gGhosts = {}
+end
+local function mselClear()
+    for _, b in pairs(msel) do pcall(function() b:Destroy() end) end
+    msel, mselList = {}, {}
+    clearGroupMove()
+end
+local function glowBox(m)
+    local hl = Instance.new("Highlight")
+    hl.Adornee = m; hl.FillColor = FAINT; hl.FillTransparency = 0.65; hl.OutlineColor = FAINT; hl.OutlineTransparency = 0.1
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; hl.Parent = ghostFolder
+    return hl
+end
+local buildGroupMove
+local function mselAdd(m)
+    if msel[m] then return end
+    msel[m] = glowBox(m); mselList[#mselList + 1] = m
+end
+local function mselToggle(m)
+    if msel[m] then
+        pcall(function() msel[m]:Destroy() end); msel[m] = nil
+        for i, x in ipairs(mselList) do if x == m then table.remove(mselList, i) break end end
+    else
+        mselAdd(m)
+    end
+    buildGroupMove()
+end
+buildGroupMove = function()
+    clearGroupMove()
+    if #mselList == 0 then return end
+    local sum, n = Vector3.zero, 0
+    for _, m in ipairs(mselList) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp then sum = sum + pp.Position; n = n + 1 end end
+    if n == 0 then return end
+    gAnchor = Instance.new("Part")
+    gAnchor.Anchored = true; gAnchor.CanCollide = false; gAnchor.CanQuery = false; gAnchor.Transparency = 1
+    gAnchor.Size = Vector3.new(2, 2, 2); gAnchor.CFrame = CFrame.new(sum / n); gAnchor.Parent = ghostFolder
+    local h = Instance.new("Handles")
+    h.Adornee = gAnchor; h.Style = Enum.HandlesStyle.Movement; h.Color3 = FAINT; h.Parent = adornRoot
+    local startCF, startMap
+    h.MouseButton1Down:Connect(function()
+        startCF = gAnchor.CFrame; startMap = {}
+        for _, g in ipairs(gGhosts) do pcall(function() g:Destroy() end) end gGhosts = {}
+        for _, m in ipairs(mselList) do
+            local pp = m.Parent and m:FindFirstChild("PPart")
+            if pp then
+                startMap[m] = pp.CFrame
+                local g = Instance.new("Part"); g.Anchored = true; g.CanCollide = false; g.CanQuery = false
+                g.Material = Enum.Material.Neon; g.Color = FAINT; g.Transparency = 0.55; g.Size = pp.Size; g.CFrame = pp.CFrame; g.Parent = ghostFolder
+                g:SetAttribute("mdl", nil); gGhosts[#gGhosts + 1] = g; g:SetAttribute("i", #gGhosts)
+            end
+        end
+    end)
+    h.MouseDrag:Connect(function(face, dist)
+        if not startCF then return end
+        local st = MOVE_STEPS[moveStep]
+        local d = math.floor(dist / st + 0.5) * st
+        local delta = startCF:VectorToWorldSpace(Vector3.FromNormalId(face)) * d
+        gAnchor.CFrame = startCF + delta
+        local i = 1
+        for _, m in ipairs(mselList) do
+            local g = gGhosts[i]; i = i + 1
+            if g and startMap[m] then g.CFrame = startMap[m] + delta end
+        end
+    end)
+    h.MouseButton1Up:Connect(function()
+        if not startCF then return end
+        local delta = gAnchor.CFrame.Position - startCF.Position
+        for _, g in ipairs(gGhosts) do pcall(function() g:Destroy() end) end gGhosts = {}
+        startCF = nil
+        if delta.Magnitude < 0.01 then return end
+        local zone = myZone(); if not zone then return end
+        local okc = 0
+        for _, m in ipairs(mselList) do
+            local pp = m.Parent and m:FindFirstChild("PPart")
+            if pp then
+                local tgt = pp.CFrame + delta
+                if allowed(zone, tgt.Position) then
+                    queue[#queue + 1] = {name = m.Name, worldCF = tgt, zone = zone, keepServo = false, existing = m}
+                    okc = okc + 1
+                end
+            end
+        end
+        if okc > 0 then worker() end
+        task.delay(1.2, function() for _, m in ipairs(mselList) do if msel[m] and m.Parent then local pp = m:FindFirstChild("PPart"); if pp then msel[m].Adornee = pp end end end buildGroupMove() end)
+        notify(okc .. " blok tasindi (grup)")
+    end)
+    gH = h
+end
+mselHandleClick = function()
+    if not tasiActive() then return false end
+    if not (UIS_ms:IsKeyDown(Enum.KeyCode.LeftShift) or UIS_ms:IsKeyDown(Enum.KeyCode.RightShift)) then return false end
+    local m = ownBlock(mouse.Target)
+    if m then mselToggle(m); notify("secili: " .. #mselList) end
+    return true
+end
+-- Sag-tik surukle kutu secme
+local selFrame
+local dragStart
+local downPos, mbDown, dragged, downBlk = nil, false, false, nil
+local function startBox()
+    dragStart = downPos
+    if selFrame then selFrame:Destroy() end
+    selFrame = Instance.new("Frame", gui)
+    selFrame.BackgroundColor3 = FAINT; selFrame.BackgroundTransparency = 0.75; selFrame.BorderSizePixel = 0; selFrame.ZIndex = 50
+    local st = Instance.new("UIStroke", selFrame); st.Color = FAINT; st.Thickness = 2; st.Transparency = 0.1
+end
+local function finishBox()
+    if not dragStart then return end
+    local x0, y0 = dragStart.X, dragStart.Y
+    local x1, y1 = mouse.X, mouse.Y
+    dragStart = nil
+    if selFrame then selFrame:Destroy() selFrame = nil end
+    if not tasiActive() then return end
+    local minx, maxx = math.min(x0, x1), math.max(x0, x1)
+    local miny, maxy = math.min(y0, y1), math.max(y0, y1)
+    if (maxx - minx) < 4 and (maxy - miny) < 4 then return end
+    local cam = CAM(); if not cam then return end
+    local root = WS:FindFirstChild("Blocks") and WS.Blocks:FindFirstChild(LP.Name)
+    if not root then return end
+    local added = 0
+    for _, m in ipairs(root:GetChildren()) do
+        if m.Name ~= "Servo" and m:FindFirstChild("PPart") then
+            local sp, on = cam:WorldToViewportPoint(m.PPart.Position)
+            if on and sp.X >= minx and sp.X <= maxx and sp.Y >= miny and sp.Y <= maxy then
+                mselAdd(m); added = added + 1
+            end
+        end
+    end
+    buildGroupMove()
+    notify("kutu: " .. added .. " eklendi (toplam " .. #mselList .. ")")
+end
+-- SOL TIK: blok uzerine = tekli (shift ile coklu); bos alandan surukle = kutu secme
+local function isShift() return UIS_ms:IsKeyDown(Enum.KeyCode.LeftShift) or UIS_ms:IsKeyDown(Enum.KeyCode.RightShift) end
+table.insert(conns, UIS_ms.InputBegan:Connect(function(i, gp)
+    if gp or not tasiActive() then return end
+    if i.UserInputType == Enum.UserInputType.MouseButton1 then
+        downPos = Vector2.new(mouse.X, mouse.Y); mbDown = true; dragged = false
+        downBlk = ownBlock(mouse.Target)
+    end
+end))
+table.insert(conns, UIS_ms.InputChanged:Connect(function(i)
+    if not (mbDown and i.UserInputType == Enum.UserInputType.MouseMovement) then return end
+    if not dragged and downPos and not downBlk and (Vector2.new(mouse.X, mouse.Y) - downPos).Magnitude > 6 then
+        dragged = true; startBox()
+    end
+    if dragged and selFrame and dragStart then
+        local x0, y0 = dragStart.X, dragStart.Y
+        local x1, y1 = mouse.X, mouse.Y
+        selFrame.Position = UDim2.fromOffset(math.min(x0, x1), math.min(y0, y1))
+        selFrame.Size = UDim2.fromOffset(math.abs(x1 - x0), math.abs(y1 - y0))
+    end
+end))
+table.insert(conns, UIS_ms.InputEnded:Connect(function(i)
+    if i.UserInputType ~= Enum.UserInputType.MouseButton1 or not mbDown then return end
+    mbDown = false
+    if dragged then finishBox()
+    elseif downBlk and downBlk.Parent then
+        if isShift() then mselToggle(downBlk); notify("secili: " .. #mselList)
+        else onToolClick("tasi") end
+    end
+    dragged = false; downBlk = nil
+end))
+tMove.Unequipped:Connect(function()
+    if selFrame then selFrame:Destroy() selFrame = nil end
+    dragStart = nil; mbDown = false; dragged = false; downBlk = nil
+end)
+-- Tasi birakilinca / Backspace: coklu secimi de temizle
+tMove.Unequipped:Connect(function() mselClear() end)
+table.insert(conns, UIS_ms.InputBegan:Connect(function(i, gp)
+    if gp then return end
+    if i.KeyCode == Enum.KeyCode.Backspace and tasiActive() then mselClear() end
+end))
+table.insert(conns, game:GetService("UserInputService").InputBegan:Connect(function(i, gp)
+    if gp or not edit.ghost then return end
+    if i.KeyCode == Enum.KeyCode.Backspace then editClear()
+    elseif i.KeyCode == Enum.KeyCode.R and edit.tool == "tasi" and not edit.dragging then
+        edit.ghost.CFrame = edit.ghost.CFrame * CFrame.Angles(0, math.rad(90), 0); ghostColor(); autoApply("tasi")
+    end
+end))
+task.spawn(function()   -- kalan blok sayisi canli
+    while gui.Parent do
+        if mp.Visible or sp.Visible then pcall(function()
+            local nm = edit.blk and edit.blk.Name or blockName
+            mCard.cnt.Text = tostring(ownedOf(nm)); sCard.cnt.Text = tostring(ownedOf(nm))
+        end) end
+        task.wait(0.5)
+    end
+end)
+
+function GENV.SPRB_PlacerStop()
+    infStop = true
+    pcall(function() tMove:Destroy() tScale:Destroy() end)
+    editClear()
+    queue = {}
+    stopHoldAll()
+    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+    pcall(function() ghostFolder:Destroy() end)
+    pcall(function() gui:Destroy() end)
+    pcall(function() tool:Destroy() end)
+    GENV.SPRB_PlacerStop = nil
+end
+
+task.spawn(function()
+    while gui.Parent do
+        refreshGrid()
+        if infRunning and infV1.name ~= "" then
+            local pct = infV1.calls > 0 and math.floor(infV1.done / infV1.calls * 100) or 0
+            lbl.Text = string.format(" %s . %d   INF %%%d  (%d/%d dup)  %s", (infV1.name:gsub("Block$", "")), ownedOf(infV1.name), pct, infV1.done, infV1.calls, infV1.state)
+        else
+            local matName = blockName:gsub("Block$", "")
+            local dupTxt = (lastInf.name == blockName and lastInf.amt > 0) and ("  -> +" .. lastInf.amt .. " dup") or ""
+            lbl.Text = string.format(" %s . %d%s", matName, ownedOf(blockName), dupTxt)
+        end
+        task.wait(infRunning and 0.15 or 0.4)
+    end
+end)
+refreshGrid()
+log("Placer v6g hazir (v6f + SOL-tik kutu secme + GUI sadece islem sirasinda gizli, bitince geri gelir) | v6f (v5s + OTOMATIK INF: boyut/klon/yerlestirmede envanter yetmezse blok uretir) | v5s (v5r + INF v1/v2 paneli, otobuild ile birebir, her blok ve her esya icin) | v5r (v5q + oyun benzeri Tasi/Boyut paneli, modlu tutamaclar, birakinca otomatik uygulama, Klonla) | v5q (v5p + Trowel gibi ok/halka/boyut tutamaclari, BOYUT sonrasi yanlis kirmizi isaret duzeltildi) | v5p (v5o + SPRB_Tasi + SPRB_Boyut araclari + CC YONTEM) | v5o (v5n + ONIZLEME stil/saydamlik + TIKLA MODU) | v5n (v5m + SERVO GIZLI + donen blok kirmizi isaret ve asama dokumu) | v5m (v5l + SIRA x20/x40/x100 + hazir ayar 10 EN IYI 0.8sn) | v5l (v5k + konulan blok takibi: elle Anchored acilinca donus kontrolu, SPRB_placer_bloklar.txt)")
+notify("Placer hazir (0.8 sabit): malzeme sec, SPRB_Placer tool'unu ele al, tikla")
