@@ -3451,8 +3451,8 @@ end)()
     local function saveFav() local t = {} for k in pairs(FAV) do t[#t + 1] = k end pcall(function() writefile("SPRB_Placer_fav.txt", table.concat(t, ",")) end) end
     local CATS = {
         {L("Bloklar", "Blocks", "Bloques"), function(nm) return group(nm) == 1 end},
-        {L("\u{2B50} Etkile\u{015F}imli", "\u{2B50} Interactable", "\u{2B50} Interactivos"), function(nm) return group(nm) == 2 end},
         {L("\u{1F6A9} S\u{00FC}s", "\u{1F6A9} Decoration", "\u{1F6A9} Decoraci\u{00F3}n"), function(nm) return group(nm) == 3 end},
+        {L("\u{2B50} Etkile\u{015F}imli", "\u{2B50} Interactable", "\u{2B50} Interactivos"), function(nm) return group(nm) == 2 end},
         {L("\u{2764} Favoriler", "\u{2764} Favorites", "\u{2764} Favoritos"), function(nm) return FAV[nm] == true end},
     }
     local cat = 1
@@ -3535,13 +3535,27 @@ end)()
         table.sort(out, function(a, b) return a.count > b.count end)
         return out
     end
+    -- grup ici kumeler: ayni tur esyalar yan yana (sekerler, jetler, tekerlekler...)
+    local CLUSTER = {
+        {"Candy"}, {"Cake", "Bread", "Food", "Pumpkin", "Present"}, {"Trophy"}, {"Plushie"}, {"Egg"}, {"Chest"}, {"Throne", "Seat", "Chair"},
+        {"Jet", "Thruster", "Rocket", "Boost", "Turbine"}, {"Wheel", "Motor"}, {"Cannon", "Harpoon", "Gun", "TNT", "Dynamite", "Spike", "Sword", "Bomb", "Firework"},
+        {"Servo", "Piston", "Hinge", "Portal", "Camera", "Magnet", "Spring"}, {"Button", "Switch", "Lever", "Delay", "Gate", "Sensor"},
+        {"Door", "Hatch", "Window"}, {"Light", "Lamp", "Lantern", "Candle", "Torch"},
+    }
+    local function clusterOf(nm)
+        for i, ks in ipairs(CLUSTER) do for _, k in ipairs(ks) do if nm:find(k) then return i end end end
+        return #CLUSTER + 1
+    end
     local items, sig = {}, ""
     local function rebuild()
         for _, c in ipairs(grid3:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
         items = {}
         local n = 0
-        for k, it in ipairs(owned()) do
-            if CATS[cat][2](it.name) then
+        local lst = {}
+        for _, it in ipairs(owned()) do if CATS[cat][2](it.name) then lst[#lst + 1] = it end end
+        if cat ~= 1 then table.sort(lst, function(a, b) local ca, cb = clusterOf(a.name), clusterOf(b.name); if ca ~= cb then return ca < cb end return a.name < b.name end) end
+        for k, it in ipairs(lst) do
+            do
                 n = n + 1
                 local b = Instance.new("TextButton", grid3); b.Name = it.name; b.LayoutOrder = k; b.Text = ""
                 b.BackgroundColor3 = Color3.fromRGB(45, 48, 60); corner(b, UDim.new(0, 6))
@@ -3569,7 +3583,7 @@ end)()
                     if preview then preview:Destroy(); preview = nil end
                     pcall(refreshGrid)
                     if GENV.SPRB_ITEMVIEW ~= 1 then show3D(it.name) end
-                    log("ESYA SECILDI | " .. it.name .. " | envanter " .. ownedOf(it.name) .. " | grup " .. CATS[group(it.name)][1])
+                    log("ESYA SECILDI | " .. it.name .. " | envanter " .. ownedOf(it.name) .. " | grup " .. CATS[({1, 3, 2})[group(it.name)]][1])
                 end)
                 items[it.name] = {b = b, c = cL}
             end
