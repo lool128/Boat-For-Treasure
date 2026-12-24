@@ -1,0 +1,1449 @@
+-- SPRB_Labirent surum=1 api=1
+-- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
+local A = ...
+if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
+local GENV, LP, RepS, RunS, STAGE_Y, TOOLS, corner, ensure, groupAABB, gui, log, notify, rfOf, trackedBy, v2Ctx, waitFor = A.GENV, A.LP, A.RepS, A.RunS, A.STAGE_Y, A.TOOLS, A.corner, A.ensure, A.groupAABB, A.gui, A.log, A.notify, A.rfOf, A.trackedBy, A.v2Ctx, A.waitFor
+local X = A.X
+local D, L, V0, anch, begin, coll, delCars, draw, finish, groups, guard, hand, hrpOf, own, park, pick, putCars, repair = X.D, X.L, X.V0, X.anch, X.begin, X.coll, X.delCars, X.draw, X.finish, X.groups, X.guard, X.hand, X.hrpOf, X.own, X.park, X.pick, X.putCars, X.repair
+do
+    local function mot(e, t, am)
+        local ox, oy, oz, th = 0, 0, 0, 0
+        if e.k then
+            local K = e.k
+            local u = e.lp and t % K[#K][1] or math.min(t, K[#K][1])
+            for i = 1, #K - 1 do local x, z = K[i], K[i + 1]
+                if u <= z[1] then
+                    local f = math.clamp((u - x[1]) / math.max(1e-3, z[1] - x[1]), 0, 1)
+                    ox, oy, oz, th = x[2] + (z[2] - x[2]) * f, x[3] + (z[3] - x[3]) * f, x[4] + (z[4] - x[4]) * f, math.rad(x[5] + (z[5] - x[5]) * f)
+                    break
+                end
+            end
+        else
+            local p = 2 * math.pi * (t / (e.s or 1) + (e.f or 0))
+            if e.e then local v = math.sin(p + 2 * math.pi * (e.fe or 0)); ox, oy, oz = e.e[1] * v, e.e[2] * v, e.e[3] * v end
+            if e.c then   -- cember: kendisi donmeden gider (donme dolap kabini)
+                local q0 = 2 * math.pi * (e.f or 0); local q = q0 + math.rad(e.w) * t
+                ox, oy = ox + e.c * (math.cos(q) - math.cos(q0)), oy + e.c * (math.sin(q) - math.sin(q0))
+            else th = (math.rad(e.w or 0) * t + math.pi) % (2 * math.pi) - math.pi end
+            if e.g then th = th + math.rad((e.b or 0) + e.g * math.sin(p)) end
+        end
+        am = am or 1
+        return CFrame.new(ox * am, oy * am, oz * am) * CFrame.fromAxisAngle(Vector3.new(e.a[1], e.a[2], e.a[3]).Unit, th * am)
+    end
+    GENV.SPRB_MOT = mot
+    local Players = game:GetService("Players")
+    -- ===== LABIRENT URETICI: her kurulumda baska yol, baska tuzak yeri, baska 3 bulmaca =====
+    local floor, max, min, abs, rad, tan, cos, sin = math.floor, math.max, math.min, math.abs, math.rad, math.tan, math.cos, math.sin
+    local I0 = CFrame.new()
+    local function RX(a) return CFrame.Angles(rad(a), 0, 0) end
+    local function RY(a) return CFrame.Angles(0, rad(a), 0) end
+    local function RZ(a) return CFrame.Angles(0, 0, rad(a)) end
+    local function V(x, y, z) return Vector3.new(x, y, z) end
+    local TI, NE, PO, ST = "TitaniumBlock", "NeonBlock", "Portal", "SpikeTrap"
+    local RENK = {{{46, 92, 120}, {38, 76, 102}}, {{120, 58, 62}, {100, 46, 52}}, {{62, 112, 70}, {50, 94, 60}}, {{112, 88, 44}, {94, 74, 38}}, {{96, 60, 120}, {80, 48, 102}}, {{40, 110, 112}, {32, 92, 96}}, {{130, 96, 50}, {112, 80, 40}}, {{104, 104, 116}, {86, 86, 98}}}
+    local ZEM = {{74, 78, 90}, {82, 70, 76}, {70, 82, 74}, {84, 80, 68}}
+    local MAVI, MOR, YESIL = {0, 200, 255}, {200, 0, 255}, {60, 255, 120}
+    local function rng(seed)
+        local s = (seed % 2147483646 + 1) * 1.0
+        local function r() s = (s * 48271.0) % 2147483647.0; return s / 2147483647.0 end
+        for _ = 1, 5 do r() end
+        local R = {f = r}
+        R.i = function(a, b) return a + floor(r() * (b - a + 1)) end
+        R.mix = function(l) local t = {}; for i, x in ipairs(l) do t[i] = x end; for i = #t, 2, -1 do local j = R.i(1, i); t[i], t[j] = t[j], t[i] end return t end
+        return R
+    end
+    -- yapi: bloklar + hareketli parcalar. T: su anki yerel cerceve (oda, tuzak)
+    local function yapi()
+        local Y = {b = {}, h = {}, T = I0, t = {}}
+        Y.add = function(x, y, z, a, b, c, col, r, o)
+            local e = {n = o and o.n or TI, s = {max(0.1, a), max(0.1, b), max(0.1, c)}, c = col, k = o and o.k, cc = o and o.cc, tr = o and o.tr}
+            e.lcf = {(Y.T * CFrame.new(x, y, z) * (r or I0)):GetComponents()}
+            Y.b[#Y.b + 1] = e
+        end
+        -- h: hareket; a / e / k / z yerel cercevede verilir, burada yapi cercevesine cevrilir
+        Y.har = function(x, y, z, h)
+            local Q = CFrame.new(Y.T.Position):Inverse() * Y.T
+            local function d(v) local q = Q * V(v[1], v[2], v[3]); return {q.X, q.Y, q.Z} end
+            local p = Y.T * V(x, y, z)
+            h.p = {p.X, p.Y, p.Z}; h.al = h.a or {0, 1, 0}; h.a = d(h.al); h.R = Q
+            if h.e then h.e = d(h.e) end
+            if h.k then for i, q in ipairs(h.k) do local w = d({q[2], q[3], q[4]}); h.k[i] = {q[1], w[1], w[2], w[3], q[5]} end end
+            if h.z then local c, s = Y.T * V(h.z[1], h.z[2], h.z[3]), Q * V(h.z[4], h.z[5], h.z[6]); h.z = {c.X, c.Y, c.Z, abs(s.X), abs(s.Y), abs(s.Z)} end
+            Y.h[#Y.h + 1] = h
+            return #Y.h
+        end
+        return Y
+    end
+    local SK, KD = {224, 180, 140}, {52, 54, 60}
+    -- ===== BULMACALAR. Oda: yerel cerceve, giris -z tarafinda, arka duvar z = zb, kure arkasinda. w: yarim genislik =====
+    -- her biri: kur(Y, O, R) -> tik(G, O, now). O.kapi: arka kapi parcasi
+    local BUL = {}
+    local function zeminOda(Y, O, x0, z0, x1, z1) Y.add((x0 + x1) / 2, -O.FT / 2, (z0 + z1) / 2, x1 - x0, O.FT, z1 - z0, O.zem) end
+    local function duzZemin(Y, O) local c = O.C; for a = 0, 1 do for b = 0, 1 do zeminOda(Y, O, -c + a * c, -c + b * c, a * c, b * c) end end end
+    local function karo(Y, x, y, z, w, col, k, n) Y.add(x, y, z, w, 0.4, w, col, nil, {k = k, n = n}) end
+    local function basan(O, x, z, h)   -- karonun ustunde duran oyuncu
+        for _, p in ipairs(O.pl) do if abs(p.l.X - x) < h and abs(p.l.Z - z) < h and p.l.Y > 0.5 and p.l.Y < 6.5 then return p end end
+    end
+    local function bas(O, i, x, z, h)   -- yeni basildi mi
+        local p = basan(O, x, z, h); O.ps = O.ps or {}
+        local y = p and not O.ps[i]; O.ps[i] = p and true or nil
+        return y and p or nil
+    end
+    -- 1) RENK SIRASI
+    BUL.renk = {ad = "Renk s\u{0131}ras\u{0131}", kur = function(Y, O, R)
+        local c = O.C; local w = c
+        local RK = {{230, 40, 50}, {40, 110, 255}, {255, 210, 40}, {50, 220, 90}}
+        for _, q in ipairs({{-w, 0}, {0, w}}) do zeminOda(Y, O, q[1], -w, q[2], -7.75); zeminOda(Y, O, q[1], 7.75, q[2], w) end
+        O.kap = {}
+        for i, s in ipairs({-1, 1}) do   -- acilan zemin: iki kanat
+            local k = Y.har(0, -0.4, s * 7.6, {a = {1, 0, 0}, u = 1}); O.kap[i] = k
+            Y.add(0, -0.3, s * 3.85, 2 * w - 0.8, 0.4, 7.4, O.zem, nil, {k = k})
+        end
+        O.t, O.g, O.ord = {}, {}, {}
+        for i = 1, 4 do
+            local x = (i - 2.5) * 10.5
+            O.t[i] = Y.har(x, 0, 0, {u = 1}); karo(Y, x, 0.45, 0, 8, RK[i], O.t[i])
+            O.g[i] = Y.har(x, 17, O.zb, {u = 1}); Y.add(x, 17, O.zb - 1.2, 6.4, 6.4, 0.8, RK[i], nil, {k = O.g[i]})
+            O.ord[i] = R.i(1, 4)
+        end
+        O.bs = Y.har(0, 0, -15, {u = 1}); karo(Y, 0, 0.45, -15, 6, {240, 240, 246}, O.bs, NE)
+    end, tik = function(G, O, now)
+        if O.wt then
+            if now > O.wt then O.wt = nil; O.n = 0; O.son = nil; for i = 1, 4 do G.to(O.t[i], 0, 0, 0, 0, 0.6) end for i = 1, 2 do G.to(O.kap[i], 0, 0, 0, 0, 0.6) end end
+            return
+        end
+        if bas(O, "b", 0, -15, 3.4) then O.n = 0; O.son = nil; O.sh = now; for i = 1, 4 do G.to(O.t[i], 0, 0, 0, 0, 0.2) end end
+        if O.sh then
+            local q = (now - O.sh) / 0.8; local i = floor(q) + 1
+            for j = 1, 4 do local on = O.ord[i] == j and q % 1 < 0.7; if O["o" .. j] ~= on then O["o" .. j] = on; G.to(O.g[j], 0, 0, on and -2.6 or 0, 0, 0.12) end end
+            if i > 4 then O.sh = nil; O.n = 0; O.son = nil end
+            return
+        end
+        if not O.n then return end
+        for i = 1, 4 do if bas(O, i, (i - 2.5) * 10.5, 0, 4.4) then
+            if O.ord[O.n + 1] == i then
+                O.n = O.n + 1
+                G.to(O.t[i], 0, -0.3, 0, 0, 0.12)
+                if O.son then local s = O.son; if s ~= i then G.to(O.t[s], 0, 0, 0, 0, 0.12) end end
+                O.son = i
+                if O.n >= 4 then for j = 1, 4 do G.to(O.t[j], 0, -0.3, 0, 0, 0.3) end O.coz() return end
+            else
+                O.wt = now + 4
+                for j = 1, 4 do G.to(O.t[j], 0, -34, 0, 0, 0.8) end
+                G.to(O.kap[1], 0, 0, 0, 84, 0.35); G.to(O.kap[2], 0, 0, 0, -84, 0.35)
+                return
+            end
+        end end
+    end}
+    -- 2) ISIKLARI YAK (3x3): basilan ve yanindakiler degisir
+    BUL.isik = {ad = "I\u{015F}\u{0131}klar\u{0131} yak", kur = function(Y, O, R)
+        duzZemin(Y, O); O.k, O.s0 = {}, {}
+        for i = 1, 9 do
+            local x, z = ((i - 1) % 3 - 1) * 9, floor((i - 1) / 3) * 9 - 12
+            Y.add(x, 0.06, z, 7.6, 0.1, 7.6, {30, 32, 40})
+            O.k[i] = Y.har(x, 0, z, {u = 1}); karo(Y, x, -1.5, z, 6.6, {255, 220, 90}, O.k[i], NE)
+            O.s0[i] = true
+        end
+        local n = 0
+        while n == 0 or n == 9 do
+            for _ = 1, R.i(3, 5) do local q = R.i(1, 9); for j = 1, 9 do if O.yan(q, j) then O.s0[j] = not O.s0[j] end end end
+            n = 0; for j = 1, 9 do if O.s0[j] then n = n + 1 end end
+        end
+        karo(Y, O.C - 5, 0.2, -O.C + 5, 5, {220, 60, 60})
+    end, tik = function(G, O)
+        local function show() for i = 1, 9 do G.to(O.k[i], 0, O.s[i] and 1.95 or 0, 0, 0, 0.15) end end
+        if not O.s then O.s = {unpack(O.s0)}; show() end
+        if bas(O, "r", O.C - 5, -O.C + 5, 2.8) then O.s = {unpack(O.s0)}; show() end
+        for i = 1, 9 do if bas(O, i, ((i - 1) % 3 - 1) * 9, floor((i - 1) / 3) * 9 - 12, 3.8) then
+            for j = 1, 9 do if O.yan(i, j) then O.s[j] = not O.s[j] end end
+            show()
+            local ok = true; for j = 1, 9 do ok = ok and O.s[j] end
+            if ok then O.coz() return end
+        end end
+    end}
+    -- 3) DONEN HEYKELLER: 1 -> 1,2 | 2 -> 2 | 3 -> 2,3
+    local BAG = {{1, 2}, {2}, {2, 3}}
+    local function heykel(Y, k, x, z, c1, c2, o)   -- yuzu +z
+        o = o or {}
+        Y.add(x, 1.2, z, 6, 2, 6, c2, nil, {k = k}); Y.add(x, 5.2, z, 3.8, 6.2, 2.8, c1, nil, {k = k})
+        Y.add(x, 10, z, 3.2, 3.6, 3.2, c1, nil, {k = k}); Y.add(x, 12.2, z, 3.8, 1, 3.8, c2, nil, {k = k})
+        for _, s in ipairs({1, -1}) do if not (o.kol == s) then Y.add(x + s * 2.5, 6.6, z + 1.2, 1.4, 1.4, 5, c1, nil, {k = k}) end end
+        Y.add(x, 6.6, z + 3.8, 5.6, 0.9, 0.9, c2, nil, {k = k})
+    end
+    BUL.heykel = {ad = "D\u{00F6}nen heykeller", kur = function(Y, O, R)
+        duzZemin(Y, O); O.k, O.g, O.s0 = {}, {}, {0, 0, 0}
+        for i = 1, 3 do
+            local x = (i - 2) * 15
+            O.k[i] = Y.har(x, 0, 4, {u = 1}); heykel(Y, O.k[i], x, 4, {150, 152, 160}, {110, 112, 122})
+            O.g[i] = Y.har(x, 0, 4, {u = 1}); Y.add(x, 10.4, 6.2, 2.4, 0.9, 0.9, {80, 255, 230}, nil, {k = O.g[i], n = NE})
+            Y.add(x, 0.2, -12, 6, 0.3, 6, {200, 160, 70})
+        end
+        repeat for i = 1, 3 do for _ = 1, R.i(0, 3) do for _, j in ipairs(BAG[i]) do O.s0[j] = O.s0[j] + 1 end end end until O.s0[1] % 4 ~= 0 or O.s0[2] % 4 ~= 0 or O.s0[3] % 4 ~= 0
+    end, tik = function(G, O)
+        local function show(i, t) local ok = O.s[i] % 4 == 0; G.to(O.k[i], 0, 0, 0, O.s[i] * 90, t); G.to(O.g[i], 0, 0, ok and 0 or -1.9, 0, ok and t + 0.3 or 0.1) end
+        if not O.s then O.s = {unpack(O.s0)}; for i = 1, 3 do show(i, 0.5) end end
+        for i = 1, 3 do if bas(O, i, (i - 2) * 15, -12, 3.2) then
+            for _, j in ipairs(BAG[i]) do O.s[j] = O.s[j] + 1; show(j, 0.7) end
+            if O.s[1] % 4 == 0 and O.s[2] % 4 == 0 and O.s[3] % 4 == 0 then O.coz() return end
+        end end
+    end}
+    -- 7 parcali rakam: duvarda / yerde. (x, y) duzleminde, z ileri
+    local SEG = {{0, 1}, {1, 0.5}, {1, -0.5}, {0, -1}, {-1, -0.5}, {-1, 0.5}, {0, 0}}
+    local RKM = {[1] = {2, 3}, [2] = {1, 2, 7, 5, 4}, [3] = {1, 2, 7, 3, 4}, [4] = {6, 7, 2, 3}, [5] = {1, 6, 7, 3, 4}, [6] = {1, 6, 7, 3, 4, 5}}
+    local function rakam(Y, F, n, h, col, o)
+        local T = Y.T; Y.T = T * F
+        for _, q in ipairs(RKM[n]) do local s = SEG[q]; if s[1] == 0 then Y.add(0, s[2] * h, 0, h * 0.95, h * 0.2, 0.2, col, nil, o) else Y.add(s[1] * h * 0.55, s[2] * h, 0, h * 0.2, h * 0.95, 0.2, col, nil, o) end end
+        Y.T = T
+    end
+    -- 4) SIFRELI KAPI: rakamlar labirentte duvarlarda (nokta sayisi = sira)
+    BUL.sifre = {ad = "\u{015E}ifreli kap\u{0131}", kur = function(Y, O, R)
+        duzZemin(Y, O); O.kod, O.l = {}, {}
+        for i = 1, 3 do O.kod[i] = R.i(1, 6); O.l[i] = Y.har((i - 2) * 6, 17, O.zb, {u = 1}); Y.add((i - 2) * 6, 17, O.zb + 0.9, 3, 3, 0.8, {80, 255, 120}, nil, {k = O.l[i], n = NE}) end
+        for i = 1, 6 do
+            local x, z = ((i - 1) % 3 - 1) * 11, floor((i - 1) / 3) * 11 - 12
+            Y.add(x, 0.2, z, 8, 0.3, 8, {46, 50, 64}); rakam(Y, CFrame.new(x, 0.42, z) * RX(90) * RZ(180), i, 2.4, {240, 240, 250})
+        end
+        O.tv = Y.har(0, 0, 0, {u = 1, v = {"x", O.C - 2, 2, 15, 0, O.H - 2.6, -6}}); Y.add(0, O.H - 1.8, -6, 2 * O.C - 4, 1.6, 30, {92, 84, 80}, nil, {k = O.tv})
+        O.g3 = O.kod
+    end, tik = function(G, O, now)
+        if O.wt then if now > O.wt then O.wt = nil; O.v = {} end return end
+        O.v = O.v or {}
+        for i = 1, 6 do if bas(O, i, ((i - 1) % 3 - 1) * 11, floor((i - 1) / 3) * 11 - 12, 4) then
+            O.v[#O.v + 1] = i; G.to(O.l[#O.v], 0, 0, -2.6, 0, 0.15)
+            if #O.v == 3 then
+                if O.v[1] == O.kod[1] and O.v[2] == O.kod[2] and O.v[3] == O.kod[3] then O.coz() return end
+                O.wt = now + 5; for j = 1, 3 do G.to(O.l[j], 0, 0, 0, 0, 0.4) end
+                G.to(O.tv, 0, -(O.H - 5.8), 0, 0, 1.6, function() task.wait(0.6); G.to(O.tv, 0, 0, 0, 0, 2) end); O.ez = now
+            end
+        end end
+    end, reset = function(G, O) for j = 1, 3 do G.to(O.l[j], 0, 0, 0, 0, 0.4) end end}
+    -- 5) AGIRLIK: tasi iterek sari karoya getir (8 studluk kareler, 5 x 4). Siyah kare: tas duser, basa doner
+    local TAS = {{b = {3, 2}, h = {1, 4}, d = {{3, 4}, {1, 2}}}, {b = {2, 2}, h = {5, 4}, d = {{4, 2}, {2, 4}}}, {b = {4, 2}, h = {1, 3}, d = {{2, 2}, {4, 4}}}, {b = {3, 3}, h = {5, 1}, d = {{5, 3}, {3, 1}}}}
+    BUL.tas = {ad = "A\u{011F}\u{0131}rl\u{0131}k karosu", kur = function(Y, O, R)
+        duzZemin(Y, O); O.q = TAS[R.i(1, #TAS)]; O.ay = R.i(0, 1) == 1
+        O.xz = function(c) return ((O.ay and 6 - c[1] or c[1]) - 3) * 8, c[2] * 8 - 25 end
+        for i = 1, 5 do for j = 1, 4 do
+            local x, z = O.xz({i, j}); local col = {(i + j) % 2 == 0 and 96 or 84, 90, 104}
+            for _, d in ipairs(O.q.d) do if d[1] == i and d[2] == j then col = {12, 12, 14} end end
+            if O.q.h[1] == i and O.q.h[2] == j then col = {255, 210, 50} end
+            Y.add(x, 0.06, z, 7.7, 0.1, 7.7, col)
+        end end
+        local x, z = O.xz(O.q.b); O.k = Y.har(x, 0, z, {u = 1})
+        Y.add(x, 3.7, z, 6.8, 7, 6.8, {150, 140, 130}, nil, {k = O.k}); Y.add(x, 3.7, z, 7, 1.2, 7, {110, 100, 92}, nil, {k = O.k})
+    end, tik = function(G, O, now)
+        O.c = O.c or {O.q.b[1], O.q.b[2]}
+        if O.wt then if now > O.wt then O.wt = nil end return end
+        local x, z = O.xz(O.c); local x0, z0 = O.xz(O.q.b)
+        for _, p in ipairs(O.pl) do
+            local dx, dz = p.l.X - x, p.l.Z - z
+            if p.l.Y < 7 and max(abs(dx), abs(dz)) < 5.6 and min(abs(dx), abs(dz)) < 2.8 and p.mv then
+                local vx, vz = 0, 0
+                if abs(dx) > abs(dz) then vx = dx > 0 and -1 or 1 else vz = dz > 0 and -1 or 1 end
+                if p.mv.X * vx + p.mv.Z * vz > 4 then   -- gercekten itiyor
+                    local n = {O.c[1] + (O.ay and -vx or vx), O.c[2] + vz}
+                    if n[1] >= 1 and n[1] <= 5 and n[2] >= 1 and n[2] <= 4 then
+                        O.c = n; local nx, nz = O.xz(n); O.wt = now + 0.45
+                        G.to(O.k, nx - x0, 0, nz - z0, 0, 0.4)
+                        for _, d in ipairs(O.q.d) do if d[1] == n[1] and d[2] == n[2] then
+                            O.wt = now + 2.4; O.c = nil
+                            G.to(O.k, nx - x0, 0, nz - z0, 0, 0.4, function() G.to(O.k, nx - x0, -9, nz - z0, 0, 0.5, function() task.wait(0.4); G.to(O.k, 0, -9, 0, 0, 0.05, function() G.to(O.k, 0, 0, 0, 0, 0.7) end) end) end)
+                        end end
+                        if O.c and n[1] == O.q.h[1] and n[2] == O.q.h[2] then G.to(O.k, nx - x0, -0.25, nz - z0, 0, 0.5); O.coz() end
+                        return
+                    end
+                end
+            end
+        end
+    end}
+    -- 6) DONEN DUVARLAR: 3 karo -> 2 duvar + son kapi. 1 -> A,B | 2 -> B | 3 -> B,kapi
+    BUL.duvar = {ad = "D\u{00F6}nen duvarlar", kur = function(Y, O, R)
+        duzZemin(Y, O); O.k, O.s0 = {}, {0, 0, 0}
+        for i, z in ipairs({-7, 3.4}) do
+            local x = i == 1 and -8 or 8
+            local a, b = -O.C + 0.2, x - 5.2; Y.add((a + b) / 2, O.H / 2, z, b - a, O.H, 0.6, O.duv)
+            a, b = x + 5.2, O.C - 0.2; Y.add((a + b) / 2, O.H / 2, z, b - a, O.H, 0.6, O.duv)
+            O.k[i] = Y.har(x, 0, z, {u = 1}); Y.add(x, 6.7, z, 9.8, 13, 0.6, {170, 140, 90}, nil, {k = O.k[i]}); Y.add(x, 6.7, z, 1.4, 13.2, 1.4, {120, 96, 60}, nil, {k = O.k[i]}); Y.add(x, 19.3, z, 10.4, O.H - 13.6, 0.6, O.duv)
+        end
+        O.l = Y.har(0, 17, O.zb, {u = 1}); Y.add(0, 17, O.zb + 0.9, 4, 3, 0.8, {80, 255, 120}, nil, {k = O.l, n = NE})
+        for i = 1, 3 do Y.add((i - 2) * 12, 0.2, -17, 6, 0.3, 6, ({{220, 80, 70}, {70, 140, 230}, {230, 190, 60}})[i]) end
+        repeat for i = 1, 3 do if R.i(0, 1) == 1 then for _, j in ipairs(BAG[i]) do O.s0[j] = 1 - O.s0[j] end end end until O.s0[1] + O.s0[2] + O.s0[3] > 0
+    end, tik = function(G, O)
+        local function show() for i = 1, 2 do G.to(O.k[i], 0, 0, 0, O.s[i] == 0 and 90 or 0, 0.6) end; G.to(O.l, 0, 0, O.s[3] == 0 and -2.6 or 0, 0, 0.3) end
+        if not O.s then O.s = {unpack(O.s0)}; show() end
+        for i = 1, 3 do if bas(O, i, (i - 2) * 12, -17, 3.2) then
+            for _, j in ipairs(BAG[i]) do O.s[j] = 1 - O.s[j] end
+            show()
+            if O.s[1] + O.s[2] + O.s[3] == 0 then O.coz() return end
+        end end
+    end}
+    -- 7) IKI KISILIK KAPI: iki karo; basilan 10 sn basili kalir. Ortada donen kol
+    BUL.iki = {ad = "\u{0130}ki ki\u{015F}ilik kap\u{0131}", kur = function(Y, O, R)
+        duzZemin(Y, O); O.k = {}
+        for i, s in ipairs({-1, 1}) do local x = s * (O.C - 6); O.k[i] = Y.har(x, 0, 6, {u = 1}); karo(Y, x, 0.6, 6, 7, {90, 200, 255}, O.k[i], NE) end
+        Y.add(0, O.H / 2, 1.5, 0.6, O.H, 2 * (O.zb - 1.6 - 1.5), O.duv)   -- ortada uzun duvar: dolasmak gerekir
+        local k = Y.har(0, 0, -17, {w = R.i(0, 1) == 1 and 95 or -95, r = 90, sv = 1, v = {"n", 7, 1.6, 1.2, 0, 2.2, 0}})
+        Y.add(0, 3, -17, 2.4, 5.4, 2.4, {60, 62, 72}, nil, {k = k}); Y.add(0, 2.2, -17, 14, 1.6, 1.6, {255, 70, 120}, nil, {k = k, n = NE})
+    end, tik = function(G, O, now)
+        O.b = O.b or {0, 0}
+        for i, s in ipairs({-1, 1}) do
+            local on = basan(O, s * (O.C - 6), 6, 3.6)
+            if on then if now - O.b[i] > 10 then G.to(O.k[i], 0, -0.45, 0, 0, 0.15) end O.b[i] = now; O["d" .. i] = true
+            elseif O["d" .. i] and now - O.b[i] > 10 then O["d" .. i] = nil; G.to(O.k[i], 0, 0, 0, 0, 0.3) end
+        end
+        if O.d1 and O.d2 then O.coz() end
+    end}
+    -- 8) BILMECE ODASI: 3 heykelden farkli olanin kapisi dogru
+    BUL.bilmece = {ad = "Bilmece odas\u{0131}", uc = true, kur = function(Y, O, R)
+        local c = O.C
+        zeminOda(Y, O, -c, -c, 0, 0); zeminOda(Y, O, 0, -c, c, 0); zeminOda(Y, O, -c, 0, 0, O.zb); zeminOda(Y, O, 0, 0, c, O.zb)
+        O.dog = R.i(1, 3); local fk, taraf = R.i(1, 3), R.i(0, 1) == 1 and 1 or -1
+        O.kp, O.ft = {}, {}
+        local bw = 2 * c / 3
+        for i = 1, 3 do
+            local x, d = (i - 2) * bw, i == O.dog
+            local T1 = Y.T; Y.T = T1 * CFrame.new(x, 0, O.zb - 11) * RY(180)
+            heykel(Y, nil, 0, 0, d and fk == 2 and {176, 150, 140} or {150, 152, 160}, {110, 112, 122}, {kol = d and fk == 1 and taraf or nil})
+            for _, s in ipairs({1, -1}) do Y.add(s * 0.8, 10.6, 1.7, 0.7, 0.7, 0.3, d and fk == 3 and {255, 90, 60} or {80, 255, 230}, nil, {n = NE}) end
+            Y.T = T1
+            O.kp[i] = Y.har(x, 0, O.zb, {u = 1}); Y.add(x, 6.1, O.zb, 8.8, 12, 0.5, {120, 80, 46}, nil, {k = O.kp[i]})
+            local z0, z1 = O.zb, c
+            if d then zeminOda(Y, O, x - bw / 2, z0, x + bw / 2, z1)
+            else local k = Y.har(x - bw / 2 + 0.6, -0.4, (z0 + z1) / 2, {a = {0, 0, 1}, k = {{0, 0, 0, 0, 0}, {0.35, 0, 0, 0, -84}, {4, 0, 0, 0, -84}, {4.6, 0, 0, 0, 0}}, z = {x, 3.6, (z0 + z1) / 2 + 0.6, bw - 2, 8, z1 - z0 - 3}, q = 0.5, r = 90, hs = 2}); Y.add(x, -0.3, (z0 + z1) / 2, bw - 0.2, 0.4, z1 - z0 - 0.2, O.zem, nil, {k = k}) end
+            if i < 3 then Y.add(x + bw / 2, O.H / 2, (z0 + z1) / 2 + 0.4, 0.5, O.H, z1 - z0 - 1.2, O.duv) end
+        end
+        O.kx = (O.dog - 2) * bw
+    end, tik = function(G, O)
+        local bw = 2 * O.C / 3
+        for i = 1, 3 do
+            local y = false; for _, p in ipairs(O.pl) do if abs(p.l.X - (i - 2) * bw) < 4.6 and abs(p.l.Z - O.zb) < 5 and p.l.Y < 9 then y = true end end
+            if y and not O["a" .. i] then O["a" .. i] = true; G.to(O.kp[i], 0, -12.4, 0, 0, 0.5); if i == O.dog then O.coz() end end
+        end
+    end, reset = function(G, O) for i = 1, 3 do O["a" .. i] = nil; G.to(O.kp[i], 0, 0, 0, 0, 0.6) end end}
+    local BSIRA = {"renk", "isik", "heykel", "sifre", "tas", "duvar", "iki", "bilmece"}
+    local function yan(i, j) local a, b, c, d = (i - 1) % 3, floor((i - 1) / 3), (j - 1) % 3, floor((j - 1) / 3); return abs(a - c) + abs(b - d) <= 1 end
+    -- odanin govdesi: arka duvar + kapi + kure ayagi
+    local function oda(Y, ad, F, C, H, FT, zem, duv, ku, R)
+        local B = BUL[ad]
+        local T0 = Y.T; Y.T = F
+        local O = {ad = ad, C = C, H = H, FT = FT, zem = zem, duv = duv, zb = C - 11, F = F, yan = yan, pl = {}, kx = 0}
+        local h0 = #Y.h
+        B.kur(Y, O, R)
+        if not B.uc then
+            for _, s in ipairs({1, -1}) do Y.add(s * (C + 5) / 2, H / 2, O.zb, C - 5.2, H, 0.6, duv) end
+            Y.add(0, 13 + (H - 13) / 2, O.zb, 10, H - 13, 0.6, duv)
+            O.kapi = Y.har(0, 0, O.zb, {u = 1}); Y.add(0, 6.4, O.zb, 9.6, 12.6, 0.4, {214, 170, 60}, nil, {k = O.kapi})
+        else
+            local bw = 2 * C / 3
+            for _, x in ipairs({-bw, 0, bw}) do Y.add(x, 12.4 + (H - 12.4) / 2, O.zb, 9.4, H - 12.4, 0.6, duv) end
+            for _, e in ipairs({{-C + 0.2, -bw - 4.7}, {-bw + 4.7, -4.7}, {4.7, bw - 4.7}, {bw + 4.7, C - 0.2}}) do Y.add((e[1] + e[2]) / 2, H / 2, O.zb, e[2] - e[1], H, 0.6, duv) end
+        end
+        local kz = C - 4.4
+        Y.add(O.kx, 0.8, kz, 3.6, 1.6, 3.6, {60, 62, 72})
+        O.kure = Y.har(O.kx, 4.6, kz, {u = 1})
+        Y.add(O.kx, 4.6, kz, 2.2, 2.2, 2.2, ku, nil, {k = O.kure, n = NE}); Y.add(O.kx, 4.6, kz, 2.2, 2.2, 2.2, ku, RY(45) * RX(45), {k = O.kure, n = NE})
+        O.ks = {}; for i = h0 + 1, #Y.h do if Y.h[i].u then O.ks[#O.ks + 1] = i end end
+        O.tik = B.tik; O.ozel = B.reset; O.bad = B.ad
+        Y.T = T0
+        return O
+    end
+    local function sivri(Y, x, y, z, L, w, k, r) Y.add(x, y + L / 2, z, w, L, w, {170, 174, 186}, RY(45), {k = k}); Y.add(x, y + L + 0.4, z, w * 0.5, 1.4, w * 0.5, {235, 235, 240}, nil, {k = k}) end
+    -- ===== BIR KAT =====
+    -- lv: 0 tek kat | 1 alt | 2 ust. P: ortak (oyun verisi)
+    local function kat(Y, P, N, C, H, WT, FT, seed, lv, S, F0, topY)
+        local R = rng(seed)
+        Y.T = CFrame.new(0, F0, 0)
+        local m = floor(N / 2)
+        local function id(i, j) return i * N + j end
+        local function ij(c) return floor(c / N), c % N end
+        local function key(a, b) if a > b then a, b = b, a end return a * 10000 + b end
+        local o = -N * C / 2
+        local function cc(c) local i, j = ij(c); return o + (i + 0.5) * C, o + (j + 0.5) * C end
+        local ODA, KAPI, IN, rl = {}, {}, {}, {}
+        local function room(l, d) local t = {}; for _, c in ipairs(l) do t[c] = true; ODA[c] = true; IN[c] = t end; KAPI[d] = t; rl[#rl + 1] = {c = l, d = d, t = t}; return rl[#rl] end
+        local function kare(i, j, n) local l = {}; for a = 0, n - 1 do for b = 0, n - 1 do l[#l + 1] = id(i + a, j + b) end end return l end
+        if lv ~= 1 then room(kare(m - 1, m - 1, 3), id(m, m - 1)) end
+        local mk = id(N - 2, N - 2)
+        if lv > 0 then room(kare(N - 2, N - 2, 2), mk) end
+        local PZ = {}
+        for _, q in ipairs(S.odalar) do local i, j = q[1] + R.i(-1, 1), q[2] + R.i(-1, 1); local l = kare(i, j, 2); PZ[#PZ + 1] = room(l, l[R.i(1, 4)]) end
+        local bas, son = lv == 2 and mk or id(0, 0), lv == 1 and mk or id(m, m)
+        local function kom4(c) local i, j = ij(c); local r = {}; if i + 1 < N then r[#r + 1] = c + N end if i > 0 then r[#r + 1] = c - N end if j + 1 < N then r[#r + 1] = c + 1 end if j > 0 then r[#r + 1] = c - 1 end return r end
+        local mkG = id(N - 2, N - 3)
+        local function carve(q)
+            local vis, op, st = {[bas] = true}, {}, {bas}
+            for c in pairs(ODA) do if not KAPI[c] then vis[c] = true end end
+            local nv = 1
+            while #st > 0 do
+                local c = st[#st]
+                if KAPI[c] and c ~= bas then st[#st] = nil
+                else
+                    local n = {}
+                    for _, k in ipairs(kom4(c)) do if not vis[k] and not (lv > 0 and c == mk and k ~= mkG) and not (lv > 0 and k == mk and c ~= mkG) then n[#n + 1] = k end end
+                    if #n == 0 then st[#st] = nil
+                    else local k = n[q.i(1, #n)]; op[key(c, k)] = true; vis[k] = true; nv = nv + 1; st[#st + 1] = k end
+                end
+            end
+            for _, r in ipairs(rl) do for _, a in ipairs(r.c) do for _, k in ipairs({a + N, a + 1}) do if r.t[k] and (k ~= a + 1 or (a % N) + 1 < N) then op[key(a, k)] = true end end end end
+            return op
+        end
+        local function yol(op)
+            local pr, Q, h = {[bas] = -1}, {bas}, 1
+            while Q[h] do local c = Q[h]; h = h + 1; for _, k in ipairs(kom4(c)) do if op[key(c, k)] and not pr[k] then pr[k] = c; Q[#Q + 1] = k end end end
+            if not pr[son] then return nil, #Q end
+            local r, c = {}, son; while c ~= -1 do table.insert(r, 1, c); c = pr[c] end
+            return r, #Q
+        end
+        local best, op, Pl
+        for t = 1, S.dene or 14 do
+            local q = carve(rng(seed + t * 7919)); local r, n = yol(q)
+            if r and n == N * N then local sc = abs(#r - N * (lv == 0 and 4.2 or 3.4)); if not best or sc < best then best, op, Pl = sc, q, r end end
+            if t % 4 == 0 then task.wait() end
+        end
+        if not op then return nil end
+        local onP = {}; for i, c in ipairs(Pl) do onP[c] = i end
+        local kc = {}; for c = 0, N * N - 1 do local r = {}; for _, k in ipairs(kom4(c)) do if op[key(c, k)] then r[#r + 1] = k end end; kc[c] = r end
+        local used, shaft, delik = {}, {}, {}
+        for c in pairs(ODA) do used[c] = true; delik[c] = true; for _, k in ipairs(kom4(c)) do used[k] = true end end
+        used[id(0, 0)] = true; used[bas] = true
+        if lv == 0 or lv == 1 then for _, k in ipairs(kom4(bas)) do used[k] = true end end
+        if lv ~= 2 then for c in pairs(P.shaftAlt or {}) do shaft[c] = true end end
+        -- orta oda / merdiven odasi tabani normal zemin
+        for _, r in ipairs(rl) do local z = true; for _, q in ipairs(PZ) do if q == r then z = false end end; if z then for _, c in ipairs(r.c) do delik[c] = (lv == 2 and r.d == mk) or nil end end end
+        local all = {}; for c = 0, N * N - 1 do all[#all + 1] = c end; all = R.mix(all)
+        local function duz(c) local k = kc[c]; return #k == 2 and abs(k[1] - k[2]) == 2 * abs(k[1] - c) end
+        local function ekX(c) return abs(kc[c][1] - c) == N end   -- koridor x boyunca mi
+        local function don(c) return ekX(c) and I0 or RY(90) end
+        local function uzak(c, l, q) local i, j = ij(c); for _, e in ipairs(l) do local a, b = ij(e); if abs(a - i) + abs(b - j) < q then return false end end return true end
+        local tur = {}   -- hucre -> tuzak turu (yan yana ayni olmasin)
+        local function sec(n, nm, f, ara, yp, sh)
+            local r = {}
+            local function al(c) if #r < n and not used[c] and not shaft[c] and (not f or f(c)) and uzak(c, r, ara or 3) then r[#r + 1] = c; used[c] = true; tur[c] = nm; if sh then shaft[c] = true end return true end end
+            local pl = {}; for i = 4, #Pl - 2 do pl[#pl + 1] = Pl[i] end
+            local lim = floor(n * (yp or 0.5) + 0.5)
+            for _, c in ipairs(R.mix(pl)) do if #r >= lim then break end al(c) end
+            for _, c in ipairs(all) do if #r >= n then break end al(c) end
+            return r
+        end
+        local function kos(n, L, nm)   -- duz acik koridor parcasi
+            local r = {}
+            for _, c in ipairs(all) do
+                if #r >= n then break end
+                local i, j = ij(c)
+                for _, d in ipairs({{1, 0}, {0, 1}}) do
+                    local q, ok = {}, true
+                    for t = 0, L - 1 do local a, b = i + d[1] * t, j + d[2] * t; local k = a < N and b < N and id(a, b); if not k or used[k] or (t > 0 and not op[key(q[t], k)]) then ok = false break end q[t + 1] = k end
+                    if ok then for _, k in ipairs(q) do used[k] = true; tur[k] = nm end r[#r + 1] = {q = q, x = d[1] == 1} break end
+                end
+            end
+            return r
+        end
+        local function T(c, r) local x, z = cc(c); Y.T = CFrame.new(x, F0, z) * (r or I0) end
+        local function zon(c) local i, j = ij(c); return (i < N / 2 and 0 or 1) + (j < N / 2 and 0 or 2) end
+        local function ren(z) return RENK[z + 1 + (lv == 2 and 4 or 0)] end
+        local function zc(c) return ZEM[zon(c) + 1] end
+        local function Z(a, h, b) return {0, 3.6, 0, a, h or 8, b or a} end
+        local function yr(k) local h = {}; for i, q in ipairs(k) do h[i] = {q[1], q[2] or 0, q[3] or 0, q[4] or 0, q[5] or 0} end return h end
+        -- ---- kayit noktalari: yolda, duz koridorda, sirayla
+        local tz = S.tuzak
+        P.cp = P.cp or {}
+        for _, f in ipairs(S.cp) do
+            local at, b = floor(#Pl * f), nil
+            for d = 0, #Pl do for _, s in ipairs({1, -1}) do local c = Pl[at + d * s]; if not b and c and not used[c] and duz(c) and not shaft[c] then b = c end end if b then break end end
+            if b then
+                used[b] = true; T(b, don(b))   -- koridor yerel x boyunca, duvar z tarafinda
+                for _, s in ipairs({1, -1}) do Y.add(s * 5, 0.08, 0, 0.7, 0.14, 10.6, YESIL, nil, {n = NE}); Y.add(0, 0.08, s * 5, 9.4, 0.14, 0.7, YESIL, nil, {n = NE}) end
+                shaft[b] = true; P.cp[#P.cp + 1] = {F = Y.T, y = F0}
+            end
+        end
+        local ipC = {}
+        for n, r in ipairs(PZ) do if P.sec[#P.odalar + n] == "sifre" then for _, c in ipairs(all) do if #ipC < 3 and not used[c] and #kc[c] == 1 and not onP[c] and uzak(c, ipC, floor(N / 5)) then ipC[#ipC + 1] = c; used[c] = true end end end end
+        -- ---- yer secimi: once cok yer isteyenler
+        local q = tz and S.q or {}
+        local n_ = function(k) return q[k] or 0 end
+        local neons, toplar, baltar, coken, testere = kos(n_("neon"), 4, "neon"), kos(n_("kovala"), 4, "kovala"), kos(n_("balta"), 3, "balta"), kos(n_("coken"), 3, "coken"), kos(n_("testere"), 3, "testere")
+        for _, e in ipairs(coken) do for _, c in ipairs(e.q) do shaft[c] = true end end
+        local kacis = {}
+        for _, c in ipairs(all) do   -- yer altinda 6 hucre duz: yukaridaki yol onemli degil
+            if #kacis >= n_("kacis") then break end
+            local i, j = ij(c)
+            for _, d in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+                local l, ok = {}, true
+                for t = 0, 5 do local a, b = i + d[1] * t, j + d[2] * t; local k = a >= 0 and b >= 0 and a < N and b < N and id(a, b); if not k or shaft[k] or ODA[k] or ((t == 0 or t == 5) and used[k]) then ok = false break end l[#l + 1] = k end
+                if ok then for t, k in ipairs(l) do shaft[k] = true; if t == 1 or t == 6 then used[k] = true; delik[k] = true end end kacis[#kacis + 1] = {l = l, d = d} break end
+            end
+        end
+        local function olus(n) local r = {}; for _, c in ipairs(all) do if #r >= n then break end if not used[c] and #kc[c] == 1 and not onP[c] and not shaft[c] then used[c] = true; r[#r + 1] = c end end return r end
+        local cik, lav, sp, ip = olus(n_("cikis")), olus(n_("lav")), olus(n_("portal")), nil
+        local dik = sec(n_("dikenli"), "cukur", nil, 3, 0.5, true)
+        local dip = {}
+        if lv == 1 and tz then P.ortak = {} end
+        if lv == 2 and P.ortak then for _, c in ipairs(P.ortak) do if not used[c] and #dip < 5 then used[c] = true; tur[c] = "cukur"; dip[#dip + 1] = c end end end   -- iki katin cukuru ust uste
+        for _, c in ipairs(sec(n_("dipsiz") - #dip, "cukur", nil, 3, 0.55)) do dip[#dip + 1] = c end
+        if lv == 1 and tz then for _, c in ipairs(dip) do P.ortak[#P.ortak + 1] = c end end
+        local karoL, tah = sec(n_("karo"), "karo", nil, 4), sec(n_("tahter"), "tahter", duz, 4)
+        local scp = sec(n_("sahtecp"), "sahtecp", duz, 6, 0.5)
+        for _, l in ipairs({dik, dip, karoL, tah, scp}) do for _, c in ipairs(l) do delik[c] = true end end
+        for _, e in ipairs(coken) do for _, c in ipairs(e.q) do delik[c] = true end end
+        local diken, tavan, dar, fir, el = sec(n_("diken"), "diken"), sec(n_("tavan"), "tavan"), sec(n_("dar"), "dar", duz), sec(n_("firlat"), "firlat"), sec(n_("el"), "el", duz)
+        local cek, kiy, saat = sec(n_("cekic"), "cekic", duz), sec(n_("kiyma"), "kiyma", duz), sec(n_("saat"), "saat", nil, 4)
+        local donen, dn = sec(n_("donen"), "donen", function(c) return #kc[c] >= 3 end, 4), sec(n_("doner"), "doner", function(c) return #kc[c] >= 2 end, 4)
+        local kapan = sec(n_("kapanan"), "kapanan", function(c) return duz(c) and not shaft[kc[c][1]] and not shaft[kc[c][2]] end, 4)
+        local kd, KDK, sh = {}, {}, {}
+        for _, c in ipairs(all) do
+            if #kd >= n_("kayan") then break end
+            local i, j = ij(c)
+            for _, k in ipairs({i + 1 < N and c + N or c, j + 1 < N and c + 1 or c}) do if k ~= c and not used[c] and not used[k] and not shaft[c] and not shaft[k] and not op[key(c, k)] then used[c] = true; used[k] = true; kd[#kd + 1] = {c, k}; KDK[key(c, k)] = true break end end
+        end
+        for _, c in ipairs(all) do
+            if #sh >= n_("sahte") then break end
+            for _, k in ipairs(kc[c]) do if not used[c] and not used[k] and not (onP[c] and onP[k]) then used[c] = true; used[k] = true; sh[#sh + 1] = {c, k} break end end
+        end
+        local sus = tz and sec(n_("sus"), "sus", nil, 2, 0.3) or {}   -- tuzak gibi duran ama bos hucreler
+        local susT = tz and sec(n_("sust"), "sust", nil, 3, 0.4) or {}
+        for _, c in ipairs(sus) do delik[c] = true end
+        -- ---- zemin: bos hucreler birlesik plakalar
+        Y.T = CFrame.new(0, F0, 0)
+        local mx, free = max(1, floor(125 / C)), {}
+        for c = 0, N * N - 1 do if not delik[c] then free[c] = true end end
+        for c = 0, N * N - 1 do if free[c] then
+            local i, j = ij(c); local w, h = 1, 1
+            while w < mx and i + w < N and free[id(i + w, j)] and zon(id(i + w, j)) == zon(c) do w = w + 1 end
+            while h < mx and j + h < N do local ok = true; for a = 0, w - 1 do local k = id(i + a, j + h); if not free[k] or zon(k) ~= zon(c) then ok = false break end end if not ok then break end h = h + 1 end
+            for a = 0, w - 1 do for b = 0, h - 1 do free[id(i + a, j + b)] = nil end end
+            Y.add(o + (i + w / 2) * C, -FT / 2, o + (j + h / 2) * C, w * C, FT, h * C, zc(c))
+        end end
+        for _, c in ipairs(sus) do T(c); Y.add(0, -FT / 2 - 0.1, 0, C - 0.2, FT, C - 0.2, zc(c)) end
+        -- ---- duvarlar
+        Y.T = CFrame.new(0, F0, 0)
+        local acik = lv ~= 2 and key(0, 0) or nil
+        for hz = 0, 1 do for b = 0, N do
+            local s
+            for i = 0, N do
+                local w = false
+                if i < N then
+                    if b == 0 or b == N then w = not (hz == 1 and b == 0 and i == 0 and lv ~= 2)
+                    else local x, y = hz == 1 and id(i, b - 1) or id(b - 1, i), hz == 1 and id(i, b) or id(b, i); w = not op[key(x, y)] and not KDK[key(x, y)] end
+                end
+                if s and (not w or i - s >= mx or i == floor(N / 2)) then
+                    local L = (i - s) * C + WT; local z = zon(hz == 1 and id(s, min(b, N - 1)) or id(min(b, N - 1), s))
+                    if hz == 1 then Y.add(o + (s + i) / 2 * C, H / 2, o + b * C, L, H, WT, ren(z)[1]) else Y.add(o + b * C, H / 2, o + (s + i) / 2 * C, WT, H, L, ren(z)[2]) end
+                    s = nil
+                end
+                if w and not s then s = i end
+            end
+        end end
+        local function ara(a, b) local x, z = cc(a); local u, v = cc(b); local yx = abs(a - b) == 1; Y.T = CFrame.new((x + u) / 2, F0, (z + v) / 2) * (yx and I0 or RY(90)); return ren(zon(a))[yx and 1 or 2] end   -- yerel x: duvar boyunca
+        for i, e in ipairs(sh) do local c = ara(e[1], e[2]); Y.add(0, H / 2, 0, C - WT - 0.1, H, WT, c, nil, i % 4 == 0 and {tr = 1} or {cc = 0}) end
+        for i, e in ipairs(kd) do
+            local c = ara(e[1], e[2]); local f = i * 0.9 % 6
+            local k = Y.har(0, 12, 0, {k = yr({{0}, {4 + f}, {5.2 + f, 0, -H - 0.4}, {9 + f, 0, -H - 0.4}, {10.2 + f}, {17}}), lp = 1, r = 90})
+            Y.add(0, H / 2 + 0.2, 0, C - WT - 0.3, H, WT + 0.1, c, nil, {k = k})
+        end
+        -- ---- cukurlar. kapak: hucrenin zemini, ayni renk
+        local LT = 0.35
+        local function kanat(c, r, dur, g)   -- tek kanat: butun zemin menteseden asagi acilir
+            T(c, r)
+            local k = Y.har(-(C / 2 - 0.7), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.12}, {0.45, 0, 0, 0, -86}, {0.45 + dur, 0, 0, 0, -86}, {1.2 + dur}}), z = Z(C - 9), q = 0.8, r = 90, hs = 3})
+            Y.add(0, -0.1 - LT / 2, 0, C - 0.2, LT, C - 0.2, zc(c), nil, {k = k})
+            return k
+        end
+        for _, c in ipairs(dip) do kanat(c, RY(R.i(0, 3) * 90), 3) end
+        for _, c in ipairs(scp) do
+            local k = kanat(c, don(c), 3)
+            for _, s in ipairs({1, -1}) do Y.add(s * 5, -0.02, 0, 0.7, 0.2, 10.6, YESIL, nil, {n = NE, k = k}); Y.add(0, -0.02, s * 5, 9.4, 0.2, 0.7, YESIL, nil, {n = NE, k = k}) end
+        end
+        local D0 = 20
+        local PC = {58, 46, 42}
+        local function kuyu(c, d, r)   -- iki kanatli kapak + kuyu duvarlari
+            T(c, r)
+            for _, s in ipairs({1, -1}) do
+                local k = Y.har(s * (C / 2 - 1.1), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.12}, {0.45, 0, 0, 0, s * 86}, {3.45, 0, 0, 0, s * 86}, {4.2}}), z = Z(C - 9), q = 1, r = 90, hs = 3})
+                Y.add(s * (C / 4 - 0.02), -0.1 - LT / 2, 0, C / 2 - 0.16, LT, C - 0.2, zc(c), nil, {k = k})
+            end
+        end
+        for n, c in ipairs(dik) do
+            kuyu(c, D0, RY(R.i(0, 1) * 90))
+            local e = C / 2 - 0.35
+            for _, s in ipairs({1, -1}) do Y.add(s * e, -10.6, 0, 0.3, 20, C - 0.4, PC); Y.add(0, -10.6, s * e, C - 1.1, 20, 0.3, PC) end
+            local k = Y.har(0, -D0, 0, {a = {0, 0, 1}, k = yr({{0}, {3.6}, {4.3, 0, 0, 0, 72}, {6, 0, 0, 0, 72}, {7}}), z = {0, -D0 + 5, 0, C - 2, 11, C - 2}, q = 1, r = 90, v = {"x", C / 2 - 1, 3.2, C / 2 - 1, 0, 2.4, 0}})
+            Y.add(0, -D0, 0, C - 2, 0.8, C - 2, {44, 38, 36}, nil, {k = k})
+            for a = -1, 1 do for b = -1, 1 do if (a + b) % 2 == 0 then Y.add(a * 7, -D0 + 1.35, b * 7, 2, 2, 2, {248, 219, 49}, nil, {k = k, n = ST}) else sivri(Y, a * 7, -D0 + 0.3, b * 7, 3.4, 1.2, k) end end end
+            if n % 3 == 1 then   -- arkandan dikenli top duser
+                local y0 = topY; local d = -(y0 + D0 - 6.6)
+                T(c); local kt = Y.har(0, y0, 0, {a = {1, 0, 0}, k = yr({{0}, {1.3}, {1.7, 0, d * 0.16, 0, 40}, {2.05, 0, d * 0.5, 0, 90}, {2.35, 0, d, 0, 150}, {4.4, 0, d, 0, 260}, {5.6}}), z = Z(C - 9), q = 2.5, r = 90, v = {"x", 4.6, 4.6, 4.6, 0, 0, 0}})
+                P.top(Y, 0, y0, 0, kt, 6.4)
+            end
+        end
+        for _, c in ipairs(karoL) do   -- donen karo: zemin ters doner
+            T(c, RY(R.i(0, 1) * 90)); local k = Y.har(0, -0.3, 0, {a = {1, 0, 0}, k = yr({{0}, {0.12}, {0.7, 0, 0, 0, 180}, {1.1, 0, 0, 0, 180}, {1.7, 0, 0, 0, 360}}), z = Z(C - 8), q = 0.7, r = 90}); Y.add(0, -0.1 - LT / 2, 0, C - 0.2, LT, C - 0.2, zc(c), nil, {k = k})
+        end
+        for _, c in ipairs(tah) do   -- tahterevalli
+            T(c, don(c)); local yo = R.i(0, 1) == 1 and 48 or -48; local k = Y.har(0, -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.25}, {0.8, 0, 0, 0, yo}, {2.4, 0, 0, 0, yo}, {3.2}}), z = Z(C - 8), q = 1, r = 90}); Y.add(0, -0.1 - LT / 2, 0, C - 0.2, LT, C - 0.2, zc(c), nil, {k = k})
+        end
+        for _, e in ipairs(coken) do for i, c in ipairs(e.q) do   -- coken yol: kostukca arkan duser
+            T(c, e.x and I0 or RY(90)); local w = C / 3
+            for j = -1, 1 do local k = Y.har(j * w, -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.4, 0, -0.3}, {0.75}, {1.5, 0, -46, 0, 30}, {5, 0, -46, 0, 30}, {5.8}}), z = {j * w, 3.6, 0, w, 8, C - 2}, q = 0.8, r = 90, hs = 4}); Y.add(j * w, -0.1 - LT / 2, 0, w - 0.12, LT, C - 0.2, zc(c), nil, {k = k}) end
+        end end
+        -- ---- kacis kosusu: duz yol, arkadan dikenli duvar, sonda asansor
+        P.kac = P.kac or {}
+        for _, e in ipairs(kacis) do
+            local c0, d = e.l[1], e.d
+            local rot = d[1] == 1 and RY(90) or d[1] == -1 and RY(-90) or d[2] == 1 and I0 or RY(180)   -- yerel +z = kosu yonu
+            kanat(c0, rot, 3)
+            T(c0, rot)
+            local dp, L, w = 24, 5 * C, 14
+            Y.add(0, -dp - 0.3, 0, C - 1, 0.6, C - 1, PC); Y.add(0, -dp - 0.3, C / 2 - 0.5 + 2 * C, w + 1, 0.6, 4 * C, PC); Y.add(0, -dp - 0.3, L, C - 1, 0.6, C - 1, PC)
+            local h, y = dp - 0.6, -(dp + 0.6) / 2
+            local ed = C / 2 - 0.5
+            Y.add(0, y, -ed, C - 1, h, 0.4, PC); for _, s in ipairs({1, -1}) do
+                Y.add(s * ed, y, 0, 0.4, h, C - 1.4, PC); Y.add(s * (ed + w / 2) / 2, y, ed, ed - w / 2, h, 0.4, PC)
+                Y.add(s * (w / 2 + 0.2), y, ed + 2 * C, 0.4, h, 4 * C, PC)
+                Y.add(s * ed, y, L, 0.4, h, C - 1.4, PC); Y.add(s * (ed + w / 2) / 2, y, L - ed, ed - w / 2, h, 0.4, PC)
+            end
+            Y.add(0, y, L + ed, C - 1, h, 0.4, PC)
+            local kw = Y.har(0, -dp, -ed + 1.6, {u = 1, v = {"x", w / 2, 9, 2.6, 0, 9, 1.2}})
+            Y.add(0, -dp + 9.4, -ed + 1.6, w - 0.8, 18, 1.2, {110, 40, 38}, nil, {k = kw})
+            for a = -1, 1 do for b = 0, 3 do if (a + b) % 2 == 0 then Y.add(a * 4.2, -dp + 3 + b * 4.4, -ed + 3.15, 2, 2, 2, {248, 219, 49}, RX(90), {k = kw, n = ST}) else Y.add(a * 4.2, -dp + 3 + b * 4.4, -ed + 3.7, 1, 1, 3.2, {200, 204, 214}, RZ(45), {k = kw}) end end end
+            local ka = Y.har(0, -0.3, L, {u = 1}); Y.add(0, -0.1 - LT / 2, L, C - 1.8, LT, C - 1.8, zc(e.l[6]), nil, {k = ka})
+            for _, s in ipairs({1, -1}) do Y.add(s * (C / 2 - 0.4), -FT / 2, L, 0.8, FT, C, zc(e.l[6])); Y.add(0, -FT / 2, L + s * (C / 2 - 0.4), C - 1.6, FT, 0.8, zc(e.l[6])) end
+            P.kac[#P.kac + 1] = {F = Y.T, dp = dp, L = L, C = C, w = w, dw = kw, as = ka}
+        end
+        -- ---- zeminden / duvardan cikanlar
+        for _, c in ipairs(diken) do
+            T(c); local k = Y.har(0, 0, 0, {k = yr({{0}, {0.4}, {0.52, 0, 5}, {2.2, 0, 5}, {3}}), z = Z(C - 9), q = 1.5, r = 90, v = {"x", 8, 3, 8, 0, -2.6, 0}}); Y.add(0, -5.7, 0, 16, 0.8, 16, {70, 74, 84}, nil, {k = k})
+            for a = -1, 1 do for b = -1, 1 do if a == 0 and b == 0 then Y.add(0, -4.35, 0, 2, 2, 2, {248, 219, 49}, nil, {k = k, n = ST}) else sivri(Y, a * 6, -5.4, b * 6, 3.2, 1.2, k) end end end
+        end
+        for i, l in ipairs({tavan, susT}) do for _, c in ipairs(l) do   -- inen tavan; susT: ayni gorunen hareketsiz tavan
+            T(c); local w = C - 3; local k
+            if i == 1 then k = Y.har(0, 0, 0, {k = yr({{0}, {0.3}, {1.1, 0, -(H - 5.4)}, {2.4, 0, -(H - 5.4)}, {4.4}}), z = Z(C - 9), q = 1.5, r = 100, v = {"x", w / 2, 1.6, w / 2, 0, H - 3.4, 0}}) end
+            Y.add(0, H - 1.6, 0, w, 1.6, w, {92, 84, 80}, nil, {k = k})
+        end end
+        for _, c in ipairs(dar) do   -- daralan koridor: duvar gibi iki panel
+            T(c, don(c)); local col = ren(zon(c))[ekX(c) and 1 or 2]; local g = C / 2 - 4
+            for _, s in ipairs({1, -1}) do
+                local k = Y.har(0, 0, 0, {k = yr({{0}, {0.5}, {2.8, 0, 0, -s * g}, {4.2, 0, 0, -s * g}, {5.4}}), z = {0, 3.6, 0, C - 6, 8, C - 6}, q = 1.5, r = 90, v = {"x", C / 2 - 2, 8, 1.6, 0, 7, s * (C / 2 - 0.9), 2.6, 4.3}})
+                Y.add(0, H / 2 + 0.1, s * (C / 2 - WT / 2 - 0.5), C - 1.2, H, 0.7, col, nil, {k = k})
+            end
+        end
+        for _, c in ipairs(fir) do   -- ziplatan zemin + tavanda diken
+            T(c); local k = Y.har(0, 0, 0, {k = yr({{0}, {0.2}, {0.32, 0, 4}, {0.8, 0, 4}, {1.8}}), z = Z(12), q = 1.2, r = 90, v = {"z", 7, 5, 7, 0, 2, 0, 0.15, 0.7}}); Y.add(0, -1.6, 0, 13, 1.4, 13, zc(c), nil, {k = k})
+            local k2 = Y.har(0, 0, 0, {k = yr({{0}, {30}}), lp = 1, r = 90, v = {"x", C / 2 - 2, 2.4, C / 2 - 2, 0, H - 3, 0}}); Y.add(0, H - 0.8, 0, C - 3, 0.8, C - 3, {92, 84, 80}, nil, {k = k2})
+            for a = -1, 1 do for b = -1, 1 do if (a + b) % 2 == 0 then Y.add(a * 7, H - 2.15, b * 7, 2, 2, 2, {248, 219, 49}, RX(180), {k = k2, n = ST}) else Y.add(a * 7, H - 2.7, b * 7, 1.2, 3.4, 1.2, {200, 204, 214}, RY(45), {k = k2}) end end end
+        end
+        for n, c in ipairs(el) do   -- duvarin arkasindan cikan el
+            T(c, don(c) * RY(n % 2 * 180)); local col = ren(zon(c))[ekX(c) and 1 or 2]; local zb = C / 2 - 5.6
+            Y.add(0, H / 2, zb, C - WT, H, 0.4, col, nil, {cc = 0}); for _, s in ipairs({1, -1}) do Y.add(s * (C / 2 - WT / 2 - 0.2), H / 2, zb + 2.7, 0.4, H, 5, col) end
+            local d = -(C - 14); local k = Y.har(0, 4.6, zb + 2.6, {k = yr({{0}, {0.2}, {0.42, 0, 0, d}, {1.3, 0, 0, d}, {2.4}}), z = {0, 3.6, -2, C - 12, 8, C - 8}, q = 1.2, r = 90, v = {"n", 4, 5, 2.4, 0, 0, 0, 0.15, 0.7}})
+            Y.add(0, 4.6, zb + 1.4, 5.6, 5.6, 1.4, SK, nil, {k = k}); Y.add(0, 4.6, zb + 3.2, 2.6, 2.6, 2.4, {60, 70, 120}, nil, {k = k})
+            for i = 0, 3 do Y.add(-2.1 + i * 1.4, 8, zb + 1.4, 1.1, 2, 1.2, SK, nil, {k = k}) end Y.add(3, 4.2, zb + 1.4, 1.1, 2.2, 1.2, SK, RZ(-30), {k = k})
+        end
+        for n, c in ipairs(cek) do   -- yandan vuran cekic
+            T(c, don(c) * RY(n % 2 * 180)); local col = ren(zon(c))[ekX(c) and 1 or 2]
+            local k = Y.har(0, 14, C / 2 - 2.4, {a = {1, 0, 0}, k = yr({{0}, {0.25}, {0.7, 0, 0, 0, 80}, {1.2, 0, 0, 0, 80}, {2.6}}), z = Z(C - 11), q = 1.2, r = 90, v = {"n", 5, 5, 3.4, 0, -9.6, 0, 0.2, 0.9}})
+            Y.add(0, 9.4, C / 2 - 2.4, 1.2, 9.6, 1.2, {120, 90, 56}, nil, {k = k}); Y.add(0, 4.4, C / 2 - 2.4, 8, 5, 3.4, col, nil, {k = k})
+        end
+        for _, c in ipairs(kiy) do   -- kiyma makinesi: iki dikenli silindir
+            T(c, don(c)); for _, s in ipairs({1, -1}) do
+                local z = s * (C / 4 + 0.6); local k = Y.har(0, 2.6, z, {a = {1, 0, 0}, w = s * 260, r = 90, v = {"x", 4.2, 3.2, 3.2, 0, 0, 0}}); Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, RX(45), {k = k})
+                for i = 0, 3 do Y.add((i - 1.5) * 1.8, 2.6, z, 0.8, 5, 0.8, {210, 60, 50}, RX(i * 45), {k = k}) end
+            end
+        end
+        for n, c in ipairs(saat) do T(c); local k = Y.har(0, 0, 0, {w = n % 2 == 0 and 110 or -110, r = 90, sv = 1, v = {"n", C / 2 - 1.6, 1.5, 1.1, 0, 2, 0}}); Y.add(0, 2, 0, 2.6, 3.6, 2.6, {60, 62, 72}, nil, {k = k}); Y.add(0, 1.7, 0, C - 3, 1.3, 1.3, {200, 205, 215}, nil, {k = k}) end
+        for _, e in ipairs(testere) do
+            local a, b = e.q[1], e.q[3]; T(e.q[2], e.x and I0 or RY(90)); local k = Y.har(0, 4.3, 0, {a = {0, 0, 1}, w = -600, e = {C * 0.95, 0, 0}, s = 3.4, r = 110, v = {"x", 4.4, 4.4, 1.4, 0, 0, 0}})
+            for i = 0, 3 do Y.add(0, 4.3, 0, 7.4, 3, 0.5, {196, 200, 210}, RZ(i * 45), {k = k}) end Y.add(0, 4.3, 0, 1.6, 1.6, 1.2, {200, 50, 50}, nil, {k = k})
+        end
+        for n, e in ipairs(neons) do
+            local x0, z0 = cc(e.q[1]); local x1, z1 = cc(e.q[4]); Y.T = CFrame.new((x0 + x1) / 2, F0, (z0 + z1) / 2) * (e.x and I0 or RY(90))
+            local k = Y.har(0, 3.2, 0, {w = 430, e = {C * 1.5, 0, 0}, s = 5, r = 110, sv = 1, v = {"n", C / 2 - 4, 2.4, 1.4, 0, 0, 0}})
+            Y.add(0, 3.2, 0, C - 9, 1.4, 1.4, {255, 40, 120}, nil, {k = k, n = NE}); Y.add(0, 3.2, 0, 2.6, 2.6, 2.6, {40, 240, 255}, nil, {k = k, n = NE})
+        end
+        for n, c in ipairs(dn) do T(c); local k = Y.har(0, 0, 0, {w = n % 2 == 0 and 55 or -55, r = 80}); Y.add(0, 6, 0, 1.8, 11.2, 1.8, {230, 190, 70}, nil, {k = k}); for _, a in ipairs({0, 90}) do Y.add(0, 5.6, 0, C - 6, 8.6, 0.9, {170, 140, 90}, RY(a), {k = k}) end end
+        for n, c in ipairs(donen) do
+            T(c); local k = Y.har(0, 0, 0, {w = n % 2 == 0 and 26 or -26, r = 80}); local r = C / 2 - 2.6
+            Y.add(0, H - 3, 0, 2 * r - 1, 1, 2, {170, 110, 220}, nil, {k = k}); Y.add(0, H - 3, 0, 2, 1, 2 * r - 1, {170, 110, 220}, nil, {k = k})
+            for _, i in ipairs({0, 1, 3, 4}) do local g = RY(-i * 60 - 30); local v = g * V(r - 0.6, 0, 0); Y.add(v.X, (H - 2) / 2 + 0.4, v.Z, 0.9, H - 2.6, 2 * r * tan(math.pi / 6) + 0.2, i % 2 == 1 and {130, 80, 180} or {170, 110, 220}, g, {k = k}) end
+        end
+        for _, c in ipairs(kapan) do   -- arkandan yol kapanir
+            local nx = kc[c][1]; for _, k in ipairs(kc[c]) do if (onP[k] or 1e9) < (onP[nx] or 1e9) then nx = k end end
+            local col = ara(c, nx); local x, z = cc(c); local l = Y.T:Inverse() * V(x, F0, z)
+            local k = Y.har(0, 0, 0, {k = yr({{0}, {0.1, 0, 0}, {0.5, 0, H + 0.3}, {7, 0, H + 0.3}, {8}}), z = {0, 3.6, l.Z, C - 4, 8, 8}, q = 8, r = 90}); Y.add(0, -H / 2 - 0.5, 0, C - WT - 0.5, H - 0.2, 0.5, col, nil, {k = k})
+        end
+        for _, e in ipairs(baltar) do for i, c in ipairs(e.q) do
+            T(c, e.x and I0 or RY(90)); local k = Y.har(0, 24, 0, {a = {1, 0, 0}, g = 44, s = 2.8, f = i * 0.33, r = 100, v = {"x", 1.6, 3.4, 4.8, 0, -19, 0}}); Y.add(0, 14.6, 0, 0.9, 17, 0.9, {120, 124, 134}, nil, {k = k}); Y.add(0, 5.6, 0, 1.2, 5, 9, {190, 194, 206}, nil, {k = k}); Y.add(0, 3, 0, 1.1, 2, 6, {210, 50, 50}, nil, {k = k})
+        end end
+        for _, e in ipairs(toplar) do   -- kovalayan dikenli top
+            T(e.q[1], e.x and I0 or RY(-90)); local L, g = 3 * C, 9.4
+            local r = 7.2; local th = min(topY, H + 9); local dy = -(th - r - 1.6)
+            local kk = {{0}, {0.5}, {1, 0, dy}}
+            for i = 1, 6 do local x = L * i / 6; kk[#kk + 1] = {1 + 5.2 * i / 6, x, dy, 0, -math.deg(x / r)} end
+            local en = -math.deg(L / r); kk[#kk + 1] = {6.8, L, dy, 0, en}; kk[#kk + 1] = {7.4, L, 0, 0, en}; kk[#kk + 1] = {8.6, 0, 0, 0, en}; kk[#kk + 1] = {8.7}
+            local k = Y.har(0, th, 0, {a = {0, 0, 1}, k = yr(kk), z = {C * 0.9, 3.6, 0, 12, 8, C - 4}, q = 2.5, r = 150, v = {"x", 7, 7, 7, 0, 0, 0}}); P.top(Y, 0, th, 0, k, g)
+        end
+        for _, c in ipairs(cik) do   -- sahte cikis
+            local nb = kc[c][1]; local d = c - nb; T(c, d == 1 and I0 or d == -1 and RY(180) or d == N and RY(90) or RY(-90)); local zb = C / 2 - 2.6
+            for _, s in ipairs({1, -1}) do Y.add(s * 6.6, 7, zb, 2, 14, 2, {60, 190, 90}) end Y.add(0, 15, zb, 15.2, 2, 2, {60, 190, 90}); Y.add(0, 17.4, zb, 9, 2.4, 1, {80, 255, 120}, nil, {n = NE})
+            Y.add(0, 7, zb + 1.7, 11, 13.6, 0.8, {200, 40, 40}); for _, s in ipairs({1, -1}) do Y.add(s * 2.4, 9.4, zb + 1.1, 1.6, 2.2, 0.6, {20, 20, 22}); Y.add(s * 3.2, 5.4, zb + 1.1, 1.2, 1.6, 0.6, {20, 20, 22}) end Y.add(0, 4.6, zb + 1.1, 6, 1.2, 0.6, {20, 20, 22})
+            for _, s in ipairs({1, -1}) do local k = Y.har(s * 2.5, 7, zb - 1.8, {k = yr({{0}, {0.5, s * 4.6}, {4, s * 4.6}, {4.6}}), z = Z(C - 6), q = 1, r = 90}); Y.add(s * 2.5, 7, zb - 1.8, 4.8, 13, 0.8, {150, 110, 70}, nil, {k = k}) end
+        end
+        for _, c in ipairs(lav) do
+            T(c); local k = Y.har(0, 0, 0, {k = yr({{0}, {1}, {8, 0, 11}, {10, 0, 11}, {12}}), z = Z(C - 8), q = 2, r = 90, v = {"x", C / 2 - 2, 2, C / 2 - 2, 0, -0.6, 0}}); Y.add(0, -1.6, 0, C - 3, 1.2, C - 3, {255, 96, 20}, nil, {k = k, n = NE, cc = 0}); local e = C / 2 - 3.4
+            for _, q in ipairs({{-1, 4, -1}, {1, 8, -1}, {1, 12, 1}, {-1, 15.6, 1}}) do Y.add(q[1] * e, q[2], q[3] * e, 5.6, 1, 5.6, {110, 100, 96}) end
+        end
+        if #sp > 0 and #dik > 1 then   -- sahte portal: dikenli kuyuya atar
+            T(dik[2]); Y.add(0, -D0 + 10.4, C / 2 - 2.2, 13.4, 13.2, 1.8, MOR, nil, {n = PO})
+            local nb = kc[sp[1]][1]; T(sp[1], abs(nb - sp[1]) == 1 and I0 or RY(90)); Y.add(0, 6.7, 0, 13.4, 13.2, 1.8, MOR, nil, {n = PO}); for _, s in ipairs({1, -1}) do Y.add(s * 8.4, 7, 0, 1.4, 14, 1.4, {255, 215, 80}, nil, {n = NE}) end
+        end
+        -- ---- bulmaca odalari
+        for _, r in ipairs(PZ) do
+            local di, dj = ij(r.d); local ei, ej
+            for _, k in ipairs(kc[r.d]) do if not r.t[k] then ei, ej = ij(k) end end
+            local i0, j0 = ij(r.c[1]); local cx, cz = o + (i0 + 1) * C, o + (j0 + 1) * C
+            local vx, vz = di - ei, dj - ej   -- iceri yon = yerel +z
+            local rot = vz == 1 and I0 or vz == -1 and RY(180) or vx == 1 and RY(90) or RY(-90)
+            local n = #P.odalar + 1
+            Y.T = CFrame.new(0, 0, 0)
+            local O = oda(Y, P.sec[n], CFrame.new(cx, F0, cz) * rot, C, H, FT, zc(r.d), ren(zon(r.d))[1], ({{255, 60, 160}, {40, 230, 255}, {255, 225, 60}})[n], R)
+            O.y0 = F0; P.odalar[n] = O
+        end
+        -- sifre rakamlari: cikmaz sokaklarin duvarlarina (bu katin)
+        for _, O in ipairs(P.odalar) do if O.g3 and O.y0 == F0 then
+            local l = ipC
+            for i, c in ipairs(l) do
+                local d = c - kc[c][1]; T(c, d == 1 and I0 or d == -1 and RY(180) or d == N and RY(90) or RY(-90))
+                rakam(Y, CFrame.new(0, 9, C / 2 - WT / 2 - 0.12) * RY(180), O.g3[i], 3, {240, 240, 250}, {n = NE}); for j = 1, i do Y.add((j - (i + 1) / 2) * 2.4, 3.6, C / 2 - WT / 2 - 0.12, 1.2, 1.2, 0.2, {255, 210, 60}, nil, {n = NE}) end
+            end
+            O.ip = #l
+        end end
+        -- ---- sandik odasi: sandik, eller + mavi portal, odul
+        if lv ~= 1 then
+            local x, z = cc(id(m, m)); Y.T = CFrame.new(x, F0, z); local AL, KH = {240, 190, 60}, {120, 74, 40}
+            Y.add(0, 5, 16, 30, 10, 16, KH); for _, s in ipairs({1, -1}) do Y.add(s * 14.2, 5.2, 16, 2.6, 10.6, 16.8, AL) end
+            Y.add(0, 10.4, 16, 25, 0.6, 13, {255, 215, 80}, nil, {n = NE})
+            local k = Y.har(0, 10.9, 24, {a = {1, 0, 0}, u = 1}); P.kapak = k
+            for i = 0, 5 do local a = 15 + i * 30; local r = RX(-(a - 90)); local sy, cz2 = sin(rad(a)), cos(rad(a)); Y.add(0, 11.6 + sy * 7.2, 16 + cz2 * 7.4, 30, 1, 4.1, KH, r, {k = k}); for _, s in ipairs({1, -1}) do Y.add(s * 14.2, 11.6 + sy * 7.6, 16 + cz2 * 7.8, 2.6, 1.2, 4.3, AL, r, {k = k}) end end
+            Y.add(0, 12.5, 7.4, 3.4, 4, 1.2, AL, nil, {k = k})
+            for i = 0, 8 do local a = rad(i * 22.5); Y.add(cos(a) * 24, 8 + sin(a) * 24, 29, 3, 10, 3, i % 2 == 1 and AL or {180, 60, 40}, RZ(i * 22.5)) end
+            P.sf = Y.T
+            local e = Y.har(0, -13, 16, {u = 1}); P.eller = e
+            Y.add(0, -13, 16, 13.4, 13.2, 1.8, MAVI, nil, {n = PO, k = e})
+            for _, s in ipairs({1, -1}) do
+                Y.add(s * 8.1, -13, 16.2, 3.2, 5.4, 3.4, SK, nil, {k = e}); Y.add(s * 8.4, -14.4, 21, 2.6, 2.6, 7, {60, 80, 170}, nil, {k = e})
+                for j = 0, 3 do Y.add(s * 6.4, -11 - j * 1.4, 14.5, 3, 1.1, 1.1, SK, nil, {k = e}) end Y.add(s * 7.6, -9.4, 16.4, 1.4, 2.4, 1.6, SK, RZ(s * 24), {k = e})
+            end
+            -- odul: lolipoplar her zaman + kurulumda secilen
+            P.odul = {ad = ({"seker", "kupa", "pasta", "fisek"})[R.i(1, 4)], k = {}, l = {}}
+            local SR = {{255, 80, 120}, {80, 200, 255}, {255, 220, 60}, {120, 230, 110}, {200, 110, 255}, {255, 150, 50}}
+            for i, s in ipairs({1, -1}) do
+                local q = Y.har(s * 26, -26, 4, {u = 1}); P.odul.l[i] = q; Y.add(s * 26, -21, 4, 1, 12, 1, {245, 245, 250}, nil, {k = q})
+                for j = 0, 3 do Y.add(s * 26, -12, 4, 8, 3.4, 1.6, SR[j + i], RZ(j * 45), {k = q}) end
+            end
+            if P.odul.ad == "seker" or P.odul.ad == "fisek" then
+                for i = 1, 6 do local x0 = (i - 3.5) * 4.4; local q = Y.har(x0, 5, 16, {u = 1}); P.odul.k[i] = q
+                    if P.odul.ad == "seker" then Y.add(x0, 5, 16, 2, 2, 2, SR[i], nil, {k = q}); for _, s in ipairs({1, -1}) do Y.add(x0 + s * 1.4, 5, 16, 1, 1.4, 1.4, {250, 250, 250}, nil, {k = q}) end
+                    else Y.add(x0, 5, 16, 1, 4, 1, SR[i], nil, {k = q, n = NE}); Y.add(x0, 7.3, 16, 1.6, 0.8, 1.6, {250, 250, 250}, RY(45), {k = q}) end end
+            else
+                local q = Y.har(0, -26, -14, {u = 1}); P.odul.k[1] = q
+                local function a(y, w, h, c, r) Y.add(0, y - 26, -14, w, h, w, c, r, {k = q}) end
+                if P.odul.ad == "kupa" then a(0.6, 6, 1.2, KH); a(2.6, 1.8, 3, AL); a(4.4, 4, 1, AL); a(7, 5.6, 4.6, AL); a(7, 5.6, 4.6, AL, RY(45)); a(9.6, 6.6, 0.8, {255, 225, 120}); for _, s in ipairs({1, -1}) do Y.add(s * 4, 7.2 - 26, -14, 0.8, 3.4, 0.8, AL, nil, {k = q}); Y.add(s * 3.4, 8.8 - 26, -14, 1.8, 0.8, 0.8, AL, nil, {k = q}); Y.add(s * 3.4, 5.7 - 26, -14, 1.8, 0.8, 0.8, AL, nil, {k = q}) end
+                else for i, e2 in ipairs({{10, 3, {255, 190, 210}}, {7.4, 2.6, {255, 250, 240}}, {4.8, 2.2, {255, 150, 180}}}) do local y = ({1.5, 4.2, 6.5})[i]; a(y, e2[1], e2[2], e2[3]); a(y, e2[1], e2[2], e2[3], RY(45)) end for i = 0, 4 do local w = rad(i * 72); Y.add(cos(w) * 1.6, 8.6 - 26, -14 + sin(w) * 1.6, 0.4, 2.2, 0.4, SR[i + 1], nil, {k = q}) end end
+            end
+        end
+        -- ---- giris: kapi + kayit portali (yesil) + donus portali (mavi). Portallar esi hazir olunca yukselir
+        if lv ~= 2 then
+            local x = o + C / 2; Y.T = CFrame.new(x, F0, o)
+            for _, s in ipairs({1, -1}) do Y.add(s * (C / 2 + 1.3), 15, -1.6, 2.4, 30, 2.4, {60, 190, 90}) end Y.add(0, 31, -1.6, C + 5, 3, 3, {60, 190, 90})
+            Y.add(0, -FT / 2, -12.3 - 0.2, C + 48, FT, 24, {60, 150, 80})
+            P.bas = Y.T * CFrame.new(0, 0, -11)
+            P.mavi = Y.har(24, -8, -12, {u = 1}); Y.add(24, -8, -12, 13.4, 13.2, 1.8, MAVI, RY(90), {n = PO, k = P.mavi})
+            P.yes0 = Y.har(-24, -8, -12, {u = 1}); Y.add(-24, -8, -12, 13.4, 13.2, 1.8, YESIL, RY(90), {n = PO, k = P.yes0})
+            for _, a in ipairs({24, -24}) do for _, s in ipairs({1, -1}) do Y.add(a, 7, -12 + s * 8.2, 1.4, 14, 1.4, {255, 215, 80}, nil, {n = NE}) end end
+        end
+        P.say = P.say or {}
+        for k, l in pairs({dipsiz = dip, dikenli = dik, kacis = kacis, coken = coken, karo = karoL, tahter = tah, sahtecp = scp, diken = diken, tavan = tavan, dar = dar, firlat = fir, el = el, cekic = cek, kiyma = kiy, saat = saat, donen = donen, doner = dn, kapanan = kapan, neon = neons, kovala = toplar, balta = baltar, testere = testere, cikis = cik, lav = lav, kayan = kd, sahte = sh}) do P.say[k] = (P.say[k] or 0) + #l end
+        return #Pl
+    end
+    local QS = {
+        b = {dipsiz = 11, dikenli = 4, kacis = 1, coken = 1, karo = 2, tahter = 1, sahtecp = 1, diken = 3, tavan = 2, dar = 2, firlat = 2, el = 2, cekic = 2, kiyma = 1, saat = 2, testere = 1, neon = 1, kovala = 1, balta = 1, cikis = 1, lav = 1, donen = 1, doner = 1, kayan = 2, kapanan = 1, sahte = 5, portal = 1, sus = 10, sust = 4},
+        d = {dipsiz = 34, dikenli = 9, kacis = 2, coken = 3, karo = 6, tahter = 4, sahtecp = 2, diken = 8, tavan = 6, dar = 5, firlat = 5, el = 6, cekic = 5, kiyma = 3, saat = 5, testere = 3, neon = 4, kovala = 2, balta = 2, cikis = 2, lav = 2, donen = 2, doner = 3, kayan = 5, kapanan = 4, sahte = 16, portal = 1, sus = 40, sust = 14},
+        k = {dipsiz = 18, dikenli = 4, kacis = 1, coken = 1, karo = 3, tahter = 2, sahtecp = 1, diken = 4, tavan = 3, dar = 2, firlat = 2, el = 3, cekic = 2, kiyma = 1, saat = 3, testere = 1, neon = 2, kovala = 1, balta = 1, cikis = 1, lav = 1, donen = 1, doner = 1, kayan = 3, kapanan = 2, sahte = 10, portal = 1, sus = 20, sust = 8},
+    }
+    -- boy: "b" 18x18 | "d" 40x40 | "k" 2 kat 34x34. sec: 3 bulmaca adi. Donus: yapi verisi + oyun verisi
+    D.labUret = function(boy, tuz, seed, sec)
+        for t = 0, 5 do
+            local Y = yapi(); local P = {odalar = {}, sec = sec, boy = boy, tuz = tuz, H = 25}
+            P.top = function(y, x0, y0, z0, k, g)
+                local T0 = y.T; local r = g * 0.734; y.T = T0 * CFrame.new(x0, y0, z0)
+                for _, q in ipairs({I0, RY(45), RX(45), RZ(45)}) do y.add(0, 0, 0, g, g, g, KD, q, {k = k}) end
+                for _, q in ipairs({I0, RZ(90), RZ(-90), RZ(180), RX(90), RX(-90)}) do local v = q * V(0, r + 0.4, 0); y.add(v.X, v.Y, v.Z, 0.9, 2.8, 0.9, {210, 40, 40}, q, {k = k}) end
+                for a = 0, 3 do for _, s in ipairs({1, -1}) do local q = RY(45 + a * 90) * RX(s > 0 and 54.7 or 125.3); local v = q * V(0, r + 0.4, 0); y.add(v.X, v.Y, v.Z, 0.9, 2.8, 0.9, {210, 40, 40}, q, {k = k}) end end
+                y.T = T0
+            end
+            local s0, ok = seed + t * 104729, nil
+            if boy == "k" then
+                local N, C, H, F2 = 34, 30, 22, 60; P.H, P.F2, P.C, P.N = H, F2, C, N
+                ok = kat(Y, P, N, C, H, 0.3, 0.3, s0, 1, {odalar = {{24, 7}}, cp = {0.55}, tuzak = tuz, q = QS.k}, 0, 28)
+                local q2 = {}; for a, b in pairs(QS.k) do q2[a] = b end; q2.portal = 0; q2.kacis = 0
+                ok = ok and kat(Y, P, N, C, H, 0.3, 0.3, s0 + 500, 2, {odalar = {{7, 24}, {24, 6}}, cp = {0.35, 0.7}, tuzak = tuz, q = q2}, F2, 28)
+                if ok then   -- merdiven odasi: donerek cikan rampa + asansor
+                    local g = N * C / 2 - C; Y.T = CFrame.new(g, 0, g); local e = C - 5.2; local pt = {{-e, -e}, {e, -e}, {e, e}, {-e, e}, {-e, -e}}
+                    for i = 1, 4 do
+                        local a, b = pt[i], pt[i + 1]; local ux, uz = b[1] - a[1], b[2] - a[2]; local L0 = math.sqrt(ux * ux + uz * uz); ux, uz = ux / L0, uz / L0
+                        local h0, h1, L = (i - 1) * F2 / 4, i * F2 / 4, L0 - 10; local an = math.atan2(h1 - h0, L)
+                        Y.add((a[1] + b[1]) / 2, (h0 + h1) / 2 - 0.5, (a[2] + b[2]) / 2, L / cos(an) + 0.6, 1, 9.6, {170, 140, 100}, CFrame.Angles(0, math.atan2(-uz, ux), 0) * CFrame.Angles(0, 0, an))
+                        if i < 4 then Y.add(b[1], h1 - 0.5, b[2], 10, 1, 10, {200, 170, 120}); Y.add(b[1], (h1 - 1) / 2, b[2], 1.6, h1 - 1.2, 1.6, {96, 84, 76}) end
+                    end
+                    Y.add(0, F2 - 0.2, -C + 5.4, 2 * C - 0.6, 0.4, 10.4, ZEM[4]); Y.add(0, F2 - 0.2, -C + 15.3, 14, 0.4, 9.6, ZEM[4])
+                    local zf = -C + 20.3; local k = Y.har(0, 0.5, zf + 7, {k = {{0, 0, 0, 0, 0}, {3, 0, 0, 0, 0}, {9, 0, F2 - 0.9, 0, 0}, {13, 0, F2 - 0.9, 0, 0}, {18, 0, 0, 0, 0}}, lp = 1, r = 120})
+                    Y.add(0, 0.55, zf + 7, 13, 0.7, 12.6, {80, 200, 230}, nil, {k = k}); for _, s in ipairs({1, -1}) do Y.add(s * 6, 2.4, zf + 7, 0.6, 3.2, 12.6, {230, 230, 236}, nil, {k = k}) end
+                    P.mer = {g, g, C}
+                end
+            else
+                local N = boy == "d" and 40 or 18; P.C, P.N = 25, N
+                local od = boy == "d" and {{30, 6}, {6, 30}, {31, 31}} or {{13, 3}, {3, 13}, {13, 13}}
+                ok = kat(Y, P, N, 25, 25, 0.4, 0.3, s0, 0, {odalar = od, cp = {0.3, 0.55, 0.8}, tuzak = tuz, q = boy == "d" and QS.d or QS.b}, 0, 62)
+            end
+            if ok and #P.odalar == 3 and (not P.odalar[1].g3 or P.odalar[1].ip == 3) and (not P.odalar[2].g3 or P.odalar[2].ip == 3) and (not P.odalar[3].g3 or P.odalar[3].ip == 3) then
+                P.top = nil; P.seed = seed
+                -- kayit noktasi portali (yesil): ilk noktanin altinda bekler
+                local c = P.cp[1]; if c then Y.T = c.F; P.yes1 = Y.har(0, -8.6, P.C / 2 - 2.2, {u = 1}); Y.add(0, -8.6, P.C / 2 - 2.2, 13.4, 13.2, 1.8, YESIL, nil, {n = PO, k = P.yes1}) end
+                local g = P.bas.Position
+                return {blocks = Y.b, har = Y.h, gir = {g.X, g.Y, g.Z}, oyun = P, yolu = ok}
+            end
+        end
+        return nil
+    end
+    -- 3 bulmaca: bir onceki kurulumdakiler haric
+    D.labSec = function(son, seed)
+        local yok, l = {}, {}; for _, a in ipairs(son or {}) do yok[a] = true end
+        for _, a in ipairs(BSIRA) do if not yok[a] then l[#l + 1] = a end end
+        l = rng(seed).mix(l); return {l[1], l[2], l[3]}
+    end
+    -- ===== OYUN: kayit noktasi, kureler, bulmacalar, kacis kosusu, el, sandik, odul, sure =====
+    local FA = "SPRB_Labirent_ayar.json"
+    local HS = game:GetService("HttpService")
+    local AY = {firlat = 170, donme = 1, ziplat = 110, kapan = 1, acik = 3}
+    local REK = {}
+    local AS = {   -- ad, yazi, adim, en az, en cok
+        {"firlat", {"F\u{0131}rlatma g\u{00FC}c\u{00FC}", "Fling power", "Fuerza de lanzar"}, 20, 40, 400}, {"donme", {"D\u{00F6}nme h\u{0131}z\u{0131}", "Spin speed", "Velocidad de giro"}, 0.25, 0.25, 3},
+        {"ziplat", {"Z\u{0131}platma g\u{00FC}c\u{00FC}", "Bounce power", "Fuerza de salto"}, 10, 50, 250}, {"kapan", {"Kapanma h\u{0131}z\u{0131}", "Closing speed", "Velocidad de cierre"}, 0.1, 0.5, 2}, {"acik", {"A\u{00E7}\u{0131}k kalma (sn)", "Stay open (s)", "Tiempo abierto (s)"}, 0.5, 1, 10},
+    }
+    pcall(function()
+        if not isfile(FA) then return end
+        local d = HS:JSONDecode(readfile(FA)); if type(d) ~= "table" then return end
+        for _, a in ipairs(AS) do local v = type(d.ay) == "table" and d.ay[a[1]]; if type(v) == "number" and v == v then AY[a[1]] = math.clamp(v, a[4], a[5]) end end
+        for k, v in pairs(type(d.rek) == "table" and d.rek or {}) do if type(k) == "string" and type(v) == "number" then REK[k] = v end end
+    end)
+    local function kaydet() pcall(function() writefile(FA, HS:JSONEncode({ay = AY, rek = REK})) end) end
+    local function sureYaz(s) s = math.floor(s); return string.format("%d:%02d", math.floor(s / 60), s % 60) end
+    -- TUZAK AYARI bolmesi (MAP sekmesi)
+    D.labPanel = function(par, o)
+        local w = Instance.new("Frame", par); w.Size = UDim2.new(1, 0, 0, 24 + #AS * 25); w.LayoutOrder = o; w.BackgroundColor3 = Color3.fromRGB(28, 29, 37); w.BorderSizePixel = 0; corner(w, UDim.new(0, 8))
+        local function el(cls, x, y, wd, h, txt, c) local e = Instance.new(cls, w); e.Position = UDim2.new(x, 0, 0, y); e.Size = UDim2.new(wd, 0, 0, h); e.Font = Enum.Font.GothamBold; e.TextSize = 11; e.TextColor3 = Color3.new(1, 1, 1); e.Text = txt; e.BorderSizePixel = 0; if c then e.BackgroundColor3 = c; corner(e, UDim.new(0, 5)) else e.BackgroundTransparency = 1 end return e end
+        el("TextLabel", 0.03, 3, 0.94, 18, L("TUZAK AYARI", "TRAP SETTINGS", "AJUSTES DE TRAMPAS")).TextXAlignment = Enum.TextXAlignment.Left
+        for i, a in ipairs(AS) do
+            local y = 22 + (i - 1) * 25
+            el("TextLabel", 0.03, y, 0.5, 22, L(a[2][1], a[2][2], a[2][3])).TextXAlignment = Enum.TextXAlignment.Left
+            local v = el("TextLabel", 0.67, y, 0.18, 22, "")
+            local function show() v.Text = string.format("%g", math.floor(AY[a[1]] * 100 + 0.5) / 100) end
+            local function ad(s) return function() AY[a[1]] = math.clamp(AY[a[1]] + s * a[3], a[4], a[5]); show(); kaydet() end end
+            el("TextButton", 0.54, y, 0.12, 21, "-", Color3.fromRGB(50, 80, 130)).MouseButton1Click:Connect(ad(-1))
+            el("TextButton", 0.86, y, 0.12, 21, "+", Color3.fromRGB(50, 80, 130)).MouseButton1Click:Connect(ad(1))
+            show()
+        end
+        return w
+    end
+    local function yawCF(p, d) return CFrame.new(p) * CFrame.Angles(0, math.atan2(-d.X, -d.Z), 0) end
+    -- M: hareket, P: labirent verisi, W: labirentin dunyadaki yeri
+    local function oyunKur(M, P, W)
+        local G = {M = M, P = P, W = W, Wi = W:Inverse(), by = {}, cp = 0, dus = 0, kn = 0, ku = {}, kac = {}, uc = {}}
+        local yari = P.N * P.C / 2
+        for _, it in ipairs(M.its) do G.by[it.k] = it end
+        local function yok(k) return not (k and G.by[k]) end
+        G.to = function(k, x, y, z, d, s, cb, lin)
+            local it = G.by[k]; if not it then if cb then task.delay(s, cb) end return end
+            it.mo = it.mo or {0, 0, 0, 0}
+            it.mt = {f = {it.mo[1], it.mo[2], it.mo[3], it.mo[4]}, g = {x, y, z, d}, t = 0, s = math.max(s, 0.02), cb = cb, lin = lin}
+        end
+        -- dunya hedefi: yer yumusak, yon hemen
+        G.git = function(k, cf, s, cb) local it = G.by[k]; if not it then if cb then task.delay(s, cb) end return end; it.wt = {a = (it.wc or it.A).Position, b = cf, t = 0, s = math.max(s, 0.02), cb = cb} end
+        local function yaz(t, sn) G.msg = t; G.msgT = os.clock() + (sn or 4) end
+        -- ---- basa don (sadece kendi karakterin)
+        G.basa = function(why)
+            local me, now = M.me, os.clock()
+            if not me or D.run or now < (G.bcd or 0) then return end   -- surerken karakter kilitli
+            G.bcd = now + 1.5; G.dus = G.dus + 1
+            for _, K in ipairs(G.ku) do if K.p == Players.LocalPlayer then K.p = nil; K.st = "don" end end
+            local B = W * P.bas
+            pcall(function() me.h.PlatformStand = false end)
+            me.r.AssemblyLinearVelocity = V0; me.r.CFrame = yawCF(B.Position + Vector3.new(0, 4, 0), W.LookVector * -1)
+            G.uc[Players.LocalPlayer] = nil
+            yaz(why, 3)
+        end
+        -- ---- temas: sadece kendi karakterine kesin etki
+        G.temas = function(it, e, v, w, C)
+            local me, now = M.me, os.clock()
+            if e.v[1] == "x" then G.basa(L("Yakaland\u{0131}n!", "Caught!", "\u{00A1}Atrapado!")) return end
+            if now < (G.fcd or 0) then return end
+            G.fcd = now + 0.6; G.lz = now
+            if e.v[1] == "z" then local q = me.r.AssemblyLinearVelocity; me.r.AssemblyLinearVelocity = Vector3.new(q.X * 0.3, AY.ziplat, q.Z * 0.3) return end
+            local d = me.pos - C.Position; local q = v + Vector3.new(w.Y * d.Z, 0, -w.Y * d.X); q = Vector3.new(q.X, 0, q.Z)
+            local rd = Vector3.new(d.X, 0, d.Z)
+            q = q.Magnitude > 1 and q.Unit or rd.Magnitude > 0.1 and rd.Unit or Vector3.new(1, 0, 0)
+            if rd.Magnitude > 0.1 and e.w then q = (q + rd.Unit * 0.5).Unit end
+            pcall(function() me.h.PlatformStand = true; task.delay(0.7, function() pcall(function() me.h.PlatformStand = false end) end) end)
+            me.r.AssemblyLinearVelocity = q * AY.firlat + Vector3.new(0, AY.firlat * 0.35, 0)
+        end
+        -- ---- odalar
+        for n, O in ipairs(P.odalar) do
+            O.Wi = (W * O.F):Inverse(); O.n = nil
+            local K = {n = n, O = O, k = O.kure, st = "ev", ev = W * O.F * CFrame.new(O.kx, 4.6, O.C - 4.4)}
+            G.ku[n] = K
+            O.coz = function()
+                if O.ok then return end
+                O.ok = true
+                if O.kapi then
+                    if yok(O.kapi) and M.ham[O.kapi] then D.props(M.ham[O.kapi], "Collision") end   -- kapi oynayamiyorsa icinden gecilir
+                    G.to(O.kapi, 0, -12.9, 0, 0, 0.8)
+                end
+                yaz(L("Kap\u{0131} a\u{00E7}\u{0131}ld\u{0131}, k\u{00FC}reyi al!", "Door open, take the orb!", "\u{00A1}Puerta abierta, toma el orbe!"), 5)
+                log("LABIRENT | bulmaca cozuldu: " .. O.ad)
+            end
+        end
+        local KEY = {"s", "n", "son", "sh", "wt", "v", "c", "b", "ps", "d1", "d2", "a1", "a2", "a3", "o1", "o2", "o3", "o4", "ok"}
+        local function sifirla()
+            for _, O in ipairs(P.odalar) do
+                for _, k in ipairs(KEY) do O[k] = nil end
+                for _, k in ipairs(O.ks) do if k ~= O.kure then G.to(k, 0, 0, 0, 0, 0.6) end end
+                if O.kapi then if yok(O.kapi) and M.ham[O.kapi] then local l = {}; for _, m in ipairs(M.ham[O.kapi]) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp and not pp.CanCollide then l[#l + 1] = m end end; if #l > 0 then D.props(l, "Collision") end end; G.to(O.kapi, 0, 0, 0, 0, 0.8) end
+            end
+            for _, K in ipairs(G.ku) do K.p = nil; K.st = "don" end
+            for _, k in ipairs(P.odul.l) do G.to(k, 0, 0, 0, 0, 1.5) end
+            for _, k in ipairs(P.odul.k) do G.to(k, 0, 0, 0, 0, 1.2) end
+            G.to(P.kapak, 0, 0, 0, 0, 1.4)
+            G.kn = 0; G.sand = nil
+        end
+        local function mavi(on) if G.mv ~= on then G.mv = on; G.to(P.mavi, 0, on and 14.9 or 0, 0, 0, 1) end end
+        -- ---- sandik ve odul
+        local SF = W * P.sf
+        local function sandikAc(now)
+            G.sand = {t = now}
+            local g = G.sand
+            task.delay(3.4, function()
+                if G.sand ~= g then return end
+                G.to(P.kapak, 0, 0, 0, 68, 1.2)
+                task.wait(1)
+                if G.sand ~= g then return end
+                for _, k in ipairs(P.odul.l) do G.to(k, 0, 26, 0, 0, 1.6) end
+                local l, ad = P.odul.k, P.odul.ad
+                for i, k in ipairs(l) do
+                    local x0 = (i - 3.5) * 4.4
+                    if ad == "seker" then local a = math.rad((i - 1) * 36); local x, z = math.cos(a) * 24, -8 - math.sin(a) * 18; G.to(k, x * 0.5 - x0, 16, (z - 16) * 0.5, 180, 0.6, function() G.to(k, x - x0, -3.9, z - 16, 360, 0.6) end)
+                    elseif ad == "fisek" then task.delay(i * 0.35, function() if G.sand == g then G.to(k, 0, 46, 0, 0, 0.9, function() G.to(k, (i - 3.5) * 9, 40, -10, 540, 0.8, function() task.wait(2); G.to(k, 0, 0, 0, 0, 2) end) end) end end)
+                    else G.to(k, 0, 26, 0, 0, 2.2, function() G.to(k, 0, 26, 0, 360, 4) end) end
+                end
+                if G.t0 and M.me and (M.me.pos - SF.Position).Magnitude < P.C * 1.8 then
+                    local s = os.clock() - G.t0; G.t0 = nil; G.bit = true
+                    local rk = P.boy .. (P.tuz and "" or "0"); local e = REK[rk]
+                    if not e or s < e then REK[rk] = s; kaydet() end
+                    yaz(L("B\u{0130}T\u{0130}RD\u{0130}N! ", "FINISHED! ", "\u{00A1}TERMINASTE! ") .. sureYaz(s) .. L(" | d\u{00FC}\u{015F}me ", " | falls ", " | ca\u{00ED}das ") .. G.dus .. ((not e or s < e) and L(" | YEN\u{0130} REKOR", " | NEW RECORD", " | NUEVO R\u{00C9}CORD") or L(" | rekor ", " | record ", " | r\u{00E9}cord ") .. sureYaz(e)), 25)
+                    log("LABIRENT | bitti: " .. sureYaz(s) .. ", dusme " .. G.dus)
+                end
+                task.wait(1.6)
+                if G.sand ~= g then return end
+                G.elr = "san"; local it = G.by[P.eller]; if it then it.wc = nil; it.wt = nil; it.mo = {0, 0, 0, 0} end
+                mavi(true)
+                G.to(P.eller, 0, 27.6, 0, 0, 1.8, function() if G.sand ~= g then return end G.to(P.eller, 0, 27.6, -19, 0, 1.6, function() if G.sand == g then G.to(P.eller, 0, 20.2, -19, 0, 1) end end) end)
+                task.wait(45)
+                if G.sand ~= g or M.end_ then return end
+                G.to(P.eller, 0, 27.6, -19, 0, 1, function() G.to(P.eller, 0, 27.6, 0, 0, 1.4, function() G.to(P.eller, 0, 0, 0, 0, 1.6, function() G.elr = nil end) end) end)
+                mavi(false); sifirla()
+            end)
+        end
+        local function icerde(l, p) return math.abs(l.X) < yari + p and math.abs(l.Z) < yari + p end
+        -- ---- 0.06 sn'de bir
+        G.tik = function(now, dt)
+            local me = M.me
+            if me then
+                local l = G.Wi * me.pos; me.l = l
+                if icerde(l, 0) and l.Y > -2 then G.in_ = now; if not G.t0 and not G.bit then G.t0 = now; G.dus = 0 end
+                elseif l.Z < -yari and l.Y > -10 and G.bit and not G.sand then G.bit = nil end
+                if l.Y < -30 and l.Y > -600 and icerde(l, 60) and now - (G.in_ or -99) < 25 then G.basa(L("D\u{00FC}\u{015F}t\u{00FC}n!", "You fell!", "\u{00A1}Ca\u{00ED}ste!")) end
+            end
+            for _, q in ipairs(M.pp) do q.l = G.Wi * q.pos end
+            -- odalar
+            for _, O in ipairs(P.odalar) do if not O.ok then
+                O.pl = {}
+                for _, q in ipairs(M.pp) do local l = O.Wi * q.pos; if math.abs(l.X) < O.C and math.abs(l.Z) < O.C and l.Y > -3 and l.Y < O.H then
+                    local mv; pcall(function() mv = q.p == Players.LocalPlayer and q.h.MoveDirection * 10 or q.r.CFrame.LookVector * 6 end)
+                    O.pl[#O.pl + 1] = {l = l, p = q.p, mv = mv and (O.Wi * (O.Wi:Inverse().Position + mv))}
+                end end
+                local k, e = pcall(O.tik, G, O, now); if not k and not O.er then O.er = true; log("BULMACA HATASI (" .. O.ad .. "): " .. tostring(e)) end
+            end end
+            -- kayit noktalari: en ilerideki gecerli
+            for i, c in ipairs(P.cp) do if i > G.cp then
+                c.Wi = c.Wi or (W * c.F):Inverse()
+                for _, q in ipairs(M.pp) do local l = c.Wi * q.pos; if math.abs(l.X) < 6 and math.abs(l.Z) < 6 and l.Y > 0 and l.Y < 10 then
+                    local eski = G.cp; G.cp = i
+                    local T1 = P.cp[1].F.Rotation:Inverse()   -- portal ilk noktanin yonuyle kurulu
+                    local F = W * c.F * CFrame.new(0, 0, P.C / 2 - 2.2)
+                    local function cik() local it = G.by[P.yes1]; if it then it.wc = F * CFrame.new(0, -8.6, 0) * T1; it.wt = nil end; G.git(P.yes1, F * CFrame.new(0, 6.7, 0) * T1, 1.4) end
+                    if eski > 0 then local o = W * P.cp[eski].F * CFrame.new(0, -8.6, P.C / 2 - 2.2) * T1; G.git(P.yes1, o, 0.8, function() if G.cp == i then cik() end end) else cik(); G.to(P.yes0, 0, 14.9, 0, 0, 1.4) end
+                    yaz(L("KAYIT NOKTASI ", "CHECKPOINT ", "PUNTO DE CONTROL ") .. i .. L(": ba\u{015F}taki ye\u{015F}il portal buraya \u{00E7}\u{0131}kar", ": the green portal at the start leads here", ": el portal verde lleva aqu\u{00ED}"), 5)
+                    log("LABIRENT | kayit noktasi " .. i) break
+                end end
+            end end
+            -- kacis kosusu
+            for i, R in ipairs(P.kac) do
+                R.Wi = R.Wi or (W * R.F):Inverse(); local s = G.kac[i]; local n, son = 0, false
+                for _, q in ipairs(M.pp) do local l = R.Wi * q.pos; if l.Y < -8 and l.Y > -R.dp - 4 and math.abs(l.X) < R.C / 2 and l.Z > -R.C / 2 and l.Z < R.L + R.C / 2 then n = n + 1; if l.Z > R.L - R.C / 2 + 4 and l.Y < -R.dp + 9 then son = true end end end
+                if not s and n > 0 then
+                    s = {t = now}; G.kac[i] = s
+                    G.to(R.as, 0, -(R.dp - 0.6), 0, 0, 1.6)
+                    local yol = R.L - 8; task.delay(1.4, function() if G.kac[i] == s then G.to(R.dw, 0, 0, yol, 0, yol / (14.5 * AY.kapan), nil, true) end end)
+                    yaz(L("KO\u{015E}!", "RUN!", "\u{00A1}CORRE!"), 2)
+                elseif s and s.bk then if now - s.t > 3 then G.kac[i] = nil end
+                elseif s then
+                    if n > 0 then s.b = nil else s.b = s.b or now end
+                    if son and not s.y and now - s.t > 2 then s.y = true; G.to(R.as, 0, 0, 0, 0, 3.6) end
+                    if s.b and now - s.b > 2.5 then G.kac[i] = {t = now, bk = true}; G.to(R.as, 0, 0, 0, 0, 1.5); G.to(R.dw, 0, 0, 0, 0, 2.5) end
+                end
+            end
+            -- kureler
+            G.kn = 0
+            for _, K in ipairs(G.ku) do
+                if K.st == "ev" and K.O.ok then
+                    for _, q in ipairs(M.pp) do if (q.pos - K.ev.Position).Magnitude < 6 then K.st = "takip"; K.p = q.p; yaz(L("K\u{00FC}re seninle geliyor: ", "The orb follows: ", "El orbe te sigue: ") .. K.n .. "/3", 3); log("LABIRENT | kure " .. K.n .. " alindi") break end end
+                elseif K.st == "takip" then
+                    local Q; for _, q in ipairs(M.pp) do if q.p == K.p then Q = q end end
+                    if not Q or Q.l.Y < -27 or not icerde(Q.l, 70) then K.p = nil; K.st = "don"
+                    elseif (Q.pos - SF.Position).Magnitude < 24 then K.st = "sandik"; K.p = nil end
+                end
+                if K.st == "sandik" then G.kn = G.kn + 1 end
+            end
+            if G.kn == 3 and not G.sand then sandikAc(now) end
+            -- ucani yakalayan el
+            local av
+            for _, q in ipairs(M.pp) do
+                local l = q.l; local ust = P.F2 and (l.Y > P.F2 + P.H + 5 or (l.Y > P.H + 5 and l.Y < P.F2 - 24 and not (P.mer and math.abs(l.X - P.mer[1]) < P.mer[3] + 2 and math.abs(l.Z - P.mer[2]) < P.mer[3] + 2))) or (not P.F2 and l.Y > P.H + 5)
+                local zip = (q.p == Players.LocalPlayer and now - (G.lz or -9) < 3.5) or now - (M.fz and M.fz[q.p] or -9) < 3.5
+                if ust and not (q.p == Players.LocalPlayer and D.run) and icerde(l, 0) and l.Y < (P.F2 or 0) + P.H + 400 and not zip then G.uc[q.p] = G.uc[q.p] or now; if not av or G.uc[q.p] < G.uc[av.p] then av = q end else G.uc[q.p] = nil end
+            end
+            local it = G.by[P.eller]
+            if it and G.elr ~= "san" then
+                if av and not G.elr and now > (G.ecd or 0) and now - G.uc[av.p] > 0.3 then
+                    G.elr = "uyar"; G.et = now; G.en = 0; it.wt = nil; it.wc = it.A
+                    if av.p == Players.LocalPlayer then yaz(L("A\u{015E}A\u{011E}I \u{0130}N!", "COME DOWN!", "\u{00A1}BAJA!"), 2.5) end
+                end
+                if G.elr == "uyar" and now - G.et > 2 then G.elr = av and "kov" or "ev"; G.et = now; if av then mavi(true) end end
+                if G.elr == "kov" then
+                    if not av or now - G.et > 25 then G.elr = "ev"
+                    elseif (it.wc.Position - av.pos).Magnitude < 3.5 or G.dur then
+                        G.dur = G.dur or now
+                        if now - G.dur > 0.35 and av.p == Players.LocalPlayer then G.dur = nil; G.elr = "ev"; G.basa(L("El seni yakalad\u{0131}!", "The hand got you!", "\u{00A1}La mano te atrap\u{00F3}!"))
+                        elseif now - G.dur > 1 then G.dur = nil; G.en = G.en + 1; if G.en >= 3 then G.elr = "it"; G.et = now end end
+                    end
+                end
+                if G.elr == "it" and now - G.et > 1.2 then G.elr = "ev" end
+            end
+            G.av = av
+        end
+        -- ---- her karede: kureler ve el
+        G.kare = function(now, dt)
+            for i, K in ipairs(G.ku) do local it = G.by[K.k]
+                if it and it.go then
+                    local sp = CFrame.Angles(0, now * 2 + i, 0)
+                    K.c = K.c or K.ev.Position
+                    local h, hz = nil, 5
+                    if K.st == "takip" then for _, q in ipairs(M.pp) do if q.p == K.p and q.r.Parent then local a = now * 1.6 + i * 2.094; h = q.r.Position + Vector3.new(math.cos(a) * 4.5, 3.2, math.sin(a) * 4.5) end end
+                    elseif K.st == "sandik" then
+                        local g = G.sand; local r, y, z = 9, 19, 8
+                        if g then local t = now - g.t; r = math.max(0, 9 * (1 - t / 3)); if t > 3 then y, z = 8, 16 end end
+                        local a = now * (g and 5 or 1.6) + i * 2.094; h = SF * Vector3.new(math.cos(a) * r, y, z + math.sin(a) * r); hz = 7
+                    else h = K.ev.Position + Vector3.new(0, math.sin(now * 2 + i) * 0.3, 0); if K.st == "don" and (K.c - K.ev.Position).Magnitude < 3 then K.st = "ev" end end
+                    if h then local d = h - K.c; local st = math.min(1, hz * dt); local ad = d * st; if K.st ~= "takip" and ad.Magnitude > 160 * dt then ad = ad.Unit * 160 * dt end K.c = K.c + ad end
+                    it.wc = CFrame.new(K.c) * sp
+                end
+            end
+            local it = G.by[P.eller]
+            if it and it.go and G.elr and G.elr ~= "san" and it.wc then
+                local p, h, sp = it.wc.Position, nil, 60
+                local av = G.av; local y = nil
+                if G.elr == "uyar" then h = SF * Vector3.new(0, P.H + 14, 0); if av then y = av.pos - p end
+                elseif G.elr == "kov" and av and av.r.Parent then h = G.dur and p or av.r.Position; sp = 95; y = av.pos - p
+                elseif G.elr == "it" and av then h = av.pos + Vector3.new(0, -14, 0); sp = 70
+                elseif G.elr == "ev" then h = it.A.Position; sp = 80; if (p - h).Magnitude < 1 then it.wc = nil; G.elr = nil; G.dur = nil; G.ecd = now + 4; mavi(false) return end end
+                if h then local d = h - p; p = d.Magnitude <= sp * dt and h or p + d.Unit * sp * dt end
+                if y and Vector3.new(y.X, 0, y.Z).Magnitude > 2 and not G.dur then G.ey = Vector3.new(y.X, 0, y.Z) end
+                it.wc = yawCF(p, G.ey or Vector3.new(0, 0, -1)) * CFrame.Angles(0, 0, G.elr == "uyar" and math.sin(now * 9) * 0.35 or 0)
+            end
+        end
+        -- ---- kucuk pencere
+        local w = Instance.new("Frame", gui); w.Name = "SPRB_Labirent"; w.Size = UDim2.new(0, 300, 0, 46); w.Position = UDim2.new(0.5, -150, 0, 8); w.BackgroundColor3 = Color3.fromRGB(22, 24, 31); w.BackgroundTransparency = 0.1; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 8))
+        local function lb(y, s, c) local t = Instance.new("TextLabel", w); t.BackgroundTransparency = 1; t.Position = UDim2.new(0, 8, 0, y); t.Size = UDim2.new(1, -86, 0, 19); t.Font = Enum.Font.GothamBold; t.TextSize = s; t.TextColor3 = c; t.TextXAlignment = Enum.TextXAlignment.Left; t.TextTruncate = Enum.TextTruncate.AtEnd; t.Text = "" return t end
+        local a, b = lb(4, 12, Color3.new(1, 1, 1)), lb(23, 11, Color3.fromRGB(255, 220, 110))
+        local x = Instance.new("TextButton", w); x.Size = UDim2.new(0, 70, 0, 30); x.Position = UDim2.new(1, -77, 0, 8); x.BorderSizePixel = 0; x.Font = Enum.Font.GothamBold; x.TextSize = 11; x.TextColor3 = Color3.new(1, 1, 1); corner(x, UDim.new(0, 6))
+        x.MouseButton1Click:Connect(function() D.mvPause() end)
+        G.ciz = function(now)
+            local rk = REK[P.boy .. (P.tuz and "" or "0")]
+            a.Text = (G.t0 and sureYaz(now - G.t0) or "0:00") .. L("  d\u{00FC}\u{015F}me ", "  falls ", "  ca\u{00ED}das ") .. G.dus .. L("  k\u{00FC}re ", "  orbs ", "  orbes ") .. G.kn .. "/3" .. L("  nokta ", "  point ", "  punto ") .. G.cp .. "/" .. #P.cp
+            b.Text = M.pau and L("Tuzaklar durdu", "Traps paused", "Trampas en pausa") or now < (G.msgT or 0) and G.msg or rk and L("Rekor ", "Record ", "R\u{00E9}cord ") .. sureYaz(rk) or L("3 bulmaca, 3 k\u{00FC}re, 1 sand\u{0131}k", "3 puzzles, 3 orbs, 1 chest", "3 puzles, 3 orbes, 1 cofre")
+            x.Text = M.pau and L("DEVAM", "RESUME", "SEGUIR") or L("DURDUR", "PAUSE", "PARAR"); x.BackgroundColor3 = M.pau and Color3.fromRGB(45, 120, 70) or Color3.fromRGB(150, 55, 55)
+        end
+        pcall(GENV.SPRB_DRAG, w, "labirent")
+        G.son = function() pcall(function() w:Destroy() end) end
+        return G
+    end
+    -- ===== HARITA HAREKETI: her hareketli parca kendi tasiyicisiyla; yakinda oyuncu yokken durur =====
+    -- its = {{e = hareket, A = omuz (dunya), Z = {merkez cercevesi, yari boyut} ya da nil, ms = {modeller}}}
+    local function mvSend(S, its)
+        local qrf = RepS:FindFirstChild("InputLocalScript") and RepS.InputLocalScript:FindFirstChild("QueueBlocksRequest"); if not qrf then return end
+        local en, ch = {}, LP.Character
+        local cs = S.cars; if its then cs = {}; for _, it in ipairs(its) do for _, m in ipairs(it.cars) do cs[#cs + 1] = m end end end
+        for _, m in ipairs(cs) do if m.Parent then en[#en + 1] = {[1] = m, [5] = ch, [6] = true, [7] = false, [8] = true, [9] = false} end end
+        for s0 = 1, #en, 50 do local q = {}; for k = s0, math.min(s0 + 49, #en) do q[#q + 1] = en[k] end; pcall(function() qrf:FireServer(q) end); task.wait(0.03) end
+        S.ch = ch
+    end
+    local function mvStep(M, dt)
+        dt = math.min(dt or 0.016, 0.1)
+        local now = os.clock()
+        if not M.tu or now - M.tu > 2 or M.ru then
+            M.tu = now; M.ru = nil
+            for _, it in ipairs(M.its) do
+                it.u = {}; local seen = {}
+                for q, rel in pairs(it.rel) do if q.Parent then local r = q.AssemblyRootPart or q; if not seen[r] then seen[r] = true; it.u[#it.u + 1] = it.rel[r] and {r, it.rel[r]} or {q, rel} end end end
+            end
+        end
+        local G = M.G
+        if not M.tp or now - M.tp > 0.06 then
+            M.tp = now; M.pl = {}; M.pp = {}; M.me = nil
+            for _, p in ipairs(Players:GetPlayers()) do local c = p.Character; local r = c and c:FindFirstChild("HumanoidRootPart"); local hu = r and c:FindFirstChildOfClass("Humanoid")
+                if r and (not hu or hu.Health > 0) then M.pl[#M.pl + 1] = r.Position; local e = {p = p, r = r, h = hu, pos = r.Position}; M.pp[#M.pp + 1] = e; if p == LP then M.me = e end end
+            end
+            if G and M.on and not M.rest and not M.pau then local k, e = pcall(G.tik, now, dt); if not k and not M.ge then M.ge = true; log("OYUN HATASI: " .. tostring(e)) end end
+            if G and now - (M.tc or 0) > 0.25 then M.tc = now; pcall(G.ciz, now) end
+            for _, it in ipairs(M.its) do if it.go then
+                local R, near = it.e.r or 140, false
+                for _, v in ipairs(M.pl) do
+                    if (v - it.A.Position).Magnitude < R then near = true end
+                    if it.Z and not it.play and not M.pau and now > (it.cd or 0) then local l = it.Z[1]:PointToObjectSpace(v); local h = it.Z[2]; if math.abs(l.X) < h.X and math.abs(l.Y) < h.Y and math.abs(l.Z) < h.Z then it.play = true; it.t = 0; M.hit = (M.hit or 0) + 1; if it.e.v and it.e.v[1] == "z" then M.fz = M.fz or {}; for _, q in ipairs(M.pp) do if (q.pos - it.A.Position).Magnitude < 16 then M.fz[q.p] = now end end end end end
+                end
+                it.near = near
+            end end
+        end
+        M.fr = (M.fr or 0) + 1
+        if G and M.on and not M.rest then local k, e = pcall(G.kare, now, dt); if not k and not M.ge then M.ge = true; log("OYUN HATASI: " .. tostring(e)) end end
+        for ix, it in ipairs(M.its) do
+            local e, C = it.e, nil
+            if it.go and not e.u and not it.near and not it.play and not M.rest and (M.fr + ix) % 2 == 1 then   -- uzaktaki duran parca: iki karede bir yeter
+            else
+            if not it.go then C = it.A + it.sh
+                local p = it.P[1]; if p and p.pp.Parent and it.chk then it.dev = math.max(it.dev or 0, (p.pp.Position - (C * it.rel[p.pp]).Position).Magnitude) end
+            else
+                if M.rest then it.am = math.max(0, (it.am or 1) - 4 * dt)
+                    if e.u then if not it.rs then it.rs = true; it.mt = {f = it.mo or {0, 0, 0, 0}, g = {0, 0, 0, 0}, t = 0, s = 0.45} end if it.wc then it.wc = it.wc:Lerp(it.A, math.min(1, 8 * dt)); if (it.wc.Position - it.A.Position).Magnitude < 0.3 then it.wc = nil end end it.wt = nil end
+                elseif it.Z then if it.play then
+                    local rt = 1; if e.hs and e.k[e.hs + 1] then local a, b = e.k[e.hs][1], e.k[e.hs + 1][1]; if it.t >= a and it.t < b then rt = (b - a) / math.max(0.3, AY.acik) end end
+                    it.t = it.t + dt * rt; if it.t >= e.k[#e.k][1] then it.play = nil; it.t = 0; it.cd = now + (e.q or 0.5) end end
+                elseif it.near and not M.pau then it.t = it.t + dt * (e.sv and AY.donme or 1) end
+                if e.u then   -- oyunun yonettigi parca
+                    local m = it.mt
+                    if m then
+                        m.t = math.min(m.s, m.t + dt); local f = m.t / m.s; if not m.lin then f = f * f * (3 - 2 * f) end
+                        it.mo = {m.f[1] + (m.g[1] - m.f[1]) * f, m.f[2] + (m.g[2] - m.f[2]) * f, m.f[3] + (m.g[3] - m.f[3]) * f, m.f[4] + (m.g[4] - m.f[4]) * f}
+                        if m.t >= m.s then it.mt = nil; if m.cb and not M.rest then task.spawn(m.cb) end end
+                    end
+                    local w = it.wt
+                    if w then w.t = math.min(w.s, w.t + dt); local f = w.t / w.s; it.wc = CFrame.new(w.a + (w.b.Position - w.a) * f) * w.b.Rotation; if w.t >= w.s then it.wt = nil; if w.cb and not M.rest then task.spawn(w.cb) end end end
+                    local o = it.mo
+                    if it.wc then C = it.wc elseif o then C = it.A * e.R * CFrame.new(o[1], o[2], o[3]) * CFrame.fromAxisAngle(Vector3.new(e.al[1], e.al[2], e.al[3]), math.rad(o[4])) * e.R:Inverse() else C = it.A end
+                else C = it.A * mot(e, it.t, it.am) end
+            end
+            local v, w = V0, V0
+            if it.go and it.lc and not M.rest and (it.play or it.near or e.u) then   -- gercek hiz: ustundekini tasir, carpani iter (sinirli)
+                v = (C.Position - it.lc.Position) * (1 / dt); if v.Magnitude > 70 then v = v.Unit * 70 end
+                if e.w and not e.c then w = (it.A.Rotation * Vector3.new(e.a[1], e.a[2], e.a[3]).Unit) * math.clamp(math.rad(e.w), -7, 7) end
+            end
+            it.lc = it.go and C or nil
+            local b = e.v
+            if b and G and M.me and it.go and M.on and not M.rest and not M.pau and it.near and (it.play or not it.Z) and (not b[8] or (it.t >= b[8] and it.t <= b[9])) then   -- kendi karakterime degdi mi
+                local l = e.R:Inverse() * (C:Inverse() * M.me.r.Position)
+                if math.abs(l.X - b[5]) < b[2] + 1 and math.abs(l.Y - b[6]) < b[3] + 2 and math.abs(l.Z - b[7]) < b[4] + 1 then pcall(G.temas, it, e, v, w, C) end
+            end
+            for _, u in ipairs(it.u or {}) do pcall(function() u[1].CFrame = C * u[2]; u[1].AssemblyLinearVelocity = v; u[1].AssemblyAngularVelocity = w end) end
+            end
+        end
+        if M.on and M.S.ch ~= LP.Character and hrpOf() and (not M.rs or now - M.rs > 3) then M.rs = now; task.spawn(mvSend, M.S) end   -- yeniden dogdun: kontrol tazelenir
+        if M.on and not M.rest and now - (M.wt or 0) > 4 then   -- bekci: tasiyicisi silinen parcaya yenisi takilir
+            M.wt = now
+            local l = {}
+            for _, it in ipairs(M.its) do if it.go then
+                local k = 0; for _, m in ipairs(it.cars) do if m.Parent then k = k + 1 end end
+                local al = false; for _, p in ipairs(it.P) do if p.pp.Parent then al = true break end end
+                if k == 0 and al and (it.rt or 0) < 3 then l[#l + 1] = it end
+            end end
+            if #l > 0 and not D.run and not A.busy and #A.queue == 0 and D.mvAgain then for _, it in ipairs(l) do it.rt = (it.rt or 0) + 1 end; task.spawn(D.mvAgain, M, l) end
+        end
+    end
+    local function mvEnd(M)
+        if M.hold then pcall(function() M.hold:Disconnect() end); M.hold = nil end
+        M.end_ = true; if M.G then M.G.son(); M.G = nil end
+        if D.mv == M then D.mv = nil end
+        guard(D.S, D.S ~= nil); draw()
+    end
+    -- its icindeki parcalari sahneye alir, tasiyicilarini takar, kontrolu alir, yerlerine yollar. Olmayanlar yerinde sabit kalir
+    local function slots(c, its, put0, up)
+        local W, H = c.zone.Size.X - 34, c.zone.Size.Z - 34
+        local left, bat = {unpack(its)}, {}
+        table.sort(left, function(a, b) return a.lo.X + a.lo.Z < b.lo.X + b.lo.Z end)
+        while #left > 0 do
+            local b = {l = {left[1]}, lo = left[1].lo, hi = left[1].hi}; local rest = {}
+            for i = 2, #left do
+                local it = left[i]
+                local lo = Vector3.new(math.min(b.lo.X, it.lo.X), math.min(b.lo.Y, it.lo.Y), math.min(b.lo.Z, it.lo.Z))
+                local hi = Vector3.new(math.max(b.hi.X, it.hi.X), math.max(b.hi.Y, it.hi.Y), math.max(b.hi.Z, it.hi.Z))
+                local yk = false   -- dogrudan kurulurken: birbirine 5 studdan yakin parcalar ayri bolgeye (tasiyici ikisine birden yapismasin)
+                if up then for _, q in ipairs(b.l) do if it.lo.X - 5 < q.hi.X and it.hi.X + 5 > q.lo.X and it.lo.Z - 5 < q.hi.Z and it.hi.Z + 5 > q.lo.Z and it.lo.Y - 5 < q.hi.Y and it.hi.Y + 5 > q.lo.Y then yk = true break end end end
+                if not yk and hi.X - lo.X <= W and hi.Z - lo.Z <= H then b.l[#b.l + 1] = it; b.lo, b.hi = lo, hi else rest[#rest + 1] = it end
+            end
+            bat[#bat + 1] = b; left = rest
+        end
+        local put = put0 or {}   -- sahnede dolu yerler
+        for _, b in ipairs(bat) do
+            local dx, dz, y = -(b.lo.X + b.hi.X) / 2, -(b.lo.Z + b.hi.Z) / 2, STAGE_Y + 4 + (up or 0) - b.lo.Y
+            for _ = 1, 60 do
+                local hit = false
+                for _, it in ipairs(b.l) do
+                    for _, o in ipairs(put) do
+                        if it.lo.X + dx - 5 < o[2].X and it.hi.X + dx + 5 > o[1].X and it.lo.Z + dz - 5 < o[2].Z and it.hi.Z + dz + 5 > o[1].Z and it.lo.Y + y - 5 < o[2].Y and it.hi.Y + y + 5 > o[1].Y then hit = true break end
+                    end
+                    if hit then break end
+                end
+                if not hit then break end
+                y = y + 24
+            end
+            b.sh = c.zone.CFrame:VectorToWorldSpace(Vector3.new(dx, y, dz))
+            for _, it in ipairs(b.l) do it.sh = b.sh; put[#put + 1] = {it.lo + Vector3.new(dx, y, dz), it.hi + Vector3.new(dx, y, dz)} end
+        end
+        return bat, put
+    end
+    D.mvSlots = slots
+    local function mvTake(M, its)
+        local c, S, t0 = M.S.c, M.S, os.clock()
+        local tRF = rfOf("TrowelTool", "OperationRF"); if not (tRF and S.pRF) then return "Araclar eksik" end
+        local n0 = #its
+        -- bolge bolge: birbirine gore yerleri korunur, her bolge TEK istek
+        local hep, stg, ayr = its, {}, {}
+        for _, it in ipairs(its) do if it.stg then stg[#stg + 1] = it else ayr[#ayr + 1] = it end end
+        its = ayr
+        for _, it in ipairs(its) do
+            local ms = {}; for i, p in ipairs(it.P) do ms[i] = p.m end
+            local cf, sz = groupAABB(ms); local l = c.zone.CFrame:PointToObjectSpace(cf.Position)
+            local q = c.zone.CFrame:VectorToObjectSpace(Vector3.new(sz.X, 0, sz.Z))
+            it.lo = Vector3.new(l.X - math.abs(q.X) / 2, l.Y - sz.Y / 2, l.Z - math.abs(q.Z) / 2); it.hi = Vector3.new(l.X + math.abs(q.X) / 2, l.Y + sz.Y / 2, l.Z + math.abs(q.Z) / 2)
+        end
+        local dolu = {}   -- dogrudan sahnede kurulanlar yer tutar
+        for _, it in ipairs(stg) do local q = c.zone.CFrame:VectorToObjectSpace(it.sh); dolu[#dolu + 1] = {it.lo + q, it.hi + q} end
+        local bat = slots(c, its, dolu)
+        its = hep
+        local function at(it) for _, p in ipairs(it.P) do if not p.pp.Parent or (p.pp.Position - p.cf.Position - it.sh).Magnitude > 1.5 then return false end end return true end
+        local function dropIt(l, w)   -- olmayan parca yerine geri gider, sabit kalir
+            local no = {}
+            for _, it in ipairs(l) do
+                no[it] = true; it.go = nil
+                anch(it.P, true, S)
+                local d = {}; for _, m in ipairs(it.cars or {}) do if m.Parent then d[#d + 1] = m end; S.isCar[m] = nil; for i, k in ipairs(S.cars) do if k == m then table.remove(S.cars, i) break end end end
+                if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, d) end
+                it.cars = {}
+                for _, p in ipairs(it.P) do S.byM[p.m] = nil; local te = trackedBy[p.m]; if te then te.paused = false end end
+                repair(S, it.P, function(p) return p.cf end)
+            end
+            for i = #its, 1, -1 do if no[its[i]] then table.remove(its, i) end end
+            for i = #M.its, 1, -1 do if no[M.its[i]] then table.remove(M.its, i) end end
+            for i = #S.P, 1, -1 do if no[S.P[i].it] then table.remove(S.P, i) end end
+            M.ru = true; S.left = S.left + #l
+            log(string.format("HAREKET | %d parca sabit kaldi: %s", #l, w))
+        end
+        ensure("TrowelTool")
+        local nreq = 0
+        local function move(l, sh)
+            local ms, r = {}, l[1].P[1]
+            for _, it in ipairs(l) do for _, p in ipairs(it.P) do ms[#ms + 1] = p.m end end
+            local fin; nreq = nreq + 1
+            task.spawn(function() pcall(function() tRF:InvokeServer(ms, r.pp.CFrame, r.cf + sh, "Move") end); fin = true end)
+            waitFor(function() if not fin then return false end for _, it in ipairs(l) do if not at(it) then return false end end return true end, 1.2 + #ms * 0.004)
+        end
+        for i, b in ipairs(bat) do
+            if D.halt then break end
+            GENV.SPRB_NOTE = string.format(" %d/%d", i, #bat)
+            move(b.l, b.sh)
+        end
+        for _ = 1, 3 do   -- gelmeyenler tek tek, sirayla
+            local l = {}; for _, it in ipairs(its) do if not at(it) then l[#l + 1] = it end end
+            if #l == 0 or D.halt then break end
+            for _, it in ipairs(l) do if D.halt then break end move({it}, it.sh) end
+        end
+        GENV.SPRB_NOTE = nil
+        do local l = {}; for _, it in ipairs(its) do if not at(it) then l[#l + 1] = it end end if #l > 0 then dropIt(l, "arsaya alinamadi") end end
+        local nb = 0; for _, it in ipairs(its) do nb = nb + #it.P end
+        log(string.format("HAREKET | %s | sahnede %d/%d parca (%d blok) | %d bolge, %d istek | %.1f sn", M.nm, #its, n0, nb, #bat, nreq, os.clock() - t0))
+        if D.halt then dropIt({unpack(its)}, "durduruldu") end
+        if #its == 0 then return "Parcalar alinamadi" end
+        -- tasiyicilar: parca basina 2 (ikincisi yedek)
+        local mine = {}; for _, it in ipairs(its) do mine[it] = true; it.cars = {} end
+        local pool = {}; S.used = 0
+        for _, e in ipairs(GENV.SPRB_POOL()) do for _ = 1, math.min(e.free, 1200) do pool[#pool + 1] = e end end
+        local function grp() local r = {}; for _, g in ipairs(groups(S)) do if g.P[1] and mine[g.P[1].it] then r[#r + 1] = g end end return r end
+        local function carsOf() for _, it in ipairs(its) do it.cars = {} end; local no = false; for _, g in ipairs(grp()) do if g.car then for _, m in ipairs(g.cars) do table.insert(g.P[1].it.cars, m) end else no = true end end return not no end
+        local function putAll(need)
+            for s0 = 1, #need, 60 do if D.halt then return end local n = {}; for k = s0, math.min(s0 + 59, #need) do n[#n + 1] = need[k] end; putCars(S, pool, n) end
+            waitFor(carsOf, 1.2)
+        end
+        for round = 1, 4 do
+            local need = {}
+            for _, g in ipairs(grp()) do
+                local want = round >= 3 and 1 or 2
+                if #g.cars < want and (round ~= 1 or not g.car) and pool[S.used + #need + 1] then local h = pick(S, g, pool[S.used + #need + 1]); if h then need[#need + 1] = {g = g, h = h} end end
+            end
+            if D.halt or (#need == 0 and round > 1) then break end
+            putAll(need)
+        end
+        carsOf()
+        do   -- hicbir parcaya yapismayan tasiyici silinir
+            local ok = {}; for _, it in ipairs(M.its) do for _, m in ipairs(it.cars or {}) do ok[m] = true end end; for _, it in ipairs(its) do for _, m in ipairs(it.cars) do ok[m] = true end end
+            local d, k = {}, {}
+            for _, m in ipairs(S.cars) do if ok[m] then k[#k + 1] = m elseif m.Parent then d[#d + 1] = m; S.isCar[m] = nil end end
+            S.cars = k; if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, d) end
+        end
+        do
+            local bad, ok, gr = {}, {}, grp()
+            for _, g in ipairs(gr) do if g.car then ok[g.P[1].it] = true end end
+            local sil, no = {}, {}
+            for _, g in ipairs(gr) do if not g.car then
+                if ok[g.P[1].it] then for _, p in ipairs(g.P) do no[p] = true; S.byM[p.m] = nil; sil[#sil + 1] = p.m end   -- kopuk kucuk parca: geri kalani calisir
+                else bad[g.P[1].it] = true end
+            end end
+            if #sil > 0 then
+                local t = {}; for _, m in ipairs(sil) do t[m.Name] = (t[m.Name] or 0) + 1 end; local s = {}; for k, n in pairs(t) do s[#s + 1] = k .. " " .. n end
+                log("HAREKET | parcasina yapismayan " .. #sil .. " blok silindi: " .. table.concat(s, ", "))
+                for _, it in ipairs(its) do for i = #it.P, 1, -1 do if no[it.P[i]] then table.remove(it.P, i) end end end
+                for i = #S.P, 1, -1 do if no[S.P[i]] then table.remove(S.P, i) end end
+                ensure("DeleteTool"); GENV.SPRB_V2.delete(c, sil)
+            end
+            local l = {}; for it in pairs(bad) do l[#l + 1] = it end
+            if #l > 0 then dropIt(l, "tasiyici baglanmadi") end
+        end
+        if D.halt then dropIt({unpack(its)}, "durduruldu") end
+        if #its == 0 then return "Tasiyici baglanmadi" end
+        local nc = {}; for _, it in ipairs(its) do for _, m in ipairs(it.cars) do nc[#nc + 1] = m end end
+        pcall(GENV.SPRB_HIDECAR, nc, S.pRF)
+        do local cc = {}; for _, m in ipairs(nc) do local pp = m:FindFirstChild("PPart"); if pp and pp.CanCollide and not m.Name:find("Wheel") then cc[#cc + 1] = m end end; if #cc > 0 then coll(S, cc); task.wait(0.4) end end
+        for _, it in ipairs(its) do
+            local F = it.A + it.sh; it.rel = {}
+            for _, p in ipairs(it.P) do for _, q in ipairs(p.m:GetDescendants()) do if q:IsA("BasePart") then it.rel[q] = F:ToObjectSpace(q.CFrame) end end end
+            for _, m in ipairs(it.cars) do for _, q in ipairs(m:GetDescendants()) do if q:IsA("BasePart") then it.rel[q] = F:ToObjectSpace(q.CFrame); pcall(function() q.CanCollide = false; q.CanTouch = false end) end end end
+            it.go = nil; it.lc = nil; it.play = nil; it.am = nil; it.t = it.t or 0; it.chk = true; it.dev = 0
+            local has = false; for _, o in ipairs(M.its) do if o == it then has = true end end
+            if not has then M.its[#M.its + 1] = it end
+        end
+        guard(D.S, D.S ~= nil); M.ru = true
+        pcall(function() sethiddenproperty(LP, "SimulationRadius", 1e9); sethiddenproperty(LP, "MaximumSimulationRadius", 1e9) end)
+        if not M.hold then M.hold = RunS.Heartbeat:Connect(function(dt) local k, e = pcall(mvStep, M, dt); if not k and not M.err then M.err = true; log("HAREKET HATASI: " .. tostring(e)) end end) end
+        local P = {}; for _, it in ipairs(its) do for _, p in ipairs(it.P) do P[#P + 1] = p end end
+        local rel = anch(P, false, S); S.free = true; M.ru = true
+        local function bad() local r = {}; for _, it in ipairs(its) do local k = false; for _, m in ipairs(it.cars) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp and own(pp) ~= false then k = true end end if not k and own(it.P[1].pp) == false then r[#r + 1] = it end end return r end
+        for try = 1, 3 do mvSend(S, try > 1 and bad() or its); task.wait(0.15); waitFor(function() return D.halt or #bad() == 0 end, 2); if #bad() == 0 or D.halt then break end end
+        local b, d = bad(), {}
+        for _, it in ipairs(b) do local r = it.P[1].pp; if it.dev >= 0.3 or (r.AssemblyRootPart or r).Anchored then d[#d + 1] = it end end
+        if #d > 0 then dropIt(d, "kontrol alinamadi") end
+        local n2 = 0; for _, it in ipairs(its) do if #it.cars > 1 then n2 = n2 + 1 end end
+        log(string.format("HAREKET | %s | %d/%d parca hazir, %d tasiyici (%d parcada 2), sahibi gorunmeyen %d, serbest %s | %.1f sn", M.nm, #its, n0, #nc, n2, #b - #d, tostring(rel), os.clock() - t0))
+        if #its == 0 then return "Kontrol alinamadi" end
+        for _, it in ipairs(its) do it.go = true; it.stg = nil; it.lc = nil end
+        M.ru = true
+    end
+    -- it.stg: parca zaten sahnede (it.sh kadar kaymis) | o.oyun, o.W: labirent
+    D.mvStart = function(ad, nm, its, o)
+        o = o or {}
+        if D.mv then notify(L("\u{00D6}nce di\u{011F}er haritan\u{0131}n hareketini durdur", "Stop the other map first", "Para el otro mapa")) return false end
+        if D.S then notify(L("Hareket i\u{00E7}in \u{00F6}nce s\u{00FC}rmeyi durdur, sonra HAREKET'e bas", "Stop driving first, then press MOTION", "Para de conducir primero")) return false end
+        if not begin() then return false end
+        notify(L("Hareketli par\u{00E7}alar haz\u{0131}rlan\u{0131}yor...", "Preparing moving parts...", "Preparando partes..."))
+        local h0, t0 = hand(), os.clock()
+        local M = {ad = ad, nm = nm, its = {}}
+        local n0 = #its
+        local ok, res = pcall(function()
+            local c = v2Ctx(); if not c or not GENV.SPRB_V2 then return "Arsa yok" end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            local S = {c = c, P = {}, byM = {}, cars = {}, isCar = {}, rel = {}, touch = {}, tried = {}, left = 0, yaw = 0, t0 = t0, used = 0, few = 2, mvs = true}
+            M.S = S; S.pRF = rfOf("PropertiesTool", "SetPropertieRF")
+            M.ham = {}; for _, it in ipairs(its) do if it.k then M.ham[it.k] = it.ms end end
+            for _, it in ipairs(its) do
+                it.P = {}; it.rel = {}; it.t = 0
+                for _, m in ipairs(it.ms) do if m.Parent and m:FindFirstChild("PPart") then local p = {m = m, pp = m.PPart, cf = it.ev and it.ev[m] or m.PPart.CFrame, it = it}; it.P[#it.P + 1] = p; S.P[#S.P + 1] = p; S.byM[m] = p; local te = trackedBy[m]; if te then te.paused = true end end end
+            end
+            for i = #its, 1, -1 do if #its[i].P == 0 then table.remove(its, i) end end
+            if #its == 0 then return "Hareketli parca yok" end
+            D.mv = M; guard(nil, false)
+            local e = mvTake(M, its); if e then return e end
+            if o.oyun then local k, g = pcall(oyunKur, M, o.oyun, o.W); if k then M.G = g else log("OYUN HATASI (kurma): " .. tostring(g)) end end
+            M.on = true; M.wt = os.clock()
+        end)
+        GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        local err = not ok and tostring(res) or res
+        if err then log("HAREKET | baslamadi: " .. tostring(err)); notify(L("Hareket ba\u{015F}lamad\u{0131}: ", "Motion failed: ", "Sin movimiento: ") .. tostring(err)); if M.S then pcall(function() if M.S.free then anch(M.S.P, true, M.S) end if M.hold then M.hold:Disconnect(); M.hold = nil end delCars(M.S); repair(M.S, M.S.P, function(p) return p.cf end) end) end mvEnd(M) end
+        park(h0); finish(); draw()
+        if not err then notify(L("Hareket ba\u{015F}lad\u{0131}: ", "Motion on: ", "Movimiento: ") .. #M.its .. " / " .. n0 .. L(" par\u{00E7}a", " parts", " partes")) end
+        return not err
+    end
+    D.mvAgain = function(M, l)   -- tasiyicisi silinenler: sabitle, yeniden al
+        if D.mv ~= M or not begin() then return end
+        local h0 = hand()
+        local ok, e = pcall(function()
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            for _, it in ipairs(l) do it.go = nil; it.stg = nil; it.u = {}; it.rel = {}; it.chk = nil; for i, o in ipairs(M.its) do if o == it then table.remove(M.its, i) break end end anch(it.P, true, M.S); for _, p in ipairs(it.P) do M.S.tried[p] = nil end end
+            log("HAREKET | tasiyicisi kaybolan " .. #l .. " parca yeniden aliniyor")
+            local r = mvTake(M, l); if r then log("HAREKET | yeniden alinamadi: " .. r) end
+        end)
+        GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        if not ok then log("HAREKET HATASI (yenile): " .. tostring(e)) end
+        park(h0); finish(); draw()
+    end
+    D.mvPause = function()
+        local M = D.mv; if not M or not M.on then return end
+        M.pau = not M.pau or nil
+        if M.pau and M.G and M.G.elr and M.G.elr ~= "san" then M.G.elr = "ev" end
+        log("HAREKET | " .. M.nm .. (M.pau and " | duraklatildi" or " | devam")); draw()
+    end
+    D.mvStop = function(kill)   -- kill: bloklar silinecek, sabitlemeye gerek yok
+        local M = D.mv; if not M then return true end
+        if not M.on then D.halt = true return false end
+        if kill then mvEnd(M); local l = {}; for _, m in ipairs(M.S.cars) do if m.Parent then l[#l + 1] = m end end if #l > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(M.S.c, l) end return true end
+        if D.S then notify(L("\u{00D6}nce s\u{00FC}rmeyi durdur", "Stop driving first", "Para de conducir")) return false end
+        if not begin() then return false end
+        local h0, S = hand(), M.S
+        local ok, e = pcall(function()
+            if not A.busy then GENV.SPRB_TOOLUP() end
+            M.rest = true; task.wait(0.7)
+            local k = false
+            for _ = 1, 4 do   -- tek tek bak: anchor'i acik kalan tekrar sabitlenir
+                k = anch(S.P, true, S); task.wait(0.35)
+                local o = 0; for _, p in ipairs(S.P) do if p.pp.Parent and not p.pp.Anchored then o = o + 1 end end
+                if o == 0 then break end
+                log("HAREKET | anchor acik kalan " .. o .. " blok, tekrar")
+            end
+            if M.hold then M.hold:Disconnect(); M.hold = nil end
+            delCars(S); task.wait(0.3)
+            local bad = {}
+            for _, p in ipairs(S.P) do if p.pp.Parent then if (p.pp.Position - p.cf.Position).Magnitude > 1.5 or not p.pp.Anchored then bad[#bad + 1] = p end local te = trackedBy[p.m]; if te then te.paused = false end end end
+            repair(S, bad, function(p) return p.cf end)
+            log(string.format("HAREKET | %s durdu | %d blok sabit, %d yerine gonderiliyor | tetiklenen tuzak %d%s", M.nm, #S.P - #bad, #bad, M.hit or 0, k and "" or " | cevap eksik"))
+        end)
+        if not ok then log("HAREKET HATASI (dur): " .. tostring(e)) end
+        mvEnd(M); park(h0); finish(); draw()
+        notify(L("Hareket durdu", "Motion stopped", "Movimiento parado"))
+        return ok
+    end
+end
+return true
+-- SON Labirent
