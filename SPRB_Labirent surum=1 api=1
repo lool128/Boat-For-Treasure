@@ -1,4 +1,4 @@
--- SPRB_Labirent surum=2 api=1
+-- SPRB_Labirent surum=3 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -1596,10 +1596,10 @@ do
         for round = 1, 4 do
             local need = {}
             for _, g in ipairs(grp()) do
-                local want = round >= 3 and 1 or 2
+                local want = (round >= 3 or round == 1 and #its * 2 > #pool) and 1 or 2   -- servo azsa once herkese 1, artan ikinciye
                 if #g.cars < want and (round ~= 1 or not g.car) and pool[S.used + #need + 1] then local h = pick(S, g, pool[S.used + #need + 1]); if h then need[#need + 1] = {g = g, h = h} end end
             end
-            if D.halt or (#need == 0 and round > 1) then break end
+            if D.halt or (#need == 0 and round > 1 and not (round == 2 and #its * 2 > #pool)) then break end
             putAll(need)
         end
         carsOf()
