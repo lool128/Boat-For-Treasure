@@ -1,4 +1,4 @@
-{"format":"SPRB_LISTE_v1","surum":13,"yapilar":[
+{"format":"SPRB_LISTE_v1","surum":15,"yapilar":[
 {"ad":"ufo","baslik":"UFO","tip":"surus","v":1,"n":18},
 {"ad":"helikopter","baslik":"Helikopter","tip":"surus","v":1,"n":18},
 {"ad":"kara_delik","baslik":"Kara Delik","tip":"surus","v":1,"n":28},
@@ -37,5 +37,8 @@
 {"ad":"kule_t10","baslik":"Kule parkuru","tip":"disari","grup":"Kule parkuru","hal":"NORMAL","uret":"t10"},
 {"ad":"kule_t20","baslik":"Kule parkuru","tip":"disari","grup":"Kule parkuru","hal":"DEVASA","uret":"t20"},
 {"ad":"satranc","baslik":"Satranç","tip":"disari","mod":"Satranc","uret":"satranc","n":1110,"h":36},
-{"ad":"gizli","baslik":"??? GİZLİ YAPI","tip":"disari","mod":"Gizli","uret":"gizli","n":11760,"h":54}
+{"ad":"gizli","baslik":"??? GİZLİ YAPI","tip":"disari","mod":"Gizli","uret":"gizli","n":11760,"h":54},
+{"ad":"kraken","baslik":"Kraken Fırtınası","tip":"disari","mod":"Kraken","uret":"kraken","n":5990,"h":68},
+{"ad":"gizli2","baslik":"??? GİZLİ YAPI 2","tip":"disari","mod":"Gizli2","uret":"gizli2","n":13080,"h":40},
+{"ad":"gizli3","baslik":"??? GİZLİ YAPI 3","tip":"disari","mod":"Gizli3","uret":"gizli3","n":6480,"h":39}
 ]}

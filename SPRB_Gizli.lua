@@ -1,4 +1,4 @@
--- SPRB_Gizli surum=2 api=1
+-- SPRB_Gizli surum=3 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -196,7 +196,7 @@ do
         in_(CFrame.new(0, TY + 84, 0) * RY(24) * RZ(62), function() for i = 0, 16 do local b = -2 + i * 0.25; local w = 10.5 * cos((i - 8) / 8 * 1.5) ^ 0.8; Y.add(sin(b) * -(20 - w * 0.5), cos(b) * (20 - w * 0.5), 0, 5.8, 0.8 + w, 2.4 + w * 0.36, i % 2 == 0 and {255, 242, 200} or {255, 232, 170}, RZ(math.deg(b)), {n = NE}) end end)   -- hilal
         for i = 0, 3 do local a = i * pi / 2 + pi / 8; kir(pol(a, 14, TY + 60), pol(a, 3, TY + 64.5), 1.2, 1.2, ALT) end
         do local g = V3(0, TY + 30, 0); local k = don(g, {r = 700, w = 26, a = {0, 1, 0}, e = {0, 1.4, 0}, s = 5}); P.gun = k
-            for i = 0, 2 do Y.add(g.X, g.Y, g.Z, 7, 7, 7, i == 1 and {255, 250, 220} or {255, 200, 80}, RX(i * 30) * RZ(i * 30 + 15), {k = k, n = NE}) end; for i = 0, 5 do local a = i * pi / 3; Y.add(sin(a) * 6.6, g.Y, cos(a) * 6.6, 1.2, 1.2, 5, ALT, RY(i * 60), {k = k}) end
+            for i = 0, 2 do Y.add(g.X, g.Y, g.Z, 5.6, 5.6, 5.6, i == 1 and {255, 250, 220} or {255, 200, 80}, RX(i * 30) * RZ(i * 30 + 15), {k = k, n = NE}) end; for i = 0, 5 do local a = i * pi / 3; Y.add(sin(a) * 6.6, g.Y, cos(a) * 6.6, 1.2, 1.2, 5, ALT, RY(i * 60), {k = k}) end
             for i, e in ipairs({{13, 2.6, {214, 150, 110}, 44, 6}, {18, 3.6, {90, 200, 220}, -31, 10}, {23.4, 3, {230, 90, 70}, 24, 14}, {28.6, 4.8, {220, 180, 120}, -17, 9}, {33.4, 3.4, {130, 120, 250}, 13, 16}}) do
                 local a = i * 1.9; local k1 = don(g, {r = 700, w = e[4], a = {sin(i) * 0.14, 1, cos(i * 2) * 0.14}}); local v = pol(a, e[1], g.Y - 8 + (i % 2) * 9)
                 for q = 0, 2 do Y.add(v.X, v.Y, v.Z, e[2] * 1.4, e[2] * 1.4, e[2] * 1.4, ton(e[3], 1 - q * 0.12), RX(q * 45) * RZ(q * 30), {k = k1}) end; if i == 4 or i == 2 then for q = 0, 3 do Y.add(v.X, v.Y, v.Z, e[2] * 3.2, 0.4, e[2] * 1.3, ALT, RZ(18) * RY(q * 45), {k = k1}) end end end end
@@ -276,7 +276,7 @@ do
             for j = 0, 2 do local p; for i = 0, 16 do local t = i / 16; local a = pi * 1.5 + (t - 0.5) * 1.25; local q = pol(a, 236 + j * 24 + sin(t * 9 + j) * 12, 226 + j * 26 + sin(t * 7 + j * 2) * 12); if p then kir(p, q, 0.6, 20 + sin(t * 5) * 7, ({{90, 255, 190}, {110, 210, 255}, {200, 130, 255}})[j + 1], {n = i % 2 == 0 and GL or nil, tr = 0.55, cc = 0}) end; p = q end end end   -- kutup isigi
         -- ===== 9) atesbocekleri + son: yukselen kristaller =====
         for i = 1, 14 do local a, r = i * 2.4, 56 + (i * 37) % 108; local y = 20 + (i * 29) % 78; local v = pol(a, r, y); local k = don(V3(0, y, 0), {r = 700, w = (i % 2 == 0 and 1 or -1) * (5 + i % 4 * 2), a = {0, 1, 0}, e = {0, 6, 0}, s = 5 + i % 3}); Y.add(v.X, v.Y, v.Z, 1.6, 1.6, 1.6, i % 2 == 0 and {255, 240, 120} or ISIK, RX(45) * RZ(45), {k = k, n = NE, cc = 0}); P.ates[#P.ates + 1] = k end
-        for i = 0, 7 do local a = i * pi / 4 + pi / 8; local p = pol(a, 60, -21); local k = Y.har(p.X, p.Y, p.Z, {u = 1, r = 900}); P.kris[#P.kris + 1] = {k = k, a = a}; local c = RUN[i % 7 + 1]; Y.add(p.X, p.Y, p.Z, 4.6, 11, 4.6, c, RY(45), {k = k, n = NE}); Y.add(p.X, p.Y + 7.4, p.Z, 2.8, 5, 2.8, c, RY(45), {k = k, n = NE}); Y.add(p.X, p.Y - 7.4, p.Z, 2.8, 5, 2.8, c, RY(45), {k = k, n = NE}); Y.add(p.X, p.Y, p.Z, 6, 1, 6, ALT, RY(45), {k = k}) end
+        for i = 0, 7 do local a = i * pi / 4 + pi / 8; local p = pol(a, 60, -21); local k = Y.har(p.X, p.Y, p.Z, {u = 1, r = 900}); P.kris[#P.kris + 1] = {k = k, a = a}; local c = RUN[i % 7 + 1]; Y.add(p.X, p.Y, p.Z, 3.2, 11, 3.2, c, RY(45), {k = k, n = NE}); Y.add(p.X, p.Y + 7.4, p.Z, 2.1, 5, 2.1, c, RY(45), {k = k, n = NE}); Y.add(p.X, p.Y - 7.4, p.Z, 2.1, 5, 2.1, c, RY(45), {k = k, n = NE}); Y.add(p.X, p.Y, p.Z, 6, 1, 6, ALT, RY(45), {k = k}) end
         for k, h in ipairs(Y.h) do P.rest[k] = h.p end
         local g = MC[1]; P.gir = {0, g.Y + 3, g.Z + 50}
         return {blocks = Y.b, har = Y.h, gir = P.gir, oyun = P}
