@@ -1748,7 +1748,7 @@ GENV.SPRB_STAGECLEAN = function()
     if not (zone and r and r ~= WS and drf) then return 0 end
     local k = 0
     for _, m in ipairs(r:GetChildren()) do
-        local pv = not (GENV.SPRB_SURM and GENV.SPRB_SURM[m]) and pivotPos(m)
+        local pv = not (GENV.SPRB_SURM and GENV.SPRB_SURM[m]) and not m:GetAttribute("SPRBBekle") and not m:GetAttribute("SPRBYapi") and pivotPos(m)   -- yapinin kendi parcasi silinmez
         local l = pv and zone.CFrame:PointToObjectSpace(pv)
         if l and l.Y > STAGE_Y - 10 and math.abs(l.X) < zone.Size.X / 2 + 20 and math.abs(l.Z) < zone.Size.Z / 2 + 20 then
             if k == 0 then ensure("DeleteTool") end
@@ -1938,6 +1938,7 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
     local kal = (#queue + 1) / math.max(1, bn); for _, t in pairs(top) do kal = math.max(kal, t) end   -- en az bu kadar tur kaldi
     for _, j in ipairs(queue) do local m = j._recSt == st and top[j.name] or 0; j._on = (j._on >= kal * 0.45 and j._on > 1) and 1000 + j._on or m end   -- kume artik beklemez
     local list, sv, iz, av, al, rg = {}, 0, {}, {}, {}, {}
+    local nyak, yakl = 0, {}
     local agr, agB = {}, true   -- agir blok (eldeki malzemenin %2'sinden cok): bir turda en cok %60'ini yer, kucuklere yer kalir
     local function ek(j)
         local k, kv = 1, 0
@@ -1952,7 +1953,12 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
             if agB then local e = tonumber(ownedOf(j.name)) or 0; if kv > e * 0.02 then if (agr[j.name] or 0) > 0 and agr[j.name] + kv > e * 0.6 then return false end; j._agk = kv end end
         end
         local p = j.worldCF.Position; local x, y, z = math.floor(p.X / 4), math.floor(p.Y / 4), math.floor(p.Z / 4)
-        if #list > 0 then for a = -1, 1 do for b = -1, 1 do for c = -1, 1 do local h = iz[(x + a) .. "," .. (y + b) .. "," .. (z + c)]; if h then for _, o in ipairs(h) do if (o - p).Magnitude < 3.5 then return false end end end end end end end
+        local yak = false
+        if #list > 0 and not GENV.SPRB_ICOK then for a = -1, 1 do for b = -1, 1 do for c = -1, 1 do local h = iz[(x + a) .. "," .. (y + b) .. "," .. (z + c)]; if h then for _, o in ipairs(h) do if (o - p).Magnitude < 3.5 then yak = true end end end end end end end
+        if yak then
+            if not (GENV.SPRB_PIPE and GENV.SPRB_ICOK == nil and nyak < 30) then return false end
+            nyak = nyak + 1; yakl[#yakl + 1] = j   -- DENEME: carpisma sunucuda kapali, ayni turda gitsin
+        end
         local h = x .. "," .. y .. "," .. z; iz[h] = iz[h] or {}; table.insert(iz[h], p)
         if av[j.name] then av[j.name] = av[j.name] - 1 end; if rg[j.name] then rg[j.name] = rg[j.name] - kv end
         if j._agk then agr[j.name] = (agr[j.name] or 0) + j._agk; j._agk = nil end
@@ -1975,7 +1981,8 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
     for _, e in ipairs(adn) do if #list >= bn then break end ek(e[1]) end
     agB = false; if #list < bn * 0.5 then for _, e in ipairs(adn) do if #list >= bn then break end if not al[e[1]] then ek(e[1]) end end end
     if GENV.SPRB_PMIN and #list < GENV.SPRB_PMIN then for _, j in ipairs(list) do j._agk = nil end st._sn = nil return nil end   -- az cikti: onceki tur bitsin
-    for _, j in ipairs(list) do j._git = true; j._agk = nil end
+    for _, j in ipairs(list) do j._git = true; j._agk = nil; j._icd = nil end
+    for _, j in ipairs(yakl) do j._icd = true end
     pcall(function()   -- LOG: malzeme durumu; tur kucukse sebebi
         local ad, iste = {}, {}
         for _, j in ipairs(list) do if not iste[j.name] then ad[#ad + 1] = j.name; iste[j.name] = 0 end iste[j.name] = iste[j.name] + hc(j) end
@@ -2728,7 +2735,7 @@ GENV.SPRB_Batch = function(jobs, P)
             log(string.format("  TOPLU: %d blok boyandi (%d istek)", #pairsL, math.ceil(#pairsL / 2000)))
         end
     end
-    if C.sl then
+    if C.sl and not (jobs[1] and jobs[1]._recSt and not jobs[1].existing) then
         T.stageMove(jobs, zone, C, bad); rest()
         if n == 0 then
             if #fails > 0 then ensure("DeleteTool") end
@@ -2918,7 +2925,7 @@ GENV.SPRB_Batch = function(jobs, P)
             j._scf = j.pp.CFrame; j._ph = nil; j._lt = nil; j._kl = nil; j._sil = nil; j._gr = nil; j._ic = nil
             if not gec_[j] then
                 local p, dolu = j.worldCF.Position, {}
-                hc(p, function(o) if (o.worldCF.Position - p).Magnitude < 3.5 then dolu[o._gr] = true; if not o._ic then o._ic = true; nIc = nIc + 1 end j._ic = true end end)
+                hc(p, function(o) if not (GENV.SPRB_ICOK or j._icd or o._icd) and (o.worldCF.Position - p).Magnitude < 3.5 then dolu[o._gr] = true; if not o._ic then o._ic = true; nIc = nIc + 1 end j._ic = true end end)
                 if j._ic then nIc = nIc + 1 end
                 local g = (i - 1) % G + 1
                 if dolu[g] then g = nil; for k = 1, #alt do if not dolu[k] and (not g or #alt[k] < #alt[g]) then g = k end end
@@ -2993,7 +3000,7 @@ GENV.SPRB_Batch = function(jobs, P)
             return #en
         end
         local function cekilen(l) local r, now = {}, os.clock(); for _, j in ipairs(l) do if j._lt and now - j._lt < 0.5 then r[#r + 1] = j end end return r end
-        local nTek = 0
+        local nTek, YB, YK = 0, {}, 0
         local function dur(l, mn, mx)   -- mn kadar bekle; sonra son 0.5 sn hic cekilme olmayana kadar (uzarsa istek bir kez yenilenir)
             local t1 = os.clock()
             task.wait(mn)
@@ -3003,7 +3010,8 @@ GENV.SPRB_Batch = function(jobs, P)
                 if #c == 0 then break end
                 if #c < az then az = #c; azT = os.clock() end
                 if os.clock() - t1 > 4.5 and os.clock() - azT > 2 then break end   -- azalmiyor: bosuna bekleme
-                if not yin and os.clock() - t1 > 2.5 then yin = true; nTek = nTek + #c; iste(c) end   -- en fazla BIR kez: cok istek sunucunun sirasini tikar
+                if (not yin and os.clock() - t1 > 1.3 and os.clock() - azT > 0.45) or (not yin and os.clock() - t1 > 2.5) or (yin and yin ~= 0 and os.clock() - yin > 2 and os.clock() - azT > 1) then if yin then yin = 0 else yin = os.clock() end
+                    if #c > 0 then YB[#YB + 1] = string.format("%.1f sn %d/%d", os.clock() - t1, #c, #l); for _, j in ipairs(c) do local z = j.pp.Size; if math.max(z.X, z.Y, z.Z) < 3 then YK = YK + 1 end end end nTek = nTek + #c; iste(c) end   -- en fazla IKI kez: cok istek sunucunun sirasini tikar
                 task.wait(0.05)
             end
             return os.clock() - t1
@@ -3064,6 +3072,7 @@ GENV.SPRB_Batch = function(jobs, P)
         end
         waitFor(function() return bekle == 0 end, 60)
         log(string.format("  TASIMA | %d blok, %d grup, %d istek | yinelenen istek %d | kilitlenmeyip sonraki tura kalan %d | en uzun bekleme sahnede %.1f, hedefte %.1f | %.2f sn", #live, G, nEn, nTek, nLate, w1, w2, os.clock() - t0))
+        if #YB > 0 then log(string.format("  TEKRAR ISTEK | %s | bunlarin %d'i 3 studdan kucuk blok", table.concat(YB, ", "), YK)) end
         if GENV.SPRB_TAKN > 8 then log(string.format("  FPS DUSUK | bu turda %d kare 55 ms'den uzun surdu", GENV.SPRB_TAKN)) end
     else
     if P then GENV.SPRB_H.tasiBekle(P) end
@@ -8641,6 +8650,12 @@ GENV.SPRB_HATON = GENV.SPRB_HATON ~= false
             for _, j in ipairs(c.okL or {}) do c.ok[j] = true; doneCount += 1; if GENV.SPRB_UADD then GENV.SPRB_UADD(j) end GENV.SPRB_OLDOK(j); st.done += 1; if j.ghost then pcall(function() j.ghost:Destroy() end) end end
             if #(c.okL or {}) > 0 then GENV.SPRB_REQTRY = nil end
             c.koru = (not alive()) or GENV.SPRB_SERVOSTOP
+            do   -- ayni nokta denemesi / takibi
+                local n, k, m = 0, 0, 0
+                for _, j in ipairs(c.list) do local kt = not c.ok[j] and (j._gec or 0) > 0; if j._icd then n = n + 1; if kt or not c.ok[j] then k = k + 1 end end if kt and j._km then m = m + 1 end end
+                if GENV.SPRB_ICOK == nil and n >= 4 and not c.koru then GENV.SPRB_ICOK = k <= n * 0.1; log(string.format("AYNI NOKTA DENEMESI | %d blok digerleriyle ayni yere ayni turda gitti, %d dustu -> %s", n, k, GENV.SPRB_ICOK and "bundan sonra beklemeden gider" or "eskisi gibi ayri turlarda"))
+                elseif GENV.SPRB_ICOK and m >= 6 and m > #c.list * 0.1 then GENV.SPRB_ICOK = false; log(string.format("AYNI NOKTA | %d blok oturmadi -> ayri turlara donuldu", m)) end
+            end
             if #(c.failL or {}) > 0 then log(string.format("  %d dusen is yeniden kuyruga kondu", #c.failL)) end
             if not c.dur then iade(c, c.failL or {}) end   -- durdurulduysa kuyruga donmez: DEVAM eksikleri kendisi bulur
             GENV.SPRB_ETA.turnEnd(c.koru and 0 or #(c.failL or {}), true)
