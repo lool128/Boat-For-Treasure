@@ -1911,12 +1911,29 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
         for _, j in ipairs(hep) do local h = an(j.worldCF.Position); g[h] = g[h] or {}; table.insert(g[h], j) end
         for _, j in ipairs(hep) do
             local p, n = j.worldCF.Position, 0
-            for a = -1, 1 do for b = -1, 1 do for c = -1, 1 do local h = g[(math.floor(p.X / 4) + a) .. "," .. (math.floor(p.Y / 4) + b) .. "," .. (math.floor(p.Z / 4) + c)]; if h then for _, o in ipairs(h) do if (o.worldCF.Position - p).Magnitude < 3.5 then n = n + 1 end end end end end end
+            for a = -1, 1 do for b = -1, 1 do for c = -1, 1 do local h = g[(math.floor(p.X / 4) + a) .. "," .. (math.floor(p.Y / 4) + b) .. "," .. (math.floor(p.Z / 4) + c)]; if h then for _, o in ipairs(h) do if (o.worldCF.Position - p).Magnitude < 3.5 then n = n + 1; if o ~= j then j._km = j._km or {}; table.insert(j._km, o) end end end end end end end
             j._yog = n
         end
     end
     local fr = GENV.SPRB_ServoFree(job.name) - 6
+    -- TUR BOYU (gercek oyun olcumu: 100 blok 5.5 sn, 240 blok 9.3 sn). Tur beklenenden cok uzarsa bir sure kucuk turla gider
+    local hd = game:GetService("UserInputService").TouchEnabled and 150 or 240
+    if st._sn and st._sa then
+        local dt, bek = os.clock() - st._sa, 3.5 + st._sn * 0.026
+        if st._sn >= 60 and dt > bek * 2.2 and not GENV.SPRB_HALT then st._kr = (st._kr or 0) + 1; if st._kr >= 2 then st._kc = 6; st._kr = 0; log(string.format("TUR BOYU | %d blokluk tur %.1f sn surdu (beklenen %.1f): 6 tur 120'lik gidilecek", st._sn, dt, bek)) end else st._kr = 0 end
+    end
+    if (st._kc or 0) > 0 then st._kc = st._kc - 1; hd = 120 end
+    bn = math.max(math.min(bn, hd), math.min(hd, math.max(1, fr)))
+    -- ONCELIK: en az kac tur gerektirdigi (ic ice kume kalabaligi, eldekinden cok malzeme) buyuk olan once gider; sona kucuk turlar kalmaz
+    local top = {}
+    local function hc(j) return j.newSize and math.ceil(j.newSize.X * j.newSize.Y * j.newSize.Z / 8) or 1 end
+    for _, j in ipairs(queue) do if j._recSt == st and not j.existing then top[j.name] = (top[j.name] or 0) + hc(j) end end
+    for nm, t in pairs(top) do top[nm] = t / math.max(1, tonumber(ownedOf(nm)) or 1) end
+    for _, j in ipairs(queue) do local n = 1; if j._km then for _, o in ipairs(j._km) do if not o._git then n = n + 1 end end end; j._on = n end
+    local kal = (#queue + 1) / math.max(1, bn); for _, t in pairs(top) do kal = math.max(kal, t) end   -- en az bu kadar tur kaldi
+    for _, j in ipairs(queue) do local m = j._recSt == st and top[j.name] or 0; j._on = (j._on >= kal * 0.45 and j._on > 1) and 1000 + j._on or m end   -- kume artik beklemez
     local list, sv, iz, av, al, rg = {}, 0, {}, {}, {}, {}
+    local agr, agB = {}, true   -- agir blok (eldeki malzemenin %2'sinden cok): bir turda en cok %60'ini yer, kucuklere yer kalir
     local function ek(j)
         local k, kv = 1, 0
         if j.newSize then local z = j.newSize; k = GENV.SPRB_ORTA2 ~= false and (math.max(z.X, z.Y, z.Z) > 35 or z.X * z.Y * z.Z >= 600) and 2 or 1 end
@@ -1927,11 +1944,13 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
         elseif j.newSize then   -- blok: turun toplam malzemesi eldekini gecmesin
             rg[j.name] = rg[j.name] or GENV.SPRB_Avail(j.name)
             kv = math.ceil(j.newSize.X * j.newSize.Y * j.newSize.Z / 8); if #list > 0 and rg[j.name] < kv then return false end
+            if agB then local e = tonumber(ownedOf(j.name)) or 0; if kv > e * 0.02 then if (agr[j.name] or 0) > 0 and agr[j.name] + kv > e * 0.6 then return false end; j._agk = kv end end
         end
         local p = j.worldCF.Position; local x, y, z = math.floor(p.X / 4), math.floor(p.Y / 4), math.floor(p.Z / 4)
         if #list > 0 then for a = -1, 1 do for b = -1, 1 do for c = -1, 1 do local h = iz[(x + a) .. "," .. (y + b) .. "," .. (z + c)]; if h then for _, o in ipairs(h) do if (o - p).Magnitude < 3.5 then return false end end end end end end end
         local h = x .. "," .. y .. "," .. z; iz[h] = iz[h] or {}; table.insert(iz[h], p)
         if av[j.name] then av[j.name] = av[j.name] - 1 end; if rg[j.name] then rg[j.name] = rg[j.name] - kv end
+        if j._agk then agr[j.name] = (agr[j.name] or 0) + j._agk; j._agk = nil end
         sv = sv + k; list[#list + 1] = j; al[j] = true
         return true
     end
@@ -1945,10 +1964,13 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
         st._yok = st._yok or {}; st._yok[bk] = GENV.SPRB_Avail(bk) < 1 and (st._yok[bk] or 0) + 1 or 0
     end
     ek(job)
-    local kalan = math.ceil((#queue + 1) / math.max(1, bn))
-    for _, j in ipairs(queue) do if #list >= bn then break end if uygun(j) and not GENV.SPRB_IsReg(j.name) then ek(j) end end   -- once adedi az esyalar
-    for _, j in ipairs(queue) do if #list >= bn * 0.8 then break end if uygun(j) and (j._yog or 1) >= kalan then ek(j) end end   -- sonra kalabalik ic ice kumeler (sona kalmasin)
-    for _, j in ipairs(queue) do if #list >= bn then break end if uygun(j) then ek(j) end end
+    local adn = {}
+    for i, j in ipairs(queue) do if uygun(j) then local v = j.newSize and GENV.SPRB_IsReg(j.name) and hc(j) or 0; if v <= (tonumber(ownedOf(j.name)) or 0) * 0.02 then v = 0 end; adn[#adn + 1] = {j, i, not GENV.SPRB_IsReg(j.name) and 1 or 0, v} end end
+    table.sort(adn, function(a, b) if a[3] ~= b[3] then return a[3] > b[3] end if a[1]._on ~= b[1]._on then return a[1]._on > b[1]._on end if a[4] ~= b[4] then return a[4] > b[4] end return a[2] < b[2] end)   -- once adedi az esyalar
+    for _, e in ipairs(adn) do if #list >= bn then break end ek(e[1]) end
+    agB = false; if #list < bn * 0.5 then for _, e in ipairs(adn) do if #list >= bn then break end if not al[e[1]] then ek(e[1]) end end end
+    for _, j in ipairs(list) do j._git = true; j._agk = nil end
+    st._sn = #list; st._sa = os.clock()
     local w = 1
     for i = 1, #queue do local j = queue[i]; if not al[j] then queue[w] = j; w = w + 1 end end
     for i = #queue, w, -1 do queue[i] = nil end
@@ -7116,6 +7138,15 @@ end)()
                 local v = math.ceil(b.s[1] * b.s[2] * b.s[3] / 8)
                 if v > el[n] * (b.k and 0.01 or 0.2) then b.n = "TitaniumBlock"; al[n][2] = al[n][2] + 1 else al[n][1] = al[n][1] + 1 end
             end end
+            do
+                local mx, gr = math.max(4, math.floor(#r.blocks / 480)), {}
+                for _, b in ipairs(r.blocks) do if el[b.n] and not b.k then gr[b.n] = gr[b.n] or {}; table.insert(gr[b.n], {b, math.ceil(b.s[1] * b.s[2] * b.s[3] / 8)}) end end
+                for n, l in pairs(gr) do
+                    for i, e in ipairs(l) do e[3] = i end
+                    table.sort(l, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[3] < b[3] end)
+                    local top = 0; for _, e in ipairs(l) do top = top + e[2]; if top > el[n] * mx then e[1].n = "TitaniumBlock"; al[n][2] = al[n][2] + 1; al[n][1] = al[n][1] - 1 end end
+                end
+            end
             local t = {}; for n, e in pairs(al) do t[#t + 1] = string.format("%s elde %d: %d kullanildi, %d titanyum oldu", n, el[n], e[1], e[2]) end
             table.sort(t); if #t > 0 then log("LABIRENT | malzeme: " .. table.concat(t, " | ")) end
         end

@@ -1,4 +1,4 @@
-{"format":"SPRB_LISTE_v1","surum":16,"parca":{"Labirent":{"v":7,"f":"SPRB_Labirent%20surum%3D1%20api%3D1"},"Surus":{"v":4,"f":"SPRB_Surus%20surum%3D1%20api%3D1"},"Satranc":{"v":2,"f":"SPRB_Satranc.lua"},"Gizli":{"v":3,"f":"SPRB_Gizli.lua"},"Gizli2":{"v":1,"f":"SPRB_Gizli2.lua"},"Gizli3":{"v":1,"f":"SPRB_Gizli3.lua"},"Kraken":{"v":1,"f":"SPRB_Kraken.lua"}},"yapilar":[
+{"format":"SPRB_LISTE_v1","surum":18,"parca":{"Labirent":{"v":7,"f":"SPRB_Labirent%20surum%3D1%20api%3D1"},"Surus":{"v":4,"f":"SPRB_Surus%20surum%3D1%20api%3D1"},"Satranc":{"v":2,"f":"SPRB_Satranc.lua"},"Gizli":{"v":3,"f":"SPRB_Gizli.lua"},"Gizli2":{"v":1,"f":"SPRB_Gizli2.lua"},"Gizli3":{"v":2,"f":"SPRB_Gizli3.lua"},"Kraken":{"v":2,"f":"SPRB_Kraken.lua"}},"yapilar":[
 {"ad":"ufo","baslik":"UFO","tip":"surus","v":1,"n":18,"k":[21.0,12.6,21.0]},
 {"ad":"helikopter","baslik":"Helikopter","tip":"surus","v":1,"n":18,"k":[24.0,10.2,29.2]},
 {"ad":"kara_delik","baslik":"Kara Delik","tip":"surus","v":1,"n":28,"k":[25.3,17.8,25.1]},

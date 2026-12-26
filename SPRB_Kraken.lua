@@ -1,4 +1,4 @@
--- SPRB_Kraken surum=1 api=1
+-- SPRB_Kraken surum=2 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -89,7 +89,7 @@ do
         for i = 1, 230 do local a, r = i * 2.39996, sqrt(i / 230) * 325; if not (cos(a) < -0.72 and r > 215) then local w = 44 + f() * 40; Y.add(sin(a) * r, 300 + f() * 26 - r * 0.07, cos(a) * r, w, 8 + f() * 12, w * (0.6 + f() * 0.5), sk(i % 5 == 0 and {66, 70, 92} or {38, 41, 56}, 0.3), RY(f() * 180) * RX(f() * 12 - 6), {n = i % 3 == 0 and CO or nil, cc = 0}) end end
         for i = 0, 39 do local a = i * pi / 20; for q = 0, 4 do local v = pol(a, 342 - (i % 2) * 3 - q * 1.5, -14 + q * 72 + 34); if not (i == 0 and q == 0) then A(CFrame.new(v.X, v.Y, v.Z) * RY(i * 9), 56, 76, 3, sk(({{58, 92, 112}, {48, 68, 92}, {40, 52, 74}, {32, 38, 56}, {28, 31, 44}})[q + 1], 0.14), {n = (i + q) % 4 == 0 and CO or (i + q) % 4 == 2 and PL or nil}) end end end   -- firtina duvari (onde kapi)
         for i = 1, 46 do local a = f() * 2 * pi; local v = pol(a, 326 - f() * 10, 90 + f() * 190); if not (cos(a) < -0.86 and v.Y > 120) then A(CFrame.new(v.X, v.Y, v.Z) * RY(math.deg(a)) * RZ(f() * 10 - 5), 50 + f() * 50, 9 + f() * 12, 6, sk({62, 68, 92}, 0.4), {cc = 0}) end end
-        in_(CFrame.new(0, 196, -318), function() for i = 0, 5 do Y.add(0, 0, 0, 92, 92 * 0.2679, 3, {246, 246, 232}, RZ(i * 30), {n = NE}) end
+        in_(CFrame.new(0, 196, -318), function() for i = 0, 5 do Y.add(0, 0, 0.9, 92, 92 * 0.2679, 1.2, {246, 246, 232}, RZ(i * 30), {n = NE}) end
             for _, e in ipairs({{-18, 14, 17}, {12, -8, 12}, {22, 20, 8}, {-6, -24, 9}}) do for q = 0, 1 do Y.add(e[1], e[2], 1.7, e[3], e[3], 0.6, {206, 204, 186}, RZ(q * 45)) end end
             for g = 1, 3 do local rr = 52 + g * 13; for i = 0, 23 do local a = i * pi / 12; Y.add(sin(a) * rr, cos(a) * rr, -2 - g, rr * 0.27, 4.4 - g * 0.7, 1, {190, 200, 224}, RZ(-i * 15), {n = GL, tr = 0.5 + g * 0.1, cc = 0}) end end end)
         for i = 1, 300 do local a, r = f() * 2 * pi, sqrt(f()) * 310; local L = 34 + f() * 46; Y.add(sin(a) * r, 40 + f() * 225, cos(a) * r, 0.35, L, 0.35, {186, 204, 222}, RZ(7 + f() * 2), {n = GL, tr = 0.45, cc = 0}) end
