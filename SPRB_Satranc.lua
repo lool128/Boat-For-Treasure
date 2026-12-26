@@ -1,4 +1,4 @@
--- SPRB_Satranc surum=1 api=1
+-- SPRB_Satranc surum=2 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -242,7 +242,7 @@ do
         P.gir = {0, -19, 140}
         return {blocks = Y.b, har = Y.h, gir = {0, -19, 140}, oyun = P}
     end
-    -- ===== OYUN: tasin karesinde 3 sn dur -> yesil kareler -> yesilde 1.5 sn dur. Script sahibi fareyle de tiklayabilir =====
+    -- ===== OYUN: tasa dokun -> yesil kareler -> yesil karede dur (ya da turuncudaki tasa dokun). Tiklama yok: herkes icin ayni =====
     local AY = {mod = 1}   -- 1 iki kisi, 2 bilgisayar kolay, 3 bilgisayar zor
     local FA = "SPRB_Satranc_ayar.json"
     pcall(function() if isfile(FA) then local d = game:GetService("HttpService"):JSONDecode(readfile(FA)); if type(d) == "table" and (d.mod == 1 or d.mod == 2 or d.mod == 3) then AY.mod = d.mod end end end)
@@ -322,7 +322,7 @@ do
             for i, t in ipairs(P.tas) do if t.s then G.ucur(t.k, kareYer(t.s), 1, 10) end end; for _, w in ipairs({true, false}) do for _, q in ipairs(P.yedek[w]) do if q.s then G.ucur(q.k, kareYer(q.s), 1, 10) elseif not q.kul then G.ucur(q.k, CFrame.new(q.x, -21.2, q.z), 0.8, 0) end end end
             G.mt = os.clock() + 1.1; sira()
         end
-        -- bir kareye basildi (durarak ya da tiklayarak)
+        -- bir kare secildi (dokunarak)
         local function kare(p) if p.Y < -3 or p.Y > 26 or math.abs(p.X) >= 4 * KR or math.abs(p.Z) >= 4 * KR then return nil end; return (7 - math.floor(p.Z / KR + 4)) * 8 + math.floor(p.X / KR + 4) + 1 end
         G.kare = kare
         local function insanSira() return AY.mod == 1 or S.w end   -- bilgisayar siyah oynar
@@ -341,17 +341,25 @@ do
         G.modSec = function(m) AY.mod = m; pcall(function() writefile(FA, game:GetService("HttpService"):JSONEncode({mod = m})) end); G.yaz(({L_("2 ki\u{015F}i: s\u{0131}rayla oynay\u{0131}n", "2 players: take turns", "2 jugadores: por turnos"), L_("Bilgisayar KOLAY (siyah)", "Computer EASY (black)", "Ordenador F\u{00C1}CIL (negras)"), L_("Bilgisayar ZOR (siyah)", "Computer HARD (black)", "Ordenador DIF\u{00CD}CIL (negras)")})[m], 3) end
         -- ---- durarak oynama + bilgisayar
         local izl = {}
+        local DOK = {5.6, 6.4, 6.4, 6.4, 6.7, 6.9}   -- karakterin ortasi tasa dayaninca en fazla bu kadar uzakta (taban + govde payi)
+        local function dokunan(v)   -- hangi kare, tasa degiyor mu
+            local s = kare(v); if not s then return nil end
+            local t = pid[s]; if not t then return s, false end
+            local x, z = yer(s); return s, (v.X - x) ^ 2 + (v.Z - z) ^ 2 <= DOK[t.t] ^ 2
+        end
+        G.dokunan = dokunan
         G.tik = function(now)
             G.boyaGonder(now); if not S then return end
             local en, ek = 0, nil
             local var = {}
             for _, q in ipairs(M.pp) do
-                local s = kare(G.Wi * q.pos); local z = izl[q.p]; var[q.p] = true
+                local s, dk = dokunan(G.Wi * q.pos); if s and pid[s] and not dk then s = nil end; local z = izl[q.p]; var[q.p] = true
                 if not s or not z or z.s ~= s then izl[q.p] = s and {s = s, t = now} or nil
                 elseif not z.ok and not bit and not dusunuyor and now > (G.mt or 0) and insanSira() then
                     local hed = false; if sec then for _, m in ipairs(L) do if m[1] == sec and m[2] == s then hed = true end end end
                     local t = S.b[s]; local bn = t ~= 0 and (t < 8) == S.w and s ~= sec
-                    if hed or bn then local lim = hed and 1.5 or 3; z.t = math.max(z.t, G.mt or 0); local f = (now - z.t) / lim; if f > en then en = f; ek = hed and L_("Gidiyor", "Moving", "Moviendo") or L_("Se\u{00E7}iliyor", "Selecting", "Eligiendo") end; if f >= 1 then z.ok = true; G.bas(s) end end
+                    if hed or bn then local lim = hed and 1.2 or sec and 1.2 or 0.6;   -- secili tas varken yanlislikla degismesin
+                        z.t = math.max(z.t, G.mt or 0); local f = (now - z.t) / lim; if f > en then en = f; ek = hed and L_("Gidiyor", "Moving", "Moviendo") or L_("Se\u{00E7}iliyor", "Selecting", "Eligiendo") end; if f >= 1 then z.ok = true; G.bas(s) end end
                 end
             end
             for p in pairs(izl) do if not var[p] then izl[p] = nil end end
@@ -387,29 +395,12 @@ do
             if not S then return end
             a.Text = bit and (G.sonuc or "") or dusunuyor and L_("Bilgisayar d\u{00FC}\u{015F}\u{00FC}n\u{00FC}yor...", "Computer is thinking...", "El ordenador piensa...") or (S.w and L_("S\u{0131}ra BEYAZDA", "WHITE to move", "Juegan BLANCAS") or L_("S\u{0131}ra S\u{0130}YAHTA", "BLACK to move", "Juegan NEGRAS")) .. (L and MO.sahta(S, S.w) and L_("  -  \u{015E}AH!", "  -  CHECK!", "  -  \u{00A1}JAQUE!") or "")
             a.TextColor3 = bit and Color3.fromRGB(255, 210, 80) or Color3.new(1, 1, 1)
-            b.Text = now < (G.msgT or 0) and G.msg or G.cub and G.cub[2] .. "..." or sec and L_("Ye\u{015F}il kareye git (1.5 sn dur ya da t\u{0131}kla)", "Go to a green square (stand 1.5 s or click)", "Ve a una casilla verde (1,5 s o clic)") or #gec > 0 and L_("Hamle ", "Move ", "Jugada ") .. #gec .. ": " .. MO.ad(son[1]) .. " \u{2192} " .. MO.ad(son[2]) or L_("Ta\u{015F}\u{0131}n karesinde 3 sn dur ya da t\u{0131}kla", "Stand on a piece's square 3 s or click it", "Qu\u{00E9}date 3 s en una pieza o haz clic")
+            b.Text = now < (G.msgT or 0) and G.msg or G.cub and G.cub[2] .. "..." or sec and L_("Ye\u{015F}il karede dur ya da turuncudaki ta\u{015F}a dokun", "Stand on a green square or touch the orange piece", "Ponte en una casilla verde o toca la pieza naranja") or #gec > 0 and L_("Hamle ", "Move ", "Jugada ") .. #gec .. ": " .. MO.ad(son[1]) .. " \u{2192} " .. MO.ad(son[2]) or L_("Oynatmak istedi\u{011F}in ta\u{015F}a dokun", "Touch the piece you want to move", "Toca la pieza que quieres mover")
             cf.Size = UDim2.new(G.cub and G.cub[1] or 0, 0, 1, 0)
             d1.Text = G.em and now < G.em and L_("EM\u{0130}N M\u{0130}S\u{0130}N?", "SURE?", "\u{00BF}SEGURO?") or L_("YEN\u{0130} OYUN", "NEW GAME", "NUEVA"); d2.Text = L_("GER\u{0130} AL", "UNDO", "DESHACER"); d3.Text = ({L_("2 K\u{0130}\u{015E}\u{0130}", "2 PLAYERS", "2 JUGADORES"), L_("B\u{0130}LG\u{0130}SAYAR: KOLAY", "COMPUTER: EASY", "PC: F\u{00C1}CIL"), L_("B\u{0130}LG\u{0130}SAYAR: ZOR", "COMPUTER: HARD", "PC: DIF\u{00CD}CIL")})[AY.mod]
         end
         pcall(GENV.SPRB_DRAG, w, "satranc")
-        -- ---- fareyle tikla (placer eldeyken degil)
-        local cn; pcall(function()
-            local ms = LP:GetMouse()
-            cn = ms.Button1Down:Connect(function()
-                if A.equipped or A.busy or M.pau or not S or not M.on then return end
-                pcall(function()
-                    local r = ms.UnitRay; local n = W.UpVector; local pay = (W.Position - r.Origin):Dot(n); local d = r.Direction:Dot(n); local p
-                    -- once taslara bak: isin tasin govdesine en yakin gecen; yoksa tahta duzlemi
-                    local eb, es
-                    for s, t in pairs(pid) do local x, z = yer(s); for _, h in ipairs({2, 6, 10}) do if h <= (t.t == 1 and 8 or 14) then local v = W * Vector3.new(x, h, z) - r.Origin; local u = v:Dot(r.Direction); if u > 0 then local e = (v - r.Direction * u).Magnitude; if e < 3.2 and (not eb or u < eb) then eb, es = u, s end end end end end
-                    if es and sec then for _, m in ipairs(L) do if m[1] == sec and m[2] == es then p = es end end end
-                    if not p and es and S.b[es] ~= 0 and (S.b[es] < 8) == S.w then p = es end
-                    if not p and math.abs(d) > 1e-3 then local u = pay / d; if u > 0 and u < 2000 then p = G.kare_(G.Wi * (r.Origin + r.Direction * u)) end end
-                    if p then G.bas(p) end
-                end)
-            end)
-        end)
-        G.son = function() pcall(function() w:Destroy() end); if cn then pcall(function() cn:Disconnect() end) end end
+        G.son = function() pcall(function() w:Destroy() end) end
         G.yakala = function() end; G.temas = function() end
         G.yeni()
         return G
