@@ -7513,7 +7513,13 @@ end)()
         if unk(y) then return end
         if building(y) or #aliveOf(y) > 0 then notify(L("Zaten kurulu. Ta\u{015F}\u{0131}mak i\u{00E7}in \u{00F6}nce S\u{0130}L", "Already built. DELETE it first", "Ya est\u{00E1}. BORRAR primero")) return end
         if K.mk then return end
-        if y.gen or (y.uz and #y.blocks == 0) then K.mk = y.ad; if K.state then K.state() end; local ok = K.uret(y); K.mk = nil; if K.state then K.state() end; if not ok or PV then return end end
+        if y.gen or (y.uz and #y.blocks == 0) then
+            K.mk = y.ad; if K.state then K.state() end; notify(y.baslik .. L(" haz\u{0131}rlan\u{0131}yor, birka\u{00E7} saniye bekle...", " is loading, wait a few seconds...", " se est\u{00E1} cargando, espera..."))
+            local t1 = os.clock(); task.wait(); local pk, ok = pcall(K.uret, y); K.mk = nil; if K.state then K.state() end
+            log(string.format("YER SEC | %s hazirlik %.1f sn | %s", y.ad, os.clock() - t1, pk and tostring(ok) or "HATA " .. tostring(ok)))
+            if not pk then notify(L("Haz\u{0131}rlanamad\u{0131}, logu at", "Could not load, send the log", "No se pudo cargar")) end
+            if not pk or not ok or PV then return end
+        end
         frameOf(y)
         local f = Instance.new("Folder"); f.Name = "SPRB_YerSec"; f.Parent = ghostFolder
         local p = {y = y, f = f, cn = {}, dy = 0, rot = 0, tilt = 0, t0 = os.clock(), parts = {}, dist = 60}
