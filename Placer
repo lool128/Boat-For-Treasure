@@ -6716,7 +6716,7 @@ end)()
         m.bekle = true; draw()
         local fn, t0 = "SPRB_" .. ad .. ".lua", os.clock()
         -- GitHub'daki iki isim de olur: "SPRB_Surus surum=1 api=1" ve "SPRB_Surus.lua". Ikisi de varsa icindeki surumu yuksek olan
-        local yol, net, fin, why = {"SPRB_" .. ad .. "%20surum%3D1%20api%3D1", fn}, {}, 0, nil
+        local yol, net, fin, why = {"parcalar/" .. fn, "SPRB_" .. ad .. "%20surum%3D1%20api%3D1"}, {}, 0, nil
         local pr = GENV.SPRB_PRC and GENV.SPRB_PRC[ad]   -- listede yazan surum: elde varsa indirme yok, yoksa sadece dogru dosya iner
         if pr then
             yol = {pr.f}; pcall(function() if isfile(fn) and (surum(ad, readfile(fn)) or 0) >= pr.v then yol = {} end end)
@@ -6724,7 +6724,7 @@ end)()
         for i, y in ipairs(yol) do task.spawn(function() local t, w = cek(y); net[i] = t; if not t then why = why or w end; fin = fin + 1 end) end
         waitFor(function() return fin >= #yol end, 20)
         if pr and #yol == 1 and not net[1] then   -- listedeki isim yoksa oteki isim
-            local dg = pr.f == fn and "SPRB_" .. ad .. "%20surum%3D1%20api%3D1" or fn; local t = D.get(KOK .. dg); net[1] = t
+            local dg = pr.f == "parcalar/" .. fn and "SPRB_" .. ad .. "%20surum%3D1%20api%3D1" or "parcalar/" .. fn; local t = D.get(KOK .. dg); net[1] = t
         end
         local l = {}
         local function ekle(s, src) local v, a = surum(ad, s); if v then l[#l + 1] = {s = s, v = v, a = a, src = src, o = #l} elseif s and src == "internet" then why = "dosya eksik ya da yanlis" end end
@@ -6943,7 +6943,7 @@ end)()
         if not ok or type(d) ~= "table" or d.format ~= "SPRB_LISTE_v1" or type(d.yapilar) ~= "table" then return nil, "liste bicimi yanlis" end
         local out, seen, bad = {}, {}, 0
         if type(d.parca) == "table" then
-            local r = {}; for k, e in pairs(d.parca) do if type(k) == "string" and k:match("^%a%w*$") and type(e) == "table" and num(e.v, 1, 1e6) and type(e.f) == "string" and #e.f <= 60 and e.f:match("^SPRB_[%w_%%%.]+$") then r[k] = {v = e.v, f = e.f} end end
+            local r = {}; for k, e in pairs(d.parca) do if type(k) == "string" and k:match("^%a%w*$") and type(e) == "table" and num(e.v, 1, 1e6) and type(e.f) == "string" and #e.f <= 60 and e.f:match("^parcalar/SPRB_%w+%.lua$") then r[k] = {v = e.v, f = e.f} end end
             GENV.SPRB_PRC = r
         end
         for i, y in ipairs(d.yapilar) do
