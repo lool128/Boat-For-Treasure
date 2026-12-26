@@ -11,14 +11,6 @@
 
 `parcalar/` ve `yapilar/` içindeki dosyaların adını değiştirme, Placer onları bu isimle arıyor.
 
-## Eski dosyalar (yeni sistem oyunda denenince silinebilir)
-
-| Dosya | Yerine gelen |
-|---|---|
-| `build. jon` | `SPRB_liste.json` ve `yapilar/` |
-| `SPRB_Labirent surum=1 api=1` | `parcalar/SPRB_Labirent.lua` |
-| `SPRB_Surus surum=1 api=1` | `parcalar/SPRB_Surus.lua` |
-
 ## Haritalar
 
 | Yapı | Blok | Dosya |
