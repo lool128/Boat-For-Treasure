@@ -8659,6 +8659,8 @@ GENV.SPRB_HATON = GENV.SPRB_HATON ~= false
         table.insert(queue, 1, job)
         local act, n0, t00, tur, ust = {}, doneCount, os.clock(), 0, 0
         GENV.SPRB_PIPE = true
+        if GENV.SPRB_ICOK == false then GENV.SPRB_ICOK = nil; log("IKI HAT | ayni nokta kurali sifirlandi, yeniden denenecek") end
+        GENV.SPRB_BOSB, GENV.SPRB_BOSH, GENV.SPRB_SINIR = nil, nil, nil
         log(string.format("IKI HAT | basladi | %s | %d blok", st.name, say + 1))
         local function iade(c, l)   -- dusenler basa doner
             for i = #l, 1, -1 do local j = l[i]
@@ -8676,10 +8678,11 @@ GENV.SPRB_HATON = GENV.SPRB_HATON ~= false
             if #(c.okL or {}) > 0 then GENV.SPRB_REQTRY = nil end
             c.koru = (not alive()) or GENV.SPRB_SERVOSTOP
             do   -- ayni nokta denemesi / takibi
-                local n, k, m = 0, 0, 0
-                for _, j in ipairs(c.list) do local kt = not c.ok[j] and (j._gec or 0) > 0; if j._icd then n = n + 1; if kt or not c.ok[j] then k = k + 1 end end if kt and j._km then m = m + 1 end end
+                local n, k, m, mt, d2 = 0, 0, 0, 0, 0
+                for _, j in ipairs(c.list) do local kt = not c.ok[j] and (j._gec or 0) > 0; if j._icd then n = n + 1; if kt or not c.ok[j] then k = k + 1 end end if j._km then mt = mt + 1; if kt then m = m + 1 end elseif kt then d2 = d2 + 1 end end
+                local dg = d2 / math.max(1, #c.list - mt)   -- ayni noktada OLMAYANLARIN dusme orani
                 if GENV.SPRB_ICOK == nil and n >= 4 and not c.koru then GENV.SPRB_ICOK = k <= n * 0.1; log(string.format("AYNI NOKTA DENEMESI | %d blok digerleriyle ayni yere ayni turda gitti, %d dustu -> %s", n, k, GENV.SPRB_ICOK and "bundan sonra beklemeden gider" or "eskisi gibi ayri turlarda"))
-                elseif GENV.SPRB_ICOK and m >= 6 and m > #c.list * 0.1 then GENV.SPRB_ICOK = false; log(string.format("AYNI NOKTA | %d blok oturmadi -> ayri turlara donuldu", m)) end
+                elseif GENV.SPRB_ICOK and m >= 6 and m > mt * 0.1 and m / math.max(1, mt) > dg * 2 + 0.05 then GENV.SPRB_ICOK = false; log(string.format("AYNI NOKTA | %d blok oturmadi -> ayri turlara donuldu", m)) end
             end
             if #(c.failL or {}) > 0 then log(string.format("  %d dusen is yeniden kuyruga kondu", #c.failL)) end
             if not c.dur then iade(c, c.failL or {}) end   -- durdurulduysa kuyruga donmez: DEVAM eksikleri kendisi bulur
@@ -8742,7 +8745,7 @@ GENV.SPRB_HATON = GENV.SPRB_HATON ~= false
                     local jb = ix and table.remove(queue, ix)
                     if jb then
                         local kal = 1; for _, j in ipairs(queue) do if j._recSt == st and not j.existing and not j._single then kal = kal + 1 end end
-                        GENV.SPRB_PMIN = #act > 0 and math.min(150, math.ceil(kal * 0.7)) or nil
+                        GENV.SPRB_PMIN = #act > 0 and math.min(100, math.ceil(kal * 0.5)) or nil
                         local pm = GENV.SPRB_PMIN; local list = GENV.SPRB_SEC(queue, jb, bn, splitTiles)
                         if not list then   -- malzeme az: INF ile cogalt, bir daha sec
                             table.insert(queue, 1, jb); GENV.SPRB_PMIN = nil; H.inf(st)
@@ -8975,6 +8978,8 @@ GENV.SPRB_AllStop = function(why)
 end
 
 function GENV.SPRB_PlacerStop()
+    if gui:GetAttribute("SPRBKapan") then return end
+    pcall(function() gui:SetAttribute("SPRBKapan", true); gui.Enabled = false end)
     pcall(function() GENV.SPRB_PKT.stop() end)
     pcall(GENV.SPRB_AllStop, "script kapandi")
     pcall(function() if GENV.SPRB_TPPLAT then GENV.SPRB_TPPLAT:Destroy() end end)
