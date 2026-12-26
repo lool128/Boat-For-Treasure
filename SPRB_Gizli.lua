@@ -1,4 +1,4 @@
--- SPRB_Gizli surum=1 api=1
+-- SPRB_Gizli surum=2 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -271,7 +271,7 @@ do
             for i, e in ipairs({{-44, 6}, {18, 44}, {40, 26}, {-30, -36}, {8, -50}, {44, -20}, {-50, -14}, {-36, 44}, {26, -42}}) do local p, h = c + V3(e[1], 0, e[2]), 22 + (i % 4) * 5; Y.add(p.X, p.Y + h * 0.12, p.Z, 2.4, h * 0.26, 2.4, KB2, nil, {n = W_}); for q = 0, 4 do local w = h * (0.52 - q * 0.095); o8(p.X, p.Y + h * (0.26 + q * 0.165), p.Z, w, h * 0.1, sk({46, 96, 82}, 0.12)); o8(p.X, p.Y + h * (0.325 + q * 0.165), p.Z, w * 0.84, h * 0.045, {240, 247, 255}) end; Y.add(p.X, p.Y + h * 1.03, p.Z, 1.6, 1.6, 1.6, i % 2 == 0 and {255, 230, 120} or {110, 225, 255}, RX(45) * RZ(45), {n = NE}) end
             local d = c + V3(-6, 0, -16); for i = 0, 8 do local a = i * pi / 4.5 + 0.35; if math.abs((a + pi) % (2 * pi) - pi) > 0.3 then local h = 20 + (i % 3) * 9; local p = d + pol(a, 13); o8(p.X, p.Y + h * 0.4, p.Z, 5.4, h * 0.8, i % 2 == 0 and {170, 214, 244} or {196, 230, 250}, {n = I_}); o8(p.X, p.Y + h * 0.82, p.Z, 6.6, 1.4, {240, 250, 255}, {n = M_}); Y.add(p.X, p.Y + h * 1, p.Z, 3.8, h * 0.4, 3.8, {120, 210, 255}, RY(22), {n = I_}); Y.add(p.X, p.Y + h * 1.26, p.Z, 1.9, h * 0.2, 1.9, {150, 240, 255}, RY(45), {n = NE}); if i < 8 then local a1 = a + pi / 4.5; if i ~= 7 then kir(p + V3(0, 5, 0), d + pol(a1, 13, 5), 2.4, 10, {206, 234, 250}, {n = I_}) end end end end
             local s = c + V3(27, 0, -19); for q, e in ipairs({{9, 4}, {6.6, 10}, {4.6, 14.6}}) do for z = 0, 2 do Y.add(s.X, s.Y + e[2], s.Z, e[1], e[1] * 0.94, e[1], {246, 250, 255}, RY(z * 30) * RX(z * 30), {n = M_}) end end; Y.add(s.X, s.Y + 14.4, s.Z + 3.6, 0.8, 0.8, 3.4, {255, 140, 40}); for _, u in ipairs({1, -1}) do Y.add(s.X + u * 1.1, s.Y + 15.6, s.Z + 2.6, 0.7, 0.7, 0.6, {24, 26, 34}); kir(s + V3(u * 3, 10.6, 0), s + V3(u * 8, 13.6, 1), 0.6, 0.6, KB2) end; o8(s.X, s.Y + 17.4, s.Z, 5, 0.6, {30, 32, 44}); o8(s.X, s.Y + 19.4, s.Z, 3.2, 3.6, {30, 32, 44}); o8(s.X, s.Y + 18.2, s.Z, 3.4, 0.8, {220, 60, 70}); o8(s.X, s.Y + 12.6, s.Z, 5, 1, {220, 60, 70})
-            for i = 1, 9 do local a = f() * 2 * pi; kristal(c + pol(a, 48 + f() * 6), 4, 9 + f() * 8, {120, 220, 255}) end
+            for i = 1, 9 do local a = pi / 2 + 0.55 + f() * (2 * pi - 1.1); kristal(c + pol(a, 48 + f() * 6), 4, 9 + f() * 8, {120, 220, 255}) end
             rune(CFrame.new(d.X, d.Y, d.Z) , 4)
             for j = 0, 2 do local p; for i = 0, 16 do local t = i / 16; local a = pi * 1.5 + (t - 0.5) * 1.25; local q = pol(a, 236 + j * 24 + sin(t * 9 + j) * 12, 226 + j * 26 + sin(t * 7 + j * 2) * 12); if p then kir(p, q, 0.6, 20 + sin(t * 5) * 7, ({{90, 255, 190}, {110, 210, 255}, {200, 130, 255}})[j + 1], {n = i % 2 == 0 and GL or nil, tr = 0.55, cc = 0}) end; p = q end end end   -- kutup isigi
         -- ===== 9) atesbocekleri + son: yukselen kristaller =====
