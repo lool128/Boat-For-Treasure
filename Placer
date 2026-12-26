@@ -1289,6 +1289,7 @@ local function worker()
                     bn = math.max(1, free * gm)
                 end
             end
+            if job._recSt and not s0 and GENV.SPRB_H.calis(job, math.max(GENV.SPRB_BATCH or 0, 100), alive) then turNo = turNo + 1; if GENV.SPRB_HALT then break end continue end
             local bn0 = bn
             if s0 and bn > 1 and job.existing and not job.newSize then bn = math.max(bn, 1000) end   -- arsa ici tasima tasiyici istemez: secim tek turda
             if GENV.SPRB_INVREF and ownedOf(job.name) <= 1 and not job._single and not GENV.SPRB_IsReg(job.name) then job._one = true end   -- 1'lik esya: tur 1 kisilik olur (tek-tek moda dusmez)
@@ -1919,7 +1920,7 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
             j._yog = n
         end
     end
-    local fr = GENV.SPRB_ServoFree(job.name) - 8
+    local fr = (GENV.SPRB_PIPE and ownedOf("Servo") or (GENV.SPRB_ServoFree(job.name))) - 8
     -- TUR BOYU (gercek oyun olcumu: 100 blok 5.5 sn, 240 blok 9.3 sn). Tur beklenenden cok uzarsa bir sure kucuk turla gider
     local hd = game:GetService("UserInputService").TouchEnabled and 150 or 240
     if st._sn and st._sa then
@@ -1946,7 +1947,7 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
             av[j.name] = av[j.name] or GENV.SPRB_Avail(j.name)
             if #list > 0 and av[j.name] < 1 then return false end
         elseif j.newSize then   -- blok: turun toplam malzemesi eldekini gecmesin
-            rg[j.name] = rg[j.name] or GENV.SPRB_Avail(j.name)
+            rg[j.name] = rg[j.name] or GENV.SPRB_Avail(j.name) + GENV.SPRB_H.bos(j)
             kv = math.ceil(j.newSize.X * j.newSize.Y * j.newSize.Z / 8); if #list > 0 and rg[j.name] < kv then return false end
             if agB then local e = tonumber(ownedOf(j.name)) or 0; if kv > e * 0.02 then if (agr[j.name] or 0) > 0 and agr[j.name] + kv > e * 0.6 then return false end; j._agk = kv end end
         end
@@ -1973,6 +1974,7 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
     table.sort(adn, function(a, b) if a[3] ~= b[3] then return a[3] > b[3] end if a[1]._on ~= b[1]._on then return a[1]._on > b[1]._on end if a[4] ~= b[4] then return a[4] > b[4] end return a[2] < b[2] end)   -- once adedi az esyalar
     for _, e in ipairs(adn) do if #list >= bn then break end ek(e[1]) end
     agB = false; if #list < bn * 0.5 then for _, e in ipairs(adn) do if #list >= bn then break end if not al[e[1]] then ek(e[1]) end end end
+    if GENV.SPRB_PMIN and #list < GENV.SPRB_PMIN then for _, j in ipairs(list) do j._agk = nil end st._sn = nil return nil end   -- az cikti: onceki tur bitsin
     for _, j in ipairs(list) do j._git = true; j._agk = nil end
     pcall(function()   -- LOG: malzeme durumu; tur kucukse sebebi
         local ad, iste = {}, {}
@@ -2289,7 +2291,7 @@ GENV.SPRB_TRW = {way = false}   -- arsa disina Trowel gitmiyor (loglarda kanitli
         if #ins + #out > 0 then log(string.format("  SERVOSUZ (Trowel) | %d/%d yerinde (arsa ici %d, disi %d) | %.2f sn", nOk, #ins + #out, #ins, #out, os.clock() - t0)) end
     end
 end)()
-GENV.SPRB_Batch = function(jobs)
+GENV.SPRB_Batch = function(jobs, P)
     GENV.SPRB_LAG.hold()
     local zone = jobs[1].zone
     local ch = LP.Character
@@ -2322,16 +2324,16 @@ GENV.SPRB_Batch = function(jobs)
     local CN = "tasiyici"
     -- SERVO BASINA COK BLOK: birbirine degen bloklar tek birim; tasiyiciyi sadece bastaki (lead) alir
     if jobs[1] and jobs[1]._recSt then
-        local fr = GENV.SPRB_ServoFree(jobs[1].name) - 6
+        local fr = P and ownedOf("Servo") - 6 or GENV.SPRB_ServoFree(jobs[1].name) - 6
         local keep, later, top = {}, {}, 0
         for _, j in ipairs(jobs) do
             local k = 1
             if j._recSt and j.newSize then local z = j.newSize; local u = math.max(z.X, z.Y, z.Z); k = GENV.SPRB_ORTA2 ~= false and (u > 35 or z.X * z.Y * z.Z >= 600) and 2 or 1 end
             if #keep == 0 or (#later == 0 and top + k <= fr) then keep[#keep + 1] = j; top = top + k else later[#later + 1] = j end
         end
-        if #later > 0 then jobs = keep; n = #keep; GENV.SPRB_LATER = later; log(string.format("  SERVO PAYI | bos %d servo -> bu turda %d blok (%d servo), %d blok sonraki tura", fr, n, top, #later)) end
+        if #later > 0 then jobs = keep; n = #keep; if P then P.later = later else GENV.SPRB_LATER = later end log(string.format("  SERVO PAYI | bos %d servo -> bu turda %d blok (%d servo), %d blok sonraki tura", fr, n, top, #later)) end
     end
-    local GP = C.gp or 1
+    local GP = P and 1 or C.gp or 1
     local units = {}
     if GP > 1 then
         units = GENV.SPRB_GR.split(jobs, zone, GP)
@@ -2352,6 +2354,7 @@ GENV.SPRB_Batch = function(jobs)
         local ex = {}
         for _, j in ipairs(jobs) do ex[j.name] = true end
         local pool = GENV.SPRB_POOL(ex)
+        if P then for _, q in ipairs(pool) do if q.name == "Servo" then q.free = q.own end end end   -- servo sirasi gelince takilir
         local pi, left = 1, pool[1] and pool[1].free or 0
         local mixT = {}
         for _, j in ipairs(jobs) do
@@ -2408,7 +2411,7 @@ GENV.SPRB_Batch = function(jobs)
             local nm; for _, u in ipairs(units) do if GENV.SPRB_IsReg(u[1].name) and GENV.SPRB_Avail(u[1].name) > 40 then nm = u[1].name break end end
             local sRF0, tY = rfOf("ScalingTool"), os.clock()
             if nm and sRF0 then
-                for _, Y in ipairs({110000, 50000, 20000}) do
+                for _, Y in ipairs({206000, 110000, 50000, 20000}) do
                     if GENV.SPRB_HALT then break end
                     local rb, b4 = blocksRoot(), {}
                     for _, m in ipairs(rb:GetChildren()) do b4[m] = true end
@@ -2452,7 +2455,9 @@ GENV.SPRB_Batch = function(jobs)
         if ok and (GENV.SPRB_YUK or 0) > 0 then
             local top = 0; for _, u in ipairs(units) do local j = u[1]; local sz = j.newSize or blockSize(j.name); j._gy = math.max(sz.Y, j._cs or 4); top = top + j._gy end
             local Y0 = 14000   -- 6000-13000 arasi hareketli parcalarin yeri
-            local ara = math.min(300, (GENV.SPRB_YUK - Y0 - top) / #units)
+            local tav = GENV.SPRB_YUK
+            if P then local yr = (tav - Y0) / 2; if P.kay == 1 then Y0 = Y0 + yr + 200 else tav = Y0 + yr end end
+            local ara = math.min(300, (tav - Y0 - top) / #units)
             if ara >= 15 then
                 genis = ara; layers, ly = {}, {}
                 local y = Y0
@@ -2465,6 +2470,7 @@ GENV.SPRB_Batch = function(jobs)
             end
         end
     end
+    if P and not genis and P.kay == 1 then for q = 1, #ly do ly[q] = ly[q] + math.floor(ly[#ly] - ly[1] + 400) end end
     -- hizli eslestirme: 4 studluk hucre -> isler
     local CELLS = {}
     local function ck(x, y, z) return x .. "," .. y .. "," .. z end
@@ -2703,6 +2709,7 @@ GENV.SPRB_Batch = function(jobs)
         for _, j in ipairs(miss) do task.spawn(function() pcall(function() sRF:InvokeServer(j.carrier, j.newSize, CFrame.new(j.stagePos)) end) end) end
         local t2 = os.clock()
         while #miss > 0 and #pendingS() > 0 and os.clock() - t2 < WAIT_STATE do task.wait(0.05) end
+        if P and #pendingS() > 0 then GENV.SPRB_H.infBozuk(pendingS()) end
         for _, j in ipairs(pendingS()) do bad(j, "olcek tutmadi") end
     end
     log(string.format("  TOPLU: olcek %.2f sn (%d tekrar)", os.clock() - tS, #miss))
@@ -2734,6 +2741,7 @@ GENV.SPRB_Batch = function(jobs)
             return doneT, fails
         end
     end
+    if P then GENV.SPRB_H.servoBekle(P, jobs); if GENV.SPRB_HALT then return doneT, fails end end
     -- 4) servolar: her blogun icine, istekler arka arkaya
     ensure("BuildingTool")
     local beforeS = tog and before or {}   -- birlikte modda Servolar coktan yolda / geldi
@@ -2956,6 +2964,7 @@ GENV.SPRB_Batch = function(jobs)
             end)
             if not okK then log("  BEKLEME YERI | olculemedi: " .. tostring(eK)) end
         end
+        if P then GENV.SPRB_H.tasiBekle(P); if GENV.SPRB_HALT then return doneT, fails end end
         local kdt, kog = 1 / 60, 1 / 60   -- son iki karenin uzunlugu
         GENV.SPRB_TAKN = 0
         hold = RunS.Heartbeat:Connect(function(dt)
@@ -3012,6 +3021,7 @@ GENV.SPRB_Batch = function(jobs)
         end
         for g, l in ipairs(alt) do
             if dursun() then break end
+            if P and g == #alt then P.sonGrup = true end
             if #l == 0 then continue end
             local anc = {}; for _, j in ipairs(l) do anc[#anc + 1] = {j.carrier, j.pp}; j._ph = 1 end
             ensure("PropertiesTool")
@@ -3039,7 +3049,11 @@ GENV.SPRB_Batch = function(jobs)
                 if not (ok and r) then anch = false end
                 a2 = math.max(a2, (os.clock() - t1) * 1000)
                 task.wait(C.lw); for _, j in ipairs(l) do if not late[j] then j._ph = nil end end
-                if ok and nIc > 0 then   -- ic ice bloklarin servosu hemen silinir, sonraki grup rahat gelir
+                if ok and P then   -- oturan grubun servolari hemen silinir: siradaki turun bloklarina takilacak
+                    ensure("DeleteTool"); local bk = 0
+                    for _, j in ipairs(l) do if not late[j] and j.pp.Parent and j.pp.Anchored then j._svs = true; for _, m in ipairs({j.servo, unpack(j.ex or {})}) do if m.Parent then bk = bk + 1; task.spawn(function() pcall(function() dRF:InvokeServer(m) end); bk = bk - 1 end) end end end end
+                    if nIc > 0 or g == #alt then waitFor(function() return bk == 0 end, 1.5) end
+                elseif ok and nIc > 0 then   -- ic ice bloklarin servosu hemen silinir, sonraki grup rahat gelir
                     local s = {}
                     for _, j in ipairs(l) do if j._ic and not late[j] and j.pp.Parent and j.pp.Anchored then for _, m in ipairs({j.servo, unpack(j.ex or {})}) do if m.Parent then s[#s + 1] = m end end end end
                     if #s > 0 then ensure("DeleteTool"); for _, m in ipairs(s) do task.spawn(function() pcall(function() dRF:InvokeServer(m) end) end) end
@@ -3052,6 +3066,7 @@ GENV.SPRB_Batch = function(jobs)
         log(string.format("  TASIMA | %d blok, %d grup, %d istek | yinelenen istek %d | kilitlenmeyip sonraki tura kalan %d | en uzun bekleme sahnede %.1f, hedefte %.1f | %.2f sn", #live, G, nEn, nTek, nLate, w1, w2, os.clock() - t0))
         if GENV.SPRB_TAKN > 8 then log(string.format("  FPS DUSUK | bu turda %d kare 55 ms'den uzun surdu", GENV.SPRB_TAKN)) end
     else
+    if P then GENV.SPRB_H.tasiBekle(P) end
     local freed = GENV.SPRB_ANCHOR(ancL, false, pRF, WAIT_STATE)
     local all1 = true   -- ilk yazista butun bloklar; sonra gruplarda sadece bastaki (digerleri ona bagli)
     local function apply() for _, j in ipairs(live) do if all1 or nS(j) then pcall(function() j.pp.AssemblyLinearVelocity = Vector3.zero; j.pp.AssemblyAngularVelocity = Vector3.zero; j.pp.CFrame = j.worldCF end) end end all1 = false end
@@ -3078,15 +3093,15 @@ GENV.SPRB_Batch = function(jobs)
     a2 = (os.clock() - tA2) * 1000
     task.wait(lockWait == 2 and 0.5 or C.lw)
     end
-    pcall(function() hold:Disconnect() end); activeHold = nil
+    pcall(function() hold:Disconnect() end); activeHold = nil; if P then P.tasindi = true end
     -- 6) servolari sil (istekler arka arkaya), collision ac
     ensure("DeleteTool")
     for i, j in ipairs(live) do
-        if j.servo then task.spawn(function() pcall(function() dRF:InvokeServer(j.servo) end) end) end
+        if j.servo and (not j._svs or j.servo.Parent) then task.spawn(function() pcall(function() dRF:InvokeServer(j.servo) end) end) end
         for _, m in ipairs(j.ex or {}) do if m.Parent then task.spawn(function() pcall(function() dRF:InvokeServer(m) end) end) end end
         if i % C.del == 0 then task.wait(0.01) end   -- kare basina C.del Servo
     end
-    cleanupBad()
+    cleanupBad(); if P then P.svs = true end
     local function ccOn() for _, j in ipairs(live) do if not j._ccOff then pcall(function() j.pp.CanCollide = true end) end end end
     if C.bg and ccDelay then task.delay(0.9, ccOn); task.wait(#live <= 5 and 0.1 or 0.2) else task.wait(ccDelay and 0.9 or 0.2); ccOn() end   -- yapi bloklari kapali kalir (yapi bitince toplu acilir)
     -- 7) sonuc
@@ -3102,8 +3117,8 @@ GENV.SPRB_Batch = function(jobs)
             if not j.existing and j.carrier and j.carrier.Parent then task.spawn(function() pcall(function() dRF:InvokeServer(j.carrier) end) end) end   -- eskiden tek tek beklenirdi (28 sn)
         end
     end
-    -- TUR TEMIZLIGI: bu turda gelen ama kullanilmayan Servo / blok kalmasin
-    do
+    -- TUR TEMIZLIGI: bu turda gelen ama kullanilmayan Servo / blok kalmasin (iki hatta otekinin bloklari da orada: en sonda temizlenir)
+    if not P then
         local used, usedS, carN = {}, {}, {}
         for _, j in ipairs(jobs) do if j.cn then carN[j.cn] = true end end
         for _, j in ipairs(doneT) do used[j.carrier] = true end
@@ -3179,6 +3194,7 @@ local function equipAllTools()
     local names = {BuildingTool = true, PaintingTool = true, PropertiesTool = true, ScalingTool = true, DeleteTool = true, TrowelTool = true, BindTool = true}
     for _, t in pairs(LP.Backpack:GetChildren()) do if t:IsA("Tool") and names[t.Name] then pcall(function() t.Parent = ch end) end end
     task.wait(0.03)
+    if GENV.SPRB_NOACT then return end   -- iki hat: oteki tur calisirken araclara dokunulmaz
     for _, t in pairs(ch:GetChildren()) do if t:IsA("Tool") then pcall(function() t:Activate() end) end end
 end
 local function infBlocks() local b = WS:FindFirstChild("Blocks"); return b and b:FindFirstChild(LP.Name) end
@@ -8551,6 +8567,182 @@ end)()
     setTxt()
 end)()
 
+
+-- ===== IKI HAT (hazir yapi): bir tur tasinirken siradakinin bloklari yukarida hazirlanir; servolar bosaldikca siradakine takilir. Once INF. =====
+GENV.SPRB_HATON = GENV.SPRB_HATON ~= false
+;(function()
+    local H = {}; GENV.SPRB_H = H
+    local function hc(j) return j.newSize and math.ceil(j.newSize.X * j.newSize.Y * j.newSize.Z / 8) or 1 end
+    local function nSv(l) local k = 0; for _, j in ipairs(l) do if not j.bad then local z = j.newSize; k = k + (GENV.SPRB_ORTA2 ~= false and z and (math.max(z.X, z.Y, z.Z) > 35 or z.X * z.Y * z.Z >= 600) and 2 or 1) end end return k end
+    -- Batch icinden: bloklar hazir, servolar icin sira bekle
+    H.servoBekle = function(P, jobs)
+        P.faz = "hazir"; P.tHazir = os.clock()
+        local o = P.once; if not o or o.bitti then return end
+        local need = nSv(jobs) + 2
+        while not o.bitti and not (o.sonGrup and GENV.SPRB_Avail("Servo") >= need) and not GENV.SPRB_HALT do task.wait(0.03) end
+        P.tServo = os.clock()
+    end
+    -- tasima baslamadan: onceki turun bloklari kilitlenmis ve servolari silinmis olmali; sonra araclar birak-al (envanter tazelenir)
+    H.tasiBekle = function(P)
+        local o = P.once
+        if o then while not (o.bitti or (o.tasindi and o.svs)) and not GENV.SPRB_HALT do task.wait(0.02) end end
+        if GENV.SPRB_HALT then return end
+        if o then GENV.SPRB_ToolCycle(); GENV.SPRB_ACK = (GENV.SPRB_ACK or 0) + 1; if P.st then P.st.inf = nil end end
+        P.faz = "tasima"; P.tTasi = os.clock()
+    end
+    -- INF ONCE: siradaki isler icin az malzemeyi bastan uret (sayac gostermiyorsa bile fazlasi st.inf'te tutulur)
+    H.inf = function(st, ilk)
+        if GENV.SPRB_HALT then return end
+        local need, say = {}, 0
+        for _, j in ipairs(queue) do if j._recSt == st and not j.existing and GENV.SPRB_IsReg(j.name) then need[j.name] = (need[j.name] or 0) + hc(j); say = say + 1 end end
+        for nm, n in pairs(need) do
+            local e = ownedOf(nm); local bos = GENV.SPRB_Avail(nm) + (st.inf and st.inf[nm] or 0)
+            if e > 0 and e < 20000 and not (st.infk and st.infk[nm]) and not GENV.SPRB_HALT then
+                -- hedef: siradaki iki turun payi (en cok 12000 birim = 1500 istek, yaklasik 1 sn)
+                local hedef = math.min(n, math.max(e, math.ceil(n / math.max(1, say / 240) * 2)), 12000)
+                if bos < hedef * 0.6 then
+                    local ek, t0, a0 = math.ceil(hedef - math.max(0, bos)), os.clock(), GENV.SPRB_Avail(nm)
+                    GENV.SPRB_ETA.wait(true); GENV.SPRB_NOACT = true
+                    pcall(GENV.SPRB_RunInf, nm, ek, "ONCE-INF")
+                    GENV.SPRB_NOACT = nil; GENV.SPRB_ETA.wait(false)
+                    local a1 = GENV.SPRB_Avail(nm)
+                    st.inf = st.inf or {}; st.inf[nm] = (st.inf[nm] or 0) + math.max(0, ek - math.max(0, a1 - a0))
+                    log(string.format("ONCE INF | %s | kalan is %d birim, bos %d -> %d eklendi | sayac %d -> %d | %.1f sn", nm, n, bos, ek, a0, a1, os.clock() - t0))
+                end
+            end
+        end
+    end
+    -- INF'e ragmen boyut tutmadi: o malzemede INF'e guvenilmez
+    H.infBozuk = function(jobs)
+        for _, j in ipairs(jobs) do local st = j._recSt; if st and st.inf and (st.inf[j.name] or 0) > 0 then st.infk = st.infk or {}; if not st.infk[j.name] then st.infk[j.name] = true; st.inf[j.name] = 0; log("ONCE INF | " .. j.name .. " | uretilen malzeme tutmadi: bu yapida bir daha guvenilmeyecek") end end end
+    end
+    H.bos = function(j) local st = j._recSt; return st and st.inf and st.inf[j.name] or 0 end
+
+    H.calis = function(job, bn, alive)
+        local st = job._recSt; if not st or st.hatYok or not GENV.SPRB_HATON or job.existing or job._single then return false end
+        local say = 0; for _, j in ipairs(queue) do if j._recSt == st and not j.existing and not j._single then say = say + 1 end end
+        if say < 60 or ownedOf("Servo") < 120 then return false end
+        table.insert(queue, 1, job)
+        local act, n0, t00, tur, ust = {}, doneCount, os.clock(), 0, 0
+        GENV.SPRB_PIPE = true
+        log(string.format("IKI HAT | basladi | %s | %d blok", st.name, say + 1))
+        local function iade(c, l)   -- dusenler basa doner
+            for i = #l, 1, -1 do local j = l[i]
+                if not c.ok[j] and not c.gor[j] then
+                    c.gor[j] = true
+                    if not c.koru then j._ds = (j._ds or 0) + 1 end
+                    j._git = nil; j._single = (j._ds or 0) >= 4 and true or nil; j.carrier = nil; j.servo = nil; j.ex = nil; j.bad = nil; j.pp = nil; j._svs = nil
+                    table.insert(queue, 1, j)
+                end
+            end
+        end
+        local function reap(c)
+            c.ok, c.gor = {}, {}
+            for _, j in ipairs(c.okL or {}) do c.ok[j] = true; doneCount += 1; if GENV.SPRB_UADD then GENV.SPRB_UADD(j) end GENV.SPRB_OLDOK(j); st.done += 1; if j.ghost then pcall(function() j.ghost:Destroy() end) end end
+            if #(c.okL or {}) > 0 then GENV.SPRB_REQTRY = nil end
+            c.koru = (not alive()) or GENV.SPRB_SERVOSTOP
+            if #(c.failL or {}) > 0 then log(string.format("  %d dusen is yeniden kuyruga kondu", #c.failL)) end
+            if not c.dur then iade(c, c.failL or {}) end   -- durdurulduysa kuyruga donmez: DEVAM eksikleri kendisi bulur
+            GENV.SPRB_ETA.turnEnd(c.koru and 0 or #(c.failL or {}), true)
+            if c.tTasi and c.tHazir then
+                local bek = math.max(0, (c.tServo or c.tHazir) - c.tHazir)
+                log(string.format("  IKI HAT | tur %d | %d blok | hazirlik %.1f sn, servo bekleme %.1f, tasima %.1f | %s", c.no, #c.list, c.tHazir - c.t, bek, (c.tBit or os.clock()) - c.tTasi, c.ust and "onceki tasinirken hazirlandi" or "tek basina"))
+            end
+        end
+        local function kes(neden)   -- hepsini durdur
+            for _, c in ipairs(act) do pcall(task.cancel, c.th) end
+            stopHoldAll(); if neden then log("IKI HAT | " .. neden) end
+        end
+        local function basla(list)
+            local o = act[#act]; tur = tur + 1
+            local c = {list = list, ust = o ~= nil, once = o, st = st, kay = o and 1 - o.kay or 0, t = os.clock(), no = tur, faz = "blok"}
+            if o then ust = ust + 1; o.once = nil end   -- zincir uzamasin
+            for _, j in ipairs(list) do j._svs = nil end
+            act[#act + 1] = c
+            GENV.SPRB_ETA.turnStart(#list, list[1].name); GENV.SPRB_ST.cur = true; GENV.SPRB_ST.batch = #list; GENV.SPRB_ST.idx = 1; GENV.SPRB_ST.n = 1
+            c.th = task.spawn(function()
+                local ok, a, b = pcall(GENV.SPRB_Batch, list, c)
+                if ok then c.okL, c.failL = a or {}, b or {}; if not GENV.SPRB_HALT then for _, j in ipairs(c.later or {}) do table.insert(queue, 1, j) end end
+                else log("TOPLU HATA(pcall): " .. tostring(a)); c.okL, c.failL = {}, list; c.hata = true end
+                c.sonGrup = true; c.tasindi = true; c.svs = true; c.faz = "tasima"; c.tBit = os.clock(); c.bitti = true
+            end)
+        end
+        local bekleHep, son, hata = false, false, 0
+        while true do
+            for _ = 1, #act do if act[1] and act[1].bitti then local c = table.remove(act, 1); c.dur = GENV.SPRB_HALT; if c.hata then hata = hata + 1 end reap(c); bekleHep = bekleHep and #act > 0 else break end end
+            if GENV.SPRB_HALT then
+                task.wait(0.4)   -- yoldaki kilit cevaplari gelsin
+                local k = 0
+                for _, c in ipairs(act) do c.dur = true; if c.bitti then reap(c) else for _, j in ipairs(c.list) do   -- yerine oturmus olan sayilir: DEVAM ayni yere ikinciyi koymaz
+                    if j._kl and not j._ud and j.carrier and j.carrier.Parent and j.pp and j.pp.Parent and j.pp.Anchored and (j.pp.Position - j.worldCF.Position).Magnitude < 1 then
+                        k = k + 1; doneCount += 1; st.done += 1; if GENV.SPRB_UADD then GENV.SPRB_UADD(j) end
+                    end
+                end end end
+                kes(k > 0 and string.format("durduruldu: yerine oturmus %d blok kayda gecti", k) or nil); GENV.SPRB_PIPE = nil return true
+            end
+            local dur = hata >= 2 or GENV.SPRB_SERVOSTOP or not alive() or GENV.SPRB_SURLK
+            local ix; if not dur then for i, j in ipairs(queue) do if j._recSt == st and not j.existing and not j._single then ix = i break end end end
+            if #act == 0 and not ix then break end
+            local s = act[#act]
+            if ix and not bekleHep and (#act == 0 or (#act <= 2 and s.faz == "tasima" and not (act[1] ~= s and not act[1].tasindi))) then
+                if #act == 0 then if tur > 0 then GENV.SPRB_ToolCycle(); st.inf = nil end if not toolsReady then GENV.SPRB_TOOLUP(); toolsReady = true end end
+                if tur == 0 then H.inf(st) end   -- OtoBuild gibi: once INF, sonra kurulum
+                if not GENV.SPRB_HALT then
+                    ix = nil; for i, j in ipairs(queue) do if j._recSt == st and not j.existing and not j._single then ix = i break end end
+                    local jb = ix and table.remove(queue, ix)
+                    if jb then
+                        local kal = 1; for _, j in ipairs(queue) do if j._recSt == st and not j.existing and not j._single then kal = kal + 1 end end
+                        GENV.SPRB_PMIN = #act > 0 and math.min(150, math.ceil(kal * 0.7)) or nil
+                        local pm = GENV.SPRB_PMIN; local list = GENV.SPRB_SEC(queue, jb, bn, splitTiles)
+                        if not list then   -- malzeme az: INF ile cogalt, bir daha sec
+                            table.insert(queue, 1, jb); GENV.SPRB_PMIN = nil; H.inf(st)
+                            jb = table.remove(queue, 1); GENV.SPRB_PMIN = pm
+                            list = jb and GENV.SPRB_SEC(queue, jb, bn, splitTiles)
+                        end
+                        GENV.SPRB_PMIN = nil
+                        if not list then if jb then table.insert(queue, 1, jb) end bekleHep = true   -- malzeme oncekinde: o bitsin
+                        else
+                            local need = {}; for _, j in ipairs(list) do if not GENV.SPRB_IsReg(j.name) then need[j.name] = (need[j.name] or 0) + 1 end end
+                            if next(need) and #act == 0 then GENV.SPRB_InvEnsure(need) end
+                            local keep, cnt = {}, {}
+                            for _, j in ipairs(list) do local t = true
+                                if not GENV.SPRB_IsReg(j.name) then cnt[j.name] = (cnt[j.name] or 0) + 1; if cnt[j.name] > math.max(0, GENV.SPRB_Avail(j.name)) then t = false end end
+                                if t then keep[#keep + 1] = j else j._git = nil; queue[#queue + 1] = j end
+                            end
+                            if #keep > 0 then GENV.SPRB_ZEROT = nil; basla(keep)
+                            elseif #act > 0 then bekleHep = true
+                            else hata = 9; log("IKI HAT | esya envanteri bitti: eski yola donuluyor") end
+                        end
+                    end
+                end
+            end
+            for _, c in ipairs(act) do
+                if not c.bitti and os.clock() - c.t > 90 + 5 * #c.list + (infActive and 60 or 0) then
+                    kes("zaman asimi: eski yola donuluyor")
+                    for i = #act, 1, -1 do local q = act[i]; q.ok, q.gor, q.koru = q.ok or {}, q.gor or {}, true
+                        if q.bitti then reap(q) else
+                            local d = {}; for _, j in ipairs(q.list) do for _, m in ipairs({j.servo or false, j.carrier or false, unpack(j.ex or {})}) do if m and m.Parent then d[#d + 1] = m end end end
+                            local drf = rfOf("DeleteTool"); if drf then ensure("DeleteTool"); for k, m in ipairs(d) do task.spawn(function() pcall(function() drf:InvokeServer(m) end) end); if k % 20 == 0 then task.wait() end end end
+                            iade(q, q.list)
+                        end
+                    end
+                    act = {}; hata = 9 break
+                end
+            end
+            if #act == 0 and (dur or hata >= 2) then break end
+            task.wait(0.03)
+        end
+        GENV.SPRB_PIPE = nil; GENV.SPRB_ST.batch = nil
+        if hata >= 2 then st.hatYok = true end
+        if tur > 1 then pcall(GENV.SPRB_STAGECLEAN) end
+        if #infSeeds > 0 and not GENV.SPRB_HALT then   -- INF'in uretim bloklari kalmasin
+            local drf = rfOf("DeleteTool"); if drf then ensure("DeleteTool"); for _, m in ipairs(infSeeds) do if m.Parent then task.spawn(function() pcall(function() drf:InvokeServer(m) end) end) end end end
+            infSeeds = {}
+        end
+        log(string.format("IKI HAT | bitti | %d tur, %d'i onceki tasinirken hazirlandi | %d blok, %.1f sn%s", tur, ust, doneCount - n0, os.clock() - t00, st.hatYok and " | ESKI YOLA DONULDU" or ""))
+        return true
+    end
+end)()
 
 -- ===== ENVANTER TESTI + DENETIM: hangi blok / esya envanterde tutuluyor, servo dogru sayiliyor mu, neler dustu =====
 ;(function()
