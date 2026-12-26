@@ -1,4 +1,4 @@
--- SPRB_Labirent surum=7 api=1
+-- SPRB_Labirent surum=8 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -64,6 +64,7 @@ do
             S = Y.S
             e.lcf = {(Y.T * CFrame.new(x * S, y * S, z * S) * (r or I0)):GetComponents()}
             Y.b[#Y.b + 1] = e
+            if D.yav and #Y.b % 500 == 0 then task.wait() end   -- buyuk yapi: uretirken oyun donmasin
         end
         -- h: hareket; a / e / k / z yerel cercevede verilir, burada yapi cercevesine cevrilir
         Y.har = function(x, y, z, h)

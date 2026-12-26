@@ -6697,6 +6697,18 @@ end)()
         return tonumber(v), tonumber(a)
     end
     -- parca hazir degilse indirir (bekler). donus: hazir mi
+    local ILK = {}   -- onceden baslatilan indirmeler
+    local function yeterli(ad) local pr = GENV.SPRB_PRC and GENV.SPRB_PRC[ad]; local v = 0; if pr then pcall(function() local fn = "SPRB_" .. ad .. ".lua"; if isfile(fn) then v = surum(ad, readfile(fn)) or 0 end end) end return pr, pr and v >= pr.v end
+    D.onc = function(ad)   -- beklemeden indirmeye basla (sonra NEED hazir bulur)
+        local pr, var = yeterli(ad); if not pr or var or ILK[pr.f] or (MD[ad] and (MD[ad].ok or MD[ad].bekle)) then return end
+        local e = {}; ILK[pr.f] = e; task.spawn(function() e.t, e.w = D.get(KOK .. pr.f); e.b = true end)
+    end
+    local function cek(y) local e = ILK[y]; if e then ILK[y] = nil; waitFor(function() return e.b end, 20); if e.t then return e.t end end return D.get(KOK .. y) end
+    GENV.SPRB_HRK = function()   -- hareket sistemi: labirent zaten yukluyse o, degilse kucuk dosya
+        if MD.Labirent and MD.Labirent.ok then return true end
+        if GENV.SPRB_PRC and GENV.SPRB_PRC.Hareket and GENV.SPRB_NEED("Hareket") then return true end
+        return GENV.SPRB_NEED("Labirent")
+    end
     GENV.SPRB_NEED = function(ad)
         local m = MD[ad] or {}; MD[ad] = m
         if m.ok then return true end
@@ -6709,7 +6721,7 @@ end)()
         if pr then
             yol = {pr.f}; pcall(function() if isfile(fn) and (surum(ad, readfile(fn)) or 0) >= pr.v then yol = {} end end)
         end
-        for i, y in ipairs(yol) do task.spawn(function() local t, w = D.get(KOK .. y); net[i] = t; if not t then why = why or w end; fin = fin + 1 end) end
+        for i, y in ipairs(yol) do task.spawn(function() local t, w = cek(y); net[i] = t; if not t then why = why or w end; fin = fin + 1 end) end
         waitFor(function() return fin >= #yol end, 20)
         if pr and #yol == 1 and not net[1] then   -- listedeki isim yoksa oteki isim
             local dg = pr.f == fn and "SPRB_" .. ad .. "%20surum%3D1%20api%3D1" or fn; local t = D.get(KOK .. dg); net[1] = t
@@ -7080,7 +7092,7 @@ end)()
         K.hm = true; if K.state then K.state() end
         local okm, em = pcall(function()
             if K.moving(y) then SR.mvPause() return end
-            if not GENV.SPRB_NEED("Labirent") then return end
+            if not GENV.SPRB_HRK() then return end
             local l, n = aliveOf(y); local v = K.live[y.ad]
             if n == 0 or not (v and v.base) then notify(L("\u{00D6}nce map'i kur", "Build the map first", "Construye el mapa primero")) return end
             waitFor(function() return not GENV.SPRB_FIN end, 90)
@@ -7153,12 +7165,12 @@ end)()
     -- uretilen labirent: kod iner; tohum verilmezse yeni yol + bir oncekinden farkli 3 bulmaca
     K.uret = function(y, sd)
         if not y.gen then return K.indir(y) and not unk_(y) end
-        if not GENV.SPRB_NEED("Labirent") then return false end
+        if y.mod then SR.onc(y.mod); if not GENV.SPRB_HRK() then return false end elseif not GENV.SPRB_NEED("Labirent") then return false end
         if y.mod then   -- kendi parcasi olan yapi (satranc, lunapark ...)
             if not GENV.SPRB_NEED(y.mod) then return false end
             local f = SR.uretici and SR.uretici[y.gen]; if not f then log("YAPI | uretici yok: " .. y.gen) return false end
             local t0, t = os.clock(), type(sd) == "table" and sd[1] or math.random(1, 1000000000)
-            local ok, r = pcall(f, t, {tuz = y.tuz ~= false})
+            SR.yav = true; local ok, r = pcall(f, t, {tuz = y.tuz ~= false}); SR.yav = nil
             if not ok or not r then log("YAPI | uretilemedi: " .. tostring(r)); notify(L("\u{00DC}retilemedi, tekrar dene", "Could not generate, try again", "No se pudo generar")) return false end
             K.malz(r)
             y.blocks, y.har, y.gir, y.oyun, y.rel, y.sd = r.blocks, r.har, r.gir, r.oyun, nil, {t}
@@ -7239,7 +7251,7 @@ end)()
             local z = blockSize(b.n); need[b.n] = (need[b.n] or 0) + (isRegularBlock(b.n) and math.ceil(b.s[1] * b.s[2] * b.s[3] / (z.X * z.Y * z.Z)) or 1)
         end end
         if #l == 0 then return next(son) and son or nil end
-        if not GENV.SPRB_NEED("Labirent") then return nil end
+        if not GENV.SPRB_HRK() then return nil end
         local eks = {}
         for nm, n in pairs(need) do if isRegularBlock(nm) and GENV.SPRB_Avail(nm) < n and not busy then
             local h0, a0 = handT(), GENV.SPRB_Avail(nm)
@@ -7470,7 +7482,7 @@ end)()
             local ok = GENV.SPRB_NEED("Surus"); K.on = nil; K.mk = nil; if K.state then K.state() end
             if not ok then return end
         end
-        if y.har and not GENV.SPRB_MOT then K.on = true; GENV.SPRB_NEED("Labirent"); K.on = nil end   -- kanat, pervane...
+        if y.har and not GENV.SPRB_MOT then K.on = true; GENV.SPRB_HRK(); K.on = nil end   -- kanat, pervane...
         if SR.run then
             local same = K.cur == y.ad
             K.on = true; local ok = SR.stop(); K.on = nil
@@ -7581,7 +7593,8 @@ end)()
             g.Size = sz; g.Color = c; g.Material = mt or Enum.Material.SmoothPlastic; g.Transparency = tr; p.parts[#p.parts + 1] = g; p.rel[#p.rel + 1] = rel
         end
         local function ciz()
-        for _, g in ipairs(p.parts) do g:Destroy() end; p.parts, p.rel, p.lr = {}, {}, nil
+        for _, g in ipairs(p.parts) do g:Destroy() end; p.parts, p.rel, p.lr = {}, {}, nil; p.no = (p.no or 0) + 1; local no = p.no
+        local sonra = {}
         local nb, cok, gizli = #y.blocks, UIS.TouchEnabled and 180 or 350, y.ad:match("^gizli") ~= nil or not p.hazir   -- inmediyse ya da gizli yapi: sadece kutusu gorunur
         if nb <= cok and not gizli then for i, e in ipairs(y.blocks) do hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.5, y.rel[i]) end
         else
@@ -7591,7 +7604,7 @@ end)()
                 local yr, q = math.floor(cok / 2), {}
                 for i = 1, math.min(yr, #l) do q[#q + 1] = l[i][1] end
                 local kal = math.min(math.floor(#l * 0.6), #l) - yr; if kal > 0 then local ad = math.max(1, kal / (cok - yr)); for i = 0, cok - yr - 1 do local e = l[yr + 1 + math.floor(i * ad)]; if e and i * ad < kal then q[#q + 1] = e[1] end end end
-                for _, i in ipairs(q) do local e = y.blocks[i]; hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.45, y.rel[i]) end
+                sonra = q
             end
             local z, w, c = p.box, math.clamp(math.max(p.box.X, p.box.Z) / 220, 0.6, 3), Color3.fromRGB(90, 230, 255)
             for _, a in ipairs({-0.5, 0.5}) do for _, b in ipairs({0, 1}) do hay(Vector3.new(z.X, w, w), c, 0.2, CFrame.new(0, b * z.Y, a * z.Z), Enum.Material.Neon); hay(Vector3.new(w, w, z.Z), c, 0.2, CFrame.new(a * z.X, b * z.Y, 0), Enum.Material.Neon); hay(Vector3.new(w, z.Y, w), c, 0.2, CFrame.new(a * z.X, z.Y / 2, (b - 0.5) * z.Z), Enum.Material.Neon) end end
@@ -7599,7 +7612,15 @@ end)()
             local g0 = p.hazir and y.gir and Vector3.new(y.gir[1], y.gir[2], y.gir[3]) - y.org or not p.hazir and y.kg; if g0 then hay(Vector3.new(8, 24, 8), Color3.fromRGB(90, 255, 120), 0.35, CFrame.new(g0.X, g0.Y + 10, g0.Z), Enum.Material.Neon) end   -- giris: yesil direk
         end
         for _, g in ipairs(p.parts) do g.Parent = f end
-        log(string.format("YER SEC | %s | %d blok, onizleme %d parca%s", y.ad, nb, #p.parts, p.hazir and "" or " (kutu, dosya iniyor)"))
+        if #sonra > 0 then task.spawn(function()
+            for n, i in ipairs(sonra) do
+                if PV ~= p or p.no ~= no or not f.Parent then return end
+                local e = y.blocks[i]; hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.45, y.rel[i]); local g = p.parts[#p.parts]; if p.base then g.CFrame = p.base * y.rel[i] end; g.Parent = f
+                if n % 25 == 0 then task.wait() end
+            end
+            p.lr = nil
+        end) end
+        log(string.format("YER SEC | %s | %d blok, onizleme %d parca%s", y.ad, nb, #p.parts + #sonra, p.hazir and "" or " (kutu, dosya iniyor)"))
         end
         ciz()
         PV = p
