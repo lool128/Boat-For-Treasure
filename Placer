@@ -7573,7 +7573,7 @@ end)()
         if PV then local same = PV.y == y; stopPV(); if same then return end end
         if unk(y) then return end
         if building(y) or #aliveOf(y) > 0 then notify(L("Zaten kurulu. Ta\u{015F}\u{0131}mak i\u{00E7}in \u{00F6}nce S\u{0130}L", "Already built. DELETE it first", "Ya est\u{00E1}. BORRAR primero")) return end
-        if K.mk then return end
+        if K.mk then notify(L("\u{00D6}nce di\u{011F}er yap\u{0131} haz\u{0131}rlans\u{0131}n, biraz bekle", "Another build is being prepared, wait a bit", "Otra construcci\u{00F3}n se prepara, espera")) return end
         local iner = y.gen or (y.uz and #y.blocks == 0)
         local function getir()
             local t1 = os.clock(); K.yk = K.yk or {}
@@ -7595,35 +7595,52 @@ end)()
         local function ciz()
         for _, g in ipairs(p.parts) do g:Destroy() end; p.parts, p.rel, p.lr = {}, {}, nil; p.no = (p.no or 0) + 1; local no = p.no
         local sonra = {}
-        local nb, cok, gizli = #y.blocks, UIS.TouchEnabled and 180 or 350, y.ad:match("^gizli") ~= nil or not p.hazir   -- inmediyse ya da gizli yapi: sadece kutusu gorunur
-        if nb <= cok and not gizli then for i, e in ipairs(y.blocks) do hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.5, y.rel[i]) end
-        else
-            if not gizli then
+        local nb, cok, gizli = #y.blocks, UIS.TouchEnabled and 350 or 900, y.ad:match("^gizli") ~= nil or not p.hazir   -- inmediyse ya da gizli yapi: sadece kutusu gorunur
+        do
+            if not gizli and nb <= cok then for i in ipairs(y.blocks) do sonra[i] = i end   -- hepsi sigiyor
+            elseif not gizli then
                 local l = {}; for i, e in ipairs(y.blocks) do if not e.tr then local a, b, c = e.s[1], e.s[2], e.s[3]; l[#l + 1] = {i, math.max(a * b, b * c, a * c)} end end
                 table.sort(l, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
-                local yr, q = math.floor(cok / 2), {}
+                local yr, q = math.floor(cok * 0.75), {}
                 for i = 1, math.min(yr, #l) do q[#q + 1] = l[i][1] end
-                local kal = math.min(math.floor(#l * 0.6), #l) - yr; if kal > 0 then local ad = math.max(1, kal / (cok - yr)); for i = 0, cok - yr - 1 do local e = l[yr + 1 + math.floor(i * ad)]; if e and i * ad < kal then q[#q + 1] = e[1] end end end
+                local kal = #l - yr; if kal > 0 then local ad = math.max(1, kal / (cok - yr)); for i = 0, cok - yr - 1 do local e = l[yr + 1 + math.floor(i * ad)]; if e and i * ad < kal then q[#q + 1] = e[1] end end end
                 sonra = q
             end
             local z, w, c = p.box, math.clamp(math.max(p.box.X, p.box.Z) / 220, 0.6, 3), Color3.fromRGB(90, 230, 255)
             for _, a in ipairs({-0.5, 0.5}) do for _, b in ipairs({0, 1}) do hay(Vector3.new(z.X, w, w), c, 0.2, CFrame.new(0, b * z.Y, a * z.Z), Enum.Material.Neon); hay(Vector3.new(w, w, z.Z), c, 0.2, CFrame.new(a * z.X, b * z.Y, 0), Enum.Material.Neon); hay(Vector3.new(w, z.Y, w), c, 0.2, CFrame.new(a * z.X, z.Y / 2, (b - 0.5) * z.Z), Enum.Material.Neon) end end
-            hay(Vector3.new(z.X, 0.4, z.Z), c, 0.85, CFrame.new(0, 0.2, 0))
+            hay(Vector3.new(z.X, 0.4, z.Z), c, p.hazir and not gizli and 0.92 or 0.7, CFrame.new(0, 0.2, 0))
             local g0 = p.hazir and y.gir and Vector3.new(y.gir[1], y.gir[2], y.gir[3]) - y.org or not p.hazir and y.kg; if g0 then hay(Vector3.new(8, 24, 8), Color3.fromRGB(90, 255, 120), 0.35, CFrame.new(g0.X, g0.Y + 10, g0.Z), Enum.Material.Neon) end   -- giris: yesil direk
         end
-        for _, g in ipairs(p.parts) do g.Parent = f end
+        p.nk = #p.parts   -- ilk nk parca: kutu ve giris; gerisi taslak
+        for _, g in ipairs(p.parts) do if p.base then g.CFrame = p.base * p.rel[_] end; g.Parent = f end
         if #sonra > 0 then task.spawn(function()
             for n, i in ipairs(sonra) do
                 if PV ~= p or p.no ~= no or not f.Parent then return end
-                local e = y.blocks[i]; hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.45, y.rel[i]); local g = p.parts[#p.parts]; if p.base then g.CFrame = p.base * y.rel[i] end; g.Parent = f
-                if n % 25 == 0 then task.wait() end
+                local e = y.blocks[i]; hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), e.tr or 0, y.rel[i], e.n == "NeonBlock" and Enum.Material.Neon or nil); local g = p.parts[#p.parts]; if p.tb or p.base then g.CFrame = (p.tb or p.base) * y.rel[i] end; g.Parent = f
+                if n % 40 == 0 then task.wait() end
             end
-            p.lr = nil
+            p.gec = true
         end) end
         log(string.format("YER SEC | %s | %d blok, onizleme %d parca%s", y.ad, nb, #p.parts + #sonra, p.hazir and "" or " (kutu, dosya iniyor)"))
         end
-        ciz()
         PV = p
+        ciz()
+        -- yazi: ne oluyor, ne yapacaksin
+        local et, yz1, yz2; pcall(function()
+            et = Instance.new("Part"); et.Anchored = true; et.CanCollide = false; et.CanQuery = false; et.CanTouch = false; et.Transparency = 1; et.Size = Vector3.new(1, 1, 1); et.Parent = f
+            local bg = Instance.new("BillboardGui"); bg.Adornee = et; bg.AlwaysOnTop = true; bg.LightInfluence = 0; bg.MaxDistance = 5000; bg.Size = UDim2.new(0, 330, 0, 58); bg.Parent = et
+            local fr = Instance.new("Frame", bg); fr.Size = UDim2.new(1, 0, 1, 0); fr.BackgroundColor3 = Color3.fromRGB(18, 20, 28); fr.BackgroundTransparency = 0.2; fr.BorderSizePixel = 0; corner(fr, UDim.new(0, 8))
+            local function yaz(yy, h, sz, c) local t = Instance.new("TextLabel", fr); t.BackgroundTransparency = 1; t.Position = UDim2.new(0, 6, 0, yy); t.Size = UDim2.new(1, -12, 0, h); t.Font = Enum.Font.GothamBold; t.TextSize = sz; t.TextColor3 = c; t.TextTruncate = Enum.TextTruncate.AtEnd; t.Text = "" return t end
+            yz1 = yaz(5, 22, 16, Color3.new(1, 1, 1)); yz2 = yaz(30, 20, 13, Color3.fromRGB(255, 220, 110))
+        end)
+        local function durum()
+            if not yz2 then return end
+            local n = #y.blocks > 0 and #y.blocks or y.nb or 0
+            yz1.Text = string.format("%s  |  %.0f x %.0f stud  |  %d blok", y.baslik, p.box.X, p.box.Z, n)
+            yz2.Text = p.kur and L("Yer se\u{00E7}ildi, dosya inince kurulacak", "Spot chosen, builds when the file arrives", "Lugar elegido, se construye al terminar") or not p.hazir and L("Dosya iniyor... yerini \u{015F}imdiden se\u{00E7}ebilirsin", "Downloading... you can pick the spot now", "Descargando... ya puedes elegir") or L("HAZIR: t\u{0131}kla, buraya kurulsun", "READY: click to build here", "LISTO: haz clic para construir")
+            yz2.TextColor3 = (p.hazir and not p.kur) and Color3.fromRGB(110, 255, 140) or Color3.fromRGB(255, 220, 110)
+        end
+        durum()
         GENV.SPRB_SUR.pick = nil; GENV.SPRB_SUR.yer = true; GENV.SPRB_SUR.clk()
         pcall(function() hum():UnequipTools() end)
         local rp2 = RaycastParams.new(); rp2.FilterType = Enum.RaycastFilterType.Exclude
@@ -7637,7 +7654,9 @@ end)()
         GENV.SPRB_TBAR(tt, bl)
         local function key(n) return not UIS:GetFocusedTextBox() and not GENV.SPRB_SUR.S and UIS:IsKeyDown(Enum.KeyCode[n]) end
         p.cn[1] = RunS.Heartbeat:Connect(function(dt)
-            if not f.Parent or p.kur then return end   -- yer secildi, dosya bekleniyor
+            if not f.Parent then return end
+            local dk = (p.hazir and 1 or 0) + (p.kur and 2 or 0); if p.dk ~= dk then p.dk = dk; durum() end
+            if p.kur then return end   -- yer secildi, dosya bekleniyor
             local cam = WS.CurrentCamera; if not cam then return end
             local sp = (key("LeftShift") and 300 or 30) * dt
             if key("E") then p.dy = p.dy + sp elseif key("Q") then p.dy = p.dy - sp end
@@ -7650,8 +7669,20 @@ end)()
             local pos
             if h then pos = h.Position; p.y0 = pos.Y
             else   -- bosluga bakiyor: son yukseklikteki duzlem, o da yoksa 300 stud ileri
-                local t = p.y0 and math.abs(ray.Direction.Y) > 0.02 and (p.y0 - ray.Origin.Y) / ray.Direction.Y or -1
-                pos = ray.Origin + ray.Direction * ((t > 0 and t < 3000) and t or 300)
+                if not p.y0 then local hr = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart"); p.y0 = hr and hr.Position.Y - 3 or 0 end
+                local t = math.abs(ray.Direction.Y) > 0.02 and (p.y0 - ray.Origin.Y) / ray.Direction.Y or -1
+                if t > 0 and t < 1500 then pos = ray.Origin + ray.Direction * t
+                else local d = Vector3.new(ray.Direction.X, 0, ray.Direction.Z); d = d.Magnitude > 0.01 and d.Unit or Vector3.new(0, 0, -1); pos = Vector3.new(ray.Origin.X, p.y0, ray.Origin.Z) + d * 300 end   -- gokyuzune bakiyor: havaya kacmaz
+            end
+            local uz = Vector3.new(pos.X - ray.Origin.X, 0, pos.Z - ray.Origin.Z); uz = uz.Magnitude > 1 and uz.Unit or Vector3.new(0, 0, -1)
+            if not p.don then   -- ilk acilis: giris oyuncuya baksin
+                p.don = true; local g = p.hazir and y.gir and Vector3.new(y.gir[1], y.gir[2], y.gir[3]) - y.org or y.kg
+                if g and Vector3.new(g.X, 0, g.Z).Magnitude > 5 then local en; for k = 0, 270, 90 do local v = CFrame.Angles(0, math.rad(k), 0) * Vector3.new(g.X, 0, g.Z); local q = v.X * uz.X + v.Z * uz.Z; if not en or q < en - 0.01 then en = q; p.rot = k end end end
+            end
+            p.nk0 = pos
+            if math.max(p.box.X, p.box.Z) > 60 and p.tilt == 0 then   -- buyuk yapi: on kenari farenin oldugu yere gelir, sen icinde kalmazsin
+                local r = CFrame.Angles(0, math.rad(p.rot), 0); local a, b = r.RightVector, r.LookVector
+                pos = pos + uz * (math.abs(a.X * uz.X + a.Z * uz.Z) * p.box.X / 2 + math.abs(b.X * uz.X + b.Z * uz.Z) * p.box.Z / 2)
             end
             local b = CFrame.new(math.floor(pos.X + 0.5), math.floor((pos.Y + p.dy) * 10 + 0.5) / 10, math.floor(pos.Z + 0.5)) * CFrame.Angles(0, math.rad(p.rot), 0)
             if p.tilt ~= 0 then   -- yatik: yine alt orta noktasi fareye gelir
@@ -7660,10 +7691,18 @@ end)()
                 local hy = (math.abs(r.RightVector.Y) * z.X + math.abs(r.UpVector.Y) * z.Y + math.abs(r.LookVector.Y) * z.Z) / 2
                 b = b * CFrame.new(-c.X, hy - c.Y, -c.Z) * r
             end
-            if p.base and (b.Position - p.base.Position).Magnitude < 0.01 and p.lr == p.rot and p.lt == p.tilt then return end
-            p.base = b; p.lr = p.rot; p.lt = p.tilt
-            local cf = {}; for i, r in ipairs(p.rel) do cf[i] = b * r end
-            WS:BulkMoveTo(p.parts, cf, Enum.BulkMoveMode.FireCFrameChanged)
+            local ayni = p.base and (b.Position - p.base.Position).Magnitude < 0.01 and p.lr == p.rot and p.lt == p.tilt
+            if not ayni then   -- kutu her karede
+                p.base = b; p.lr = p.rot; p.lt = p.tilt; p.gec = true
+                local pr, cf = {}, {}; for i = 1, p.nk or 0 do pr[i] = p.parts[i]; cf[i] = b * p.rel[i] end
+                if #pr > 0 then WS:BulkMoveTo(pr, cf, Enum.BulkMoveMode.FireCFrameChanged) end
+                if et then et.CFrame = CFrame.new(p.nk0 + Vector3.new(0, 9, 0)) end
+            end
+            if p.gec and os.clock() - (p.tz or 0) > (#p.parts > 300 and 0.05 or 0) then   -- taslak saniyede 20 kez: takilma olmaz
+                p.gec = nil; p.tz = os.clock(); p.tb = p.base
+                local pr, cf = {}, {}; for i = (p.nk or 0) + 1, #p.parts do pr[#pr + 1] = p.parts[i]; cf[#cf + 1] = p.base * p.rel[i] end
+                if #pr > 0 then WS:BulkMoveTo(pr, cf, Enum.BulkMoveMode.FireCFrameChanged) end
+            end
         end)
         p.cn[2] = UIS.InputBegan:Connect(function(i, gp)
             if gp or os.clock() - p.t0 < 0.3 then return end
