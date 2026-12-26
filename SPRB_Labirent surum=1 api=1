@@ -1,8 +1,8 @@
--- SPRB_Labirent surum=6 api=1
+-- SPRB_Labirent surum=7 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
-local GENV, LP, RepS, RunS, STAGE_Y, TOOLS, corner, ensure, groupAABB, gui, log, notify, rfOf, trackedBy, v2Ctx, waitFor = A.GENV, A.LP, A.RepS, A.RunS, A.STAGE_Y, A.TOOLS, A.corner, A.ensure, A.groupAABB, A.gui, A.log, A.notify, A.rfOf, A.trackedBy, A.v2Ctx, A.waitFor
+local GENV, LP, RepS, RunS, STAGE_Y, TOOLS, corner, ensure, error, groupAABB, gui, log, notify, rfOf, trackedBy, v2Ctx, waitFor = A.GENV, A.LP, A.RepS, A.RunS, A.STAGE_Y, A.TOOLS, A.corner, A.ensure, A.error, A.groupAABB, A.gui, A.log, A.notify, A.rfOf, A.trackedBy, A.v2Ctx, A.waitFor
 local X = A.X
 local D, L, V0, anch, begin, coll, delCars, draw, finish, groups, guard, hand, hrpOf, own, park, pick, putCars, repair = X.D, X.L, X.V0, X.anch, X.begin, X.coll, X.delCars, X.draw, X.finish, X.groups, X.guard, X.hand, X.hrpOf, X.own, X.park, X.pick, X.putCars, X.repair
 do
@@ -1635,6 +1635,46 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         k2 = {dv = 60, zm = 40, km = 18, tl = 32, bolge = 5, uzun = 3, kayan = 2, ayni = 2, tuzakN = 34, sahte = 6, sus = 12, sust = 4, canavar = 4, zx = 2, zz = 2, salon = 4},
     }
     local function qs(k, t) for a, b in pairs(QS[k]) do t[a] = b end return t end
+    -- ===== ORTAK ARACLAR: diger parcalar (satranc, lunapark ...) bunlari kullanir =====
+    D.uretici = D.uretici or {}; D.oyunlar = D.oyunlar or {}
+    D.arac = {yapi = yapi, rng = rng, RX = RX, RY = RY, RZ = RZ, disk = disk, silx = silx, serit = serit, ton = ton, dikit = dikit, kemik = kemik, kafatasi = kafatasi, TM = TM, NE = NE, PO = PO, IB = IB, WB = WB, GB = GB, OB = OB, SB = SB, KB = KB, KY = KY, MT = MT, AC = AC, KZ = KZ, SR = SR_, SY = SY, KEM = KEM}
+    -- temel oyun: parca oynatma, ucurma, renk. Script karakteri isinlamaz
+    D.temel = function(M, P, W, o)
+        local G = {M = M, P = P, W = W, Wi = W:Inverse(), by = {}, uc = {}, bq = {}, o = o}
+        for _, it in ipairs(M.its) do G.by[it.k] = it end
+        G.yaz = function(t, sn) G.msg = t; G.msgT = os.clock() + (sn or 4) end
+        G.to = function(k, x, y, z, d, s, cb, lin)
+            local it = G.by[k]; if not it then if cb then task.delay(s, cb) end return end
+            it.mo = it.mo or {0, 0, 0, 0}; local S = it.e.S or 1; x, y, z = x * S, y * S, z * S
+            it.mt = {f = {it.mo[1], it.mo[2], it.mo[3], it.mo[4]}, g = {x, y, z, d}, t = 0, s = math.max(s, 0.02), cb = cb, lin = lin}
+        end
+        -- parca k, yapi cercevesindeki cf'ye s saniyede gider; h: yolun ortasinda ne kadar yukselir
+        G.ucur = function(k, cf, s, h, cb)
+            local it = G.by[k]; if not it then if cb then task.delay(s, cb) end return end
+            G.uc[k] = {a = G.Wi * (it.wc or it.A), b = cf, t = 0, s = math.max(s, 0.03), h = h or 0, cb = cb}
+        end
+        G.ucKare = function(dt)
+            for k, u in pairs(G.uc) do
+                local it = G.by[k]; u.t = math.min(u.s, u.t + dt); local f = u.t / u.s; local g = f * f * (3 - 2 * f)
+                it.wc = W * u.a:Lerp(u.b, g) * CFrame.new(0, 0, 0) + W.UpVector * (u.h * math.sin(math.pi * f))
+                if u.t >= u.s then G.uc[k] = nil; it.wc = W * u.b; if u.cb then task.spawn(u.cb) end end
+            end
+        end
+        G.renkle = function(m, c)
+            local pp = m and m.Parent and m:FindFirstChild("PPart"); if not pp then return end
+            local r = Color3.fromRGB(c[1], c[2], c[3])
+            pcall(function() for _, q in ipairs(m:GetDescendants()) do if q:IsA("BasePart") then q.Color = r end end end)
+            G.bq[m] = r; G.bt = G.bt or os.clock()
+        end
+        G.boyaGonder = function(now)
+            if not G.bt or now - G.bt < 0.35 or G.bis or A.busy or D.run then return end
+            local l = {}; for m, r in pairs(G.bq) do if m.Parent then l[#l + 1] = {m, r} end end
+            G.bq = {}; G.bt = nil; if #l == 0 then return end
+            G.bis = true
+            task.spawn(function() pcall(function() local h = hand(); ensure("PaintingTool"); local rf = rfOf("PaintingTool"); if rf then rf:InvokeServer(l) end; park(h) end); G.bis = nil end)
+        end
+        return G
+    end
     -- ===== KULE PARKURU: rastgele katlar. Kat cercevesi: giris (-15,0,-15), cikis (15,30,15); sonraki kat 180 derece donuk =====
     local KH, KN = 30, {t6 = 6, t10 = 10, t20 = 20}
     local KRENK = {{230, 80, 80}, {240, 150, 60}, {240, 210, 70}, {120, 205, 90}, {70, 195, 170}, {80, 160, 235}, {120, 110, 235}, {185, 100, 225}, {235, 110, 180}, {150, 160, 175}}
@@ -1910,6 +1950,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
     end
     local function oyunKur(M, P, W, o)
         if P.kule then return kuleOyun(M, P, W, o) end
+        if P.oy then local f = D.oyunlar and D.oyunlar[P.oy]; if not f then error("oyun parcasi yok: " .. tostring(P.oy)) end return f(M, P, W, o) end
         local G = {M = M, P = P, W = W, Wi = W:Inverse(), by = {}, cp = 0, dus = 0, kn = 0, ku = {}, kac = {}, uc = {}}
         local yari = P.N * P.C / 2
         for _, it in ipairs(M.its) do G.by[it.k] = it end

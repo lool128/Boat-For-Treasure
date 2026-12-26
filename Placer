@@ -6648,7 +6648,7 @@ end)()
     -- ===== GITHUB'DAN GELEN PARCALAR: SPRB_Surus.lua (surme), SPRB_Labirent.lua (butun hareketler). Sadece asagidaki adresten =====
     local KOK = "https://raw.githubusercontent.com/lool128/Boat-For-Treasure/refs/heads/main/"
     local X = {D = D, L = L, UIS = UIS, V0 = V0, Y1 = Y1, alive = alive, anch = anch, begin = begin, box = box, clk = clk, coll = coll, delCars = delCars, draw = draw, finish = finish, groups = groups, guard = guard, hand = hand, hrpOf = hrpOf, inPlot = inPlot, modelOf = modelOf, own = own, park = park, pick = pick, putCars = putCars, repair = repair, setSel = setSel}
-    local A = setmetatable({api = 1, X = X, GENV = GENV, LP = LP, RepS = RepS, RunS = RunS, STAGE_Y = STAGE_Y, TOOLS = TOOLS, WS = WS, conns = conns, corner = corner, ensure = ensure, findTool = findTool, groupAABB = groupAABB, gui = gui, hum = hum, infBlocks = infBlocks, log = log, mouse = mouse, notify = notify, rfOf = rfOf, trackedBy = trackedBy, v2Ctx = v2Ctx, waitFor = waitFor}, {
+    local A = setmetatable({api = 1, X = X, GENV = GENV, LP = LP, RepS = RepS, RunS = RunS, STAGE_Y = STAGE_Y, TOOLS = TOOLS, WS = WS, conns = conns, corner = corner, ensure = ensure, error = error, findTool = findTool, groupAABB = groupAABB, gui = gui, hum = hum, infBlocks = infBlocks, log = log, mouse = mouse, notify = notify, rfOf = rfOf, trackedBy = trackedBy, v2Ctx = v2Ctx, waitFor = waitFor}, {
         __index = function(_, k) if k == "blockName" then return blockName elseif k == "busy" then return busy elseif k == "equipped" then return equipped elseif k == "preview" then return preview elseif k == "queue" then return queue elseif k == "toolsReady" then return toolsReady end end,
         __newindex = function(t, k, v) if k == "blockName" then blockName = v elseif k == "busy" then busy = v elseif k == "equipped" then equipped = v elseif k == "preview" then preview = v elseif k == "queue" then queue = v elseif k == "toolsReady" then toolsReady = v else rawset(t, k, v) end end,
     })
@@ -6818,6 +6818,8 @@ end)()
     local L, HS, UIS = GENV.SPRB_L, game:GetService("HttpService"), game:GetService("UserInputService")
     local URL0 = "https://raw.githubusercontent.com/lool128/Boat-For-Treasure/refs/heads/main/build.%20jon"
     local FC, FU, FY = "SPRB_Placer_yapilar.json", "SPRB_Placer_link.txt", "SPRB_Placer_yapiyer.json"
+    local KOK = "https://raw.githubusercontent.com/lool128/Boat-For-Treasure/refs/heads/main/"
+    local FL = "SPRB_Placer_liste.json"
     local K = {src = "", yer = {}, live = {}}
     local SR = GENV.SPRB_SUR
     GENV.SPRB_PKT = K
@@ -6826,7 +6828,7 @@ end)()
     pcall(function() if isfile(FS) then local d = HS:JSONDecode(readfile(FS)); if type(d) == "table" then K.sd = d end end end)
     local function num(x, a, b) return type(x) == "number" and x == x and x >= a and x <= b end
     -- gelen veri denetimi: bicimi bozuk ya da asiri buyuk yapi alinmaz
-    local function check(txt)
+    local function check(txt, tek)   -- tek: tek yapinin dosyasi
         if type(txt) ~= "string" or #txt < 20 then return nil, "bos" end
         if #txt > 8e6 then return nil, "cok buyuk" end
         local ok, d = pcall(function() return HS:JSONDecode(txt) end)
@@ -6834,7 +6836,7 @@ end)()
         local out, tot, bad, seen = {}, 0, 0, {}
         do   -- kule parkuru listede yoksa eklenir (GitHub listesini degistirmek gerekmez)
             local v = false; for _, y in ipairs(d.yapilar) do if type(y) == "table" and y.uret == "t6" then v = true end end
-            if not v and #d.yapilar > 0 then for _, e in ipairs({{"t6", "KOLAY"}, {"t10", "NORMAL"}, {"t20", "DEVASA"}}) do d.yapilar[#d.yapilar + 1] = {ad = "kule_" .. e[1], baslik = "Kule parkuru", tip = "disari", grup = "Kule parkuru", hal = e[2], uret = e[1]} end end
+            if not v and not tek and #d.yapilar > 0 then for _, e in ipairs({{"t6", "KOLAY"}, {"t10", "NORMAL"}, {"t20", "DEVASA"}}) do d.yapilar[#d.yapilar + 1] = {ad = "kule_" .. e[1], baslik = "Kule parkuru", tip = "disari", grup = "Kule parkuru", hal = e[2], uret = e[1]} end end
         end
         for i, y in ipairs(d.yapilar) do
             local gen = type(y) == "table" and type(y.ad) == "string" and #y.ad <= 40 and y.ad:match("^[%w_%-]+$") and not seen[y.ad] and (y.uret == "b" or y.uret == "d" or y.uret == "k" or y.uret == "t6" or y.uret == "t10" or y.uret == "t20") and y.uret
@@ -6892,15 +6894,65 @@ end)()
         if #out == 0 then return nil, "gecerli yapi yok" end
         return {l = out, surum = tonumber(d.surum) or 0, bad = bad}
     end
+    -- KUCUK LISTE: sadece isimler ve sayilar. Bloklar tiklayinca iner
+    local URET = {b = true, d = true, k = true, t6 = true, t10 = true, t20 = true}
+    local function checkL(txt)
+        if type(txt) ~= "string" or #txt < 20 or #txt > 1e6 then return nil, "liste bos" end
+        local ok, d = pcall(function() return HS:JSONDecode(txt) end)
+        if not ok or type(d) ~= "table" or d.format ~= "SPRB_LISTE_v1" or type(d.yapilar) ~= "table" then return nil, "liste bicimi yanlis" end
+        local out, seen, bad = {}, {}, 0
+        for i, y in ipairs(d.yapilar) do
+            local iyi = i <= 400 and type(y) == "table" and type(y.ad) == "string" and #y.ad <= 40 and y.ad:match("^[%w_%-]+$") and not seen[y.ad]
+            local md = iyi and type(y.mod) == "string" and y.mod:match("^%a%w*$") and #y.mod <= 20 and y.mod or nil
+            local gen = iyi and type(y.uret) == "string" and (URET[y.uret] or (md and y.uret:match("^[%w_]+$") and #y.uret <= 20)) and y.uret or nil
+            if iyi and (gen or num(y.n, 1, 6000)) then
+                seen[y.ad] = true
+                local yr = type(y.yer) == "table" and #y.yer == 12 and y.yer or nil
+                if yr then for k = 1, 12 do if not num(yr[k], -30000, 30000) then yr = nil break end end end
+                local function put(ad, tuz)
+                    out[#out + 1] = {ad = ad, kok = y.ad, baslik = type(y.baslik) == "string" and y.baslik:sub(1, 40) or y.ad, tip = y.tip == "disari" and "disari" or "surus", blocks = {}, gen = gen, mod = md, uz = not gen or nil, v = num(y.v, 0, 1e6) and y.v or 1, nb = num(y.n, 1, 1e5) and y.n or nil, har = (gen or num(y.h, 1, 2000)) and {} or nil, yer = yr, tuz = tuz, grup = type(y.grup) == "string" and y.grup:sub(1, 30) or nil, hal = type(y.hal) == "string" and y.hal:sub(1, 20) or nil}
+                end
+                if y.tuz == true or (gen and not md) then put(y.ad, true); put(y.ad .. "_t0", false) else put(y.ad) end
+            else bad = bad + 1 end
+        end
+        if #out == 0 then return nil, "listede gecerli yapi yok" end
+        return {l = out, surum = tonumber(d.surum) or 0, bad = bad}
+    end
+    -- yapinin bloklarini getir: bilgisayardaki ayni surum varsa o, yoksa internet
+    K.indir = function(y)
+        if #y.blocks > 0 or not y.uz then return true end
+        local fn = "SPRB_hy_" .. y.kok .. ".json"
+        local function al(txt, src)
+            local p, w = check(txt, true); if not p then return nil, w end
+            if src == "dosya" and p.surum ~= y.v then return nil, "eski" end
+            for _, o in ipairs(p.l) do if o.ad == y.ad then
+                y.blocks, y.har, y.gir, y.yer, y.rel = o.blocks, o.har, o.gir, y.yer or o.yer, nil
+                log(string.format("YAPI | %s indi (%s, surum %d) | %d blok", y.ad, src, p.surum, #y.blocks)); return true
+            end end
+            return nil, "dosyada bu yapi yok"
+        end
+        local ok; pcall(function() if isfile(fn) then ok = al(readfile(fn), "dosya") end end)
+        if ok then return true end
+        local t0, txt, why = os.clock(), nil, nil
+        for _ = 1, 2 do txt, why = SR.get(KOK .. "yapilar/" .. y.kok .. ".json"); if txt then break end task.wait(0.5) end
+        if txt then ok, why = al(txt, "internet") end
+        if ok then pcall(function() writefile(fn, txt) end); log(string.format("YAPI | %s %.1f sn", fn, os.clock() - t0)); return true end
+        -- internet yok: bilgisayardaki eski surum da olur; o da yoksa eski buyuk liste
+        pcall(function() if isfile(fn) then ok = al(readfile(fn), "eski dosya") end end); if ok then return true end
+        pcall(function() if isfile(FC) then ok = al(readfile(FC), "eski liste") end end); if ok then return true end
+        log("YAPI | " .. y.ad .. " alinamadi: " .. tostring(why)); notify(y.baslik .. L(" indirilemedi: ", " not downloaded: ", " no descargado: ") .. tostring(why))
+        return false
+    end
     local function link() local u; pcall(function() if isfile(FU) then u = readfile(FU):match("^%s*(https://%S+)") end end) return u or URL0 end
     local get = SR.get
     local draw, parkT, handT
     local function use(p, src)
-        for _, o in ipairs(K.p and K.p.l or {}) do if o.gen and #o.blocks > 0 then for _, y in ipairs(p.l) do if y.ad == o.ad and y.gen == o.gen then for _, k in ipairs({"blocks", "har", "gir", "oyun", "rel", "box", "org", "sd"}) do y[k] = o[k] end end end end end
+        for _, o in ipairs(K.p and K.p.l or {}) do if #o.blocks > 0 and (o.gen or K.live[o.ad] or o.uz) then for _, y in ipairs(p.l) do if y.ad == o.ad and y.gen == o.gen and (o.gen or K.live[o.ad] or (y.uz and y.v == o.v)) then for _, k in ipairs({"blocks", "har", "gir", "oyun", "rel", "box", "org", "sd"}) do y[k] = o[k] end end end end end
         K.p = p; K.src = src; if draw then draw() end
     end
     do
-        local c; pcall(function() if isfile(FC) then c = check(readfile(FC)) end end)
+        local c; pcall(function() if isfile(FL) and not isfile(FU) then c = checkL(readfile(FL)) end end)
+        if not c then pcall(function() if isfile(FC) then c = check(readfile(FC)) end end) end
         use(c or {l = {}, surum = 0, bad = 0}, c and "kay\u{0131}tl\u{0131}" or "bo\u{015F}")
         pcall(function() if isfile(FY) then local d = HS:JSONDecode(readfile(FY)); if type(d) == "table" then for k, v in pairs(d) do if type(v) == "table" and #v == 12 then K.yer[k] = v end end end end end)
     end
@@ -6908,10 +6960,21 @@ end)()
         if K.busy then return end
         K.busy = true; if draw then draw() end
         local fin, txt, why = false, nil, nil
-        task.spawn(function() txt, why = get(link()); fin = true end)
-        waitFor(function() return fin end, 15)
-        local p, w = nil, why or "15 sn cevap yok"
-        if txt then p, w = check(txt) end
+        local yeni, p, w = false, nil, nil
+        local ozel = false; pcall(function() ozel = isfile(FU) end)
+        if not ozel then   -- once kucuk liste
+            task.spawn(function() txt, why = get(KOK .. "SPRB_liste.json"); fin = true end)
+            waitFor(function() return fin end, 10)
+            if txt then p, w = checkL(txt) else w = why or "10 sn cevap yok" end
+            yeni = p ~= nil
+            if not p then log("YAPI LISTESI | kucuk liste alinamadi (" .. tostring(w) .. "), eski listeye bakiliyor"); fin, txt, why = false, nil, nil end
+        end
+        if not p then
+            task.spawn(function() txt, why = get(link()); fin = true end)
+            waitFor(function() return fin end, 15)
+            w = why or "15 sn cevap yok"
+            if txt then p, w = check(txt) end
+        end
         K.busy = nil
         if p and p.surum < K.p.surum then
             log(string.format("YAPI LISTESI | internetteki liste eski (surum %d < %d), alinmadi", p.surum, K.p.surum))
@@ -6920,9 +6983,9 @@ end)()
             return
         end
         if p then
-            pcall(function() writefile(FC, txt) end)
+            pcall(function() writefile(yeni and FL or FC, txt) end)
             use(p, "internet")
-            log(string.format("YAPI LISTESI | internetten %d yapi (surum %d)%s", #p.l, p.surum, p.bad > 0 and ", bozuk " .. p.bad .. " yapi alinmadi" or ""))
+            log(string.format("YAPI LISTESI | %s internetten %d yapi (surum %d)%s", yeni and "kucuk liste," or "eski liste,", #p.l, p.surum, p.bad > 0 and ", bozuk " .. p.bad .. " yapi alinmadi" or ""))
             if not quiet then notify(L("Liste yenilendi: ", "List updated: ", "Lista: ") .. #p.l) end
         else
             log("YAPI LISTESI | internetten alinamadi: " .. tostring(w) .. " -> " .. K.src .. " liste")
@@ -7030,18 +7093,8 @@ end)()
         if GENV.SPRB_HALT and n < #y.blocks then notify(L("Durduruldu. Devam i\u{00E7}in AYNI YERE KUR", "Stopped. Press BUILD AT SAME SPOT to go on", "Detenido. Pulsa MISMO LUGAR")) return end   -- yarim labirentte tuzak calismasin
         if y.har and #y.har > 0 and not K.moving(y) then K.motion(y) else local h = handT(); K.fixp(y); parkT(h) end
     end
-    -- uretilen labirent: kod iner; tohum verilmezse yeni yol + bir oncekinden farkli 3 bulmaca
-    K.uret = function(y, sd)
-        if not y.gen then return true end
-        if not GENV.SPRB_NEED("Labirent") then return false end
-        if not sd then
-            local t = math.random(1, 1000000000)
-            sd = {t, SR.labSec(K.sd._son, t), (GENV.SPRB_SADE and "S" or "K") .. (GENV.SPRB_TAVSIZ and "A" or "")}
-        end
-        local t0 = os.clock()
-        local ok, r = pcall(SR.labUret, y.gen, y.tuz ~= false, sd[1], sd[2], sd[3])
-        if not ok or not r then log("LABIRENT | uretilemedi: " .. tostring(r)); notify(L("Labirent \u{00FC}retilemedi, tekrar dene", "Could not generate, try again", "No se pudo generar")) return false end
-        do   -- MALZEME: oyunda olmayan ya da elinde az olan malzeme titanyuma doner (blok sayisi ve yeri ayni kalir)
+    local function unk_(y) local bp = RepS:FindFirstChild("BuildingParts"); for _, e in ipairs(y.blocks) do if not (bp and bp:FindFirstChild(e.n)) then notify(L("Oyunda olmayan blok: ", "Unknown block: ", "Bloque desconocido: ") .. e.n) return true end end end
+    K.malz = function(r)   -- MALZEME: oyunda olmayan ya da elinde az olan malzeme titanyuma doner (blok sayisi ve yeri ayni kalir)
             local bp = RepS:FindFirstChild("BuildingParts"); local el, al, deg = {}, {}, 0
             for _, b in ipairs(r.blocks) do if b.n ~= "TitaniumBlock" and b.n ~= "NeonBlock" and b.n ~= "Portal" then
                 local n = b.n
@@ -7052,6 +7105,29 @@ end)()
             local t = {}; for n, e in pairs(al) do t[#t + 1] = string.format("%s elde %d: %d kullanildi, %d titanyum oldu", n, el[n], e[1], e[2]) end
             table.sort(t); if #t > 0 then log("LABIRENT | malzeme: " .. table.concat(t, " | ")) end
         end
+    -- uretilen labirent: kod iner; tohum verilmezse yeni yol + bir oncekinden farkli 3 bulmaca
+    K.uret = function(y, sd)
+        if not y.gen then return K.indir(y) and not unk_(y) end
+        if not GENV.SPRB_NEED("Labirent") then return false end
+        if y.mod then   -- kendi parcasi olan yapi (satranc, lunapark ...)
+            if not GENV.SPRB_NEED(y.mod) then return false end
+            local f = SR.uretici and SR.uretici[y.gen]; if not f then log("YAPI | uretici yok: " .. y.gen) return false end
+            local t0, t = os.clock(), type(sd) == "table" and sd[1] or math.random(1, 1000000000)
+            local ok, r = pcall(f, t, {tuz = y.tuz ~= false})
+            if not ok or not r then log("YAPI | uretilemedi: " .. tostring(r)); notify(L("\u{00DC}retilemedi, tekrar dene", "Could not generate, try again", "No se pudo generar")) return false end
+            K.malz(r)
+            y.blocks, y.har, y.gir, y.oyun, y.rel, y.sd = r.blocks, r.har, r.gir, r.oyun, nil, {t}
+            log(string.format("YAPI | %s | tohum %d | %d blok, %d hareketli parca | %.2f sn", y.ad, t, #y.blocks, #y.har, os.clock() - t0))
+            return true
+        end
+        if not sd then
+            local t = math.random(1, 1000000000)
+            sd = {t, SR.labSec(K.sd._son, t), (GENV.SPRB_SADE and "S" or "K") .. (GENV.SPRB_TAVSIZ and "A" or "")}
+        end
+        local t0 = os.clock()
+        local ok, r = pcall(SR.labUret, y.gen, y.tuz ~= false, sd[1], sd[2], sd[3])
+        if not ok or not r then log("LABIRENT | uretilemedi: " .. tostring(r)); notify(L("Labirent \u{00FC}retilemedi, tekrar dene", "Could not generate, try again", "No se pudo generar")) return false end
+        K.malz(r)
         y.blocks, y.har, y.gir, y.oyun, y.rel, y.sd = r.blocks, r.har, r.gir, r.oyun, nil, sd
         log(string.format("LABIRENT | %s | tohum %d | bulmacalar %s | gorunus %s | %d blok, %d hareketli parca | %.2f sn", y.ad, sd[1], table.concat(sd[2], ", "), (sd[3]:sub(1, 1) == "K" and "KALITELI" or "SADE") .. (sd[3]:find("A") and ", tavansiz" or ", tavanli"), #y.blocks, #y.har, os.clock() - t0))
         return true
@@ -7217,7 +7293,7 @@ end)()
             sk = sk or {}
         end
         local v = K.live[y.ad] or {c = {}}; K.live[y.ad] = v
-        if y.gen and y.sd then K.sd[y.ad] = y.sd; K.sd._son = y.sd[2]; pcall(function() writefile(FS, HS:JSONEncode(K.sd)) end) end
+        if y.gen and y.sd then K.sd[y.ad] = y.sd; if not y.mod then K.sd._son = y.sd[2] end; pcall(function() writefile(FS, HS:JSONEncode(K.sd)) end) end
         local st = {name = y.baslik, total = 0, done = 0, fail = 0, t0 = os.clock()}
         local sira, say, ic = {}, {}, {}   -- ic: arsanin icine denk gelen (baska yolla konur), en sona
         for i, e in ipairs(y.blocks) do sira[i] = i; say[e.n] = (say[e.n] or 0) + 1; ic[i] = insidePlot(zone, (base * y.rel[i]).Position) end
@@ -7355,6 +7431,7 @@ end)()
             K.on = true; local ok = SR.stop(); K.on = nil
             if same or not ok then return end
         end
+        if y.uz and #y.blocks == 0 then K.on = true; K.mk = y.ad; if K.state then K.state() end; local ok = K.indir(y); K.on = nil; K.mk = nil; if K.state then K.state() end; if not ok then return end end
         local ms = aliveOf(y)
         if #ms == 0 then
             local zone, root = myZone(), infBlocks()
@@ -7436,7 +7513,7 @@ end)()
         if unk(y) then return end
         if building(y) or #aliveOf(y) > 0 then notify(L("Zaten kurulu. Ta\u{015F}\u{0131}mak i\u{00E7}in \u{00F6}nce S\u{0130}L", "Already built. DELETE it first", "Ya est\u{00E1}. BORRAR primero")) return end
         if K.mk then return end
-        if y.gen then K.mk = y.ad; if K.state then K.state() end; local ok = K.uret(y); K.mk = nil; if K.state then K.state() end; if not ok or PV then return end end
+        if y.gen or (y.uz and #y.blocks == 0) then K.mk = y.ad; if K.state then K.state() end; local ok = K.uret(y); K.mk = nil; if K.state then K.state() end; if not ok or PV then return end end
         frameOf(y)
         local f = Instance.new("Folder"); f.Name = "SPRB_YerSec"; f.Parent = ghostFolder
         local p = {y = y, f = f, cn = {}, dy = 0, rot = 0, tilt = 0, t0 = os.clock(), parts = {}, dist = 60}
@@ -7501,7 +7578,7 @@ end)()
         if building(y) then notify(L("Zaten kuruluyor", "Already building", "Ya se construye")) return end
         local _, n = aliveOf(y)
         if K.mk then return end
-        if y.gen and n == 0 then
+        if (y.gen or (y.uz and #y.blocks == 0)) and n == 0 then
             if not (K.yer[y.ad] or y.yer) then notify(L("\u{00D6}nce YER SE\u{00C7} ile bir kez kur", "Use CHOOSE SPOT first", "Primero ELEGIR LUGAR")) return end
             K.mk = y.ad; if K.state then K.state() end; local ok = K.uret(y); K.mk = nil; if not ok then return end
         end
@@ -7631,15 +7708,15 @@ end)()
             local y = e.y
             if y.grup then y = pickG(y.grup) end
             local _, n = aliveOf(y)
-            local mk, tot = building(y) or K.mk == y.ad, #y.blocks
+            local mk, tot = building(y) or K.mk == y.ad, #y.blocks > 0 and #y.blocks or y.nb or 0
             local drv
             local c, t, on = DRK, tot .. L(" blok", " blocks", " bloques"), false
-            if mk then c, t = Color3.fromRGB(150, 105, 35), tot == 0 and L("haz\u{0131}rlan\u{0131}yor...", "preparing...", "preparando...") or n .. "/" .. tot
+            if mk then c, t = Color3.fromRGB(150, 105, 35), (tot == 0 or #y.blocks == 0) and L("haz\u{0131}rlan\u{0131}yor...", "preparing...", "preparando...") or n .. "/" .. tot
             elseif y.tip == "surus" and cur == y.ad then c, t, drv = DRK, L("DUR: t\u{0131}kla", "click to STOP", "clic: PARAR"), true
             elseif n > 0 and y.tip == "surus" then c, t = Color3.fromRGB(45, 95, 170), L("DEVAM: t\u{0131}kla", "click to RESUME", "clic: SEGUIR")
-            elseif y.gen and tot == 0 then t = L("her sefer yeni", "new every time", "siempre nuevo")
+            elseif y.gen and not y.mod and tot == 0 then t = L("her sefer yeni", "new every time", "siempre nuevo")
             elseif n > 0 and n >= tot then c, t, on = Color3.fromRGB(35, 140, 75), L("kurulu", "built", "construido"), true
-            elseif y.gen and n == 0 then t = L("her sefer yeni", "new every time", "siempre nuevo")
+            elseif y.gen and not y.mod and n == 0 then t = L("her sefer yeni", "new every time", "siempre nuevo")
             elseif n > 0 then c, t = Color3.fromRGB(150, 105, 35), n .. "/" .. tot .. L(" eksik", " missing", " faltan") end
             e.b.BackgroundColor3 = c; e.c.Text = t; e.on = on
             e.a.TextStrokeTransparency = on and 0.45 or 1; e.c.TextStrokeTransparency = on and 0.6 or 1
@@ -7667,7 +7744,7 @@ end)()
             end
         end
         mT.Text = ys and L("Se\u{00E7}ili: ", "Selected: ", "Elegido: ") .. ys.baslik or L("Bir map se\u{00E7}", "Pick a map", "Elige un mapa")
-        if ys and ys.hal then mT.Text = mT.Text .. " " .. ys.hal .. (#ys.blocks > 0 and " | " .. #ys.blocks .. L(" blok", " blocks", " bloques") or "") end
+        if ys and ys.hal then mT.Text = mT.Text .. " " .. ys.hal .. ((#ys.blocks > 0 or ys.nb) and " | " .. (#ys.blocks > 0 and #ys.blocks or ys.nb) .. L(" blok", " blocks", " bloques") or "") end
         if #K.p.l == 0 then mT.Text = K.busy and L("Liste indiriliyor...", "Downloading list...", "Descargando...") or L("Liste yok, \u{21BB} bas", "No list, press \u{21BB}", "Sin lista, pulsa \u{21BB}") end
         if SR.labPanel and not K.pan then K.pan = SR.labPanel(mBox, 7) end
         if K.pan then K.pan.Visible = ys ~= nil and ys.gen ~= nil and ys.tuz ~= false and #ys.gen == 1 end
@@ -7696,7 +7773,7 @@ end)()
         end
         for ad, l in pairs(g) do
             local y = by[ad]
-            if y.gen and #y.blocks == 0 and type(K.sd[ad]) == "table" then K.uret(y, K.sd[ad]) end
+            if y.gen and #y.blocks == 0 and type(K.sd[ad]) == "table" then K.uret(y, K.sd[ad]) elseif y.uz and #y.blocks == 0 then K.indir(y) end
             if #y.blocks > 0 and not K.live[ad] then
                 frameOf(y)
                 local v = {c = {}}
