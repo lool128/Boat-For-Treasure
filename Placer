@@ -6683,8 +6683,15 @@ end)()
         local fn, t0 = "SPRB_" .. ad .. ".lua", os.clock()
         -- GitHub'daki iki isim de olur: "SPRB_Surus surum=1 api=1" ve "SPRB_Surus.lua". Ikisi de varsa icindeki surumu yuksek olan
         local yol, net, fin, why = {"SPRB_" .. ad .. "%20surum%3D1%20api%3D1", fn}, {}, 0, nil
+        local pr = GENV.SPRB_PRC and GENV.SPRB_PRC[ad]   -- listede yazan surum: elde varsa indirme yok, yoksa sadece dogru dosya iner
+        if pr then
+            yol = {pr.f}; pcall(function() if isfile(fn) and (surum(ad, readfile(fn)) or 0) >= pr.v then yol = {} end end)
+        end
         for i, y in ipairs(yol) do task.spawn(function() local t, w = D.get(KOK .. y); net[i] = t; if not t then why = why or w end; fin = fin + 1 end) end
         waitFor(function() return fin >= #yol end, 20)
+        if pr and #yol == 1 and not net[1] then   -- listedeki isim yoksa oteki isim
+            local dg = pr.f == fn and "SPRB_" .. ad .. "%20surum%3D1%20api%3D1" or fn; local t = D.get(KOK .. dg); net[1] = t
+        end
         local l = {}
         local function ekle(s, src) local v, a = surum(ad, s); if v then l[#l + 1] = {s = s, v = v, a = a, src = src, o = #l} elseif s and src == "internet" then why = "dosya eksik ya da yanlis" end end
         for i = 1, #yol do ekle(net[i], "internet") end
@@ -6901,6 +6908,10 @@ end)()
         local ok, d = pcall(function() return HS:JSONDecode(txt) end)
         if not ok or type(d) ~= "table" or d.format ~= "SPRB_LISTE_v1" or type(d.yapilar) ~= "table" then return nil, "liste bicimi yanlis" end
         local out, seen, bad = {}, {}, 0
+        if type(d.parca) == "table" then
+            local r = {}; for k, e in pairs(d.parca) do if type(k) == "string" and k:match("^%a%w*$") and type(e) == "table" and num(e.v, 1, 1e6) and type(e.f) == "string" and #e.f <= 60 and e.f:match("^SPRB_[%w_%%%.]+$") then r[k] = {v = e.v, f = e.f} end end
+            GENV.SPRB_PRC = r
+        end
         for i, y in ipairs(d.yapilar) do
             local iyi = i <= 400 and type(y) == "table" and type(y.ad) == "string" and #y.ad <= 40 and y.ad:match("^[%w_%-]+$") and not seen[y.ad]
             local md = iyi and type(y.mod) == "string" and y.mod:match("^%a%w*$") and #y.mod <= 20 and y.mod or nil
@@ -6909,8 +6920,11 @@ end)()
                 seen[y.ad] = true
                 local yr = type(y.yer) == "table" and #y.yer == 12 and y.yer or nil
                 if yr then for k = 1, 12 do if not num(yr[k], -30000, 30000) then yr = nil break end end end
+                local kb, kg = y.k, y.g   -- kutu boyu, giris (alt ortaya gore)
+                if not (type(kb) == "table" and #kb == 3 and num(kb[1], 0.1, 5000) and num(kb[2], 0.1, 5000) and num(kb[3], 0.1, 5000)) then kb = nil end
+                if not (type(kg) == "table" and #kg == 3 and num(kg[1], -5000, 5000) and num(kg[2], -5000, 5000) and num(kg[3], -5000, 5000)) then kg = nil end
                 local function put(ad, tuz)
-                    out[#out + 1] = {ad = ad, kok = y.ad, baslik = type(y.baslik) == "string" and y.baslik:sub(1, 40) or y.ad, tip = y.tip == "disari" and "disari" or "surus", blocks = {}, gen = gen, mod = md, uz = not gen or nil, v = num(y.v, 0, 1e6) and y.v or 1, nb = num(y.n, 1, 1e5) and y.n or nil, har = (gen or num(y.h, 1, 2000)) and {} or nil, yer = yr, tuz = tuz, grup = type(y.grup) == "string" and y.grup:sub(1, 30) or nil, hal = type(y.hal) == "string" and y.hal:sub(1, 20) or nil}
+                    out[#out + 1] = {ad = ad, kok = y.ad, baslik = type(y.baslik) == "string" and y.baslik:sub(1, 40) or y.ad, tip = y.tip == "disari" and "disari" or "surus", blocks = {}, gen = gen, mod = md, uz = not gen or nil, v = num(y.v, 0, 1e6) and y.v or 1, nb = num(y.n, 1, 1e5) and y.n or nil, kb = kb and Vector3.new(kb[1], kb[2], kb[3]), kg = kg and Vector3.new(kg[1], kg[2], kg[3]), har = (gen or num(y.h, 1, 2000)) and {} or nil, yer = yr, tuz = tuz, grup = type(y.grup) == "string" and y.grup:sub(1, 30) or nil, hal = type(y.hal) == "string" and y.hal:sub(1, 20) or nil}
                 end
                 if y.tuz == true or (gen and not md) then put(y.ad, true); put(y.ad .. "_t0", false) else put(y.ad) end
             else bad = bad + 1 end
@@ -7504,6 +7518,10 @@ end)()
     local function commit()
         local p = PV; if not p or not p.base then return end
         local y, base = p.y, p.base
+        if not p.hazir then
+            if not p.kur then p.kur = true; notify(L("Yer se\u{00E7}ildi. \u{0130}ndirme bitince kurulacak", "Spot chosen. It builds when the download ends", "Lugar elegido. Se construye al terminar")) end
+            return
+        end
         stopPV()
         K.yer[y.ad] = {base:GetComponents()}; saveYer(); if draw then draw() end
         queueAt(y, base)
@@ -7513,22 +7531,27 @@ end)()
         if unk(y) then return end
         if building(y) or #aliveOf(y) > 0 then notify(L("Zaten kurulu. Ta\u{015F}\u{0131}mak i\u{00E7}in \u{00F6}nce S\u{0130}L", "Already built. DELETE it first", "Ya est\u{00E1}. BORRAR primero")) return end
         if K.mk then return end
-        if y.gen or (y.uz and #y.blocks == 0) then
-            K.mk = y.ad; if K.state then K.state() end; notify(y.baslik .. L(" haz\u{0131}rlan\u{0131}yor, birka\u{00E7} saniye bekle...", " is loading, wait a few seconds...", " se est\u{00E1} cargando, espera..."))
-            local t1 = os.clock(); task.wait(); local pk, ok = pcall(K.uret, y); K.mk = nil; if K.state then K.state() end
+        local iner = y.gen or (y.uz and #y.blocks == 0)
+        local function getir()
+            local t1 = os.clock(); K.yk = K.yk or {}
+            if K.yk[y.ad] then waitFor(function() return not K.yk[y.ad] end, 60) return #y.blocks > 0 end
+            K.yk[y.ad] = true; if K.state then K.state() end; task.wait(); local pk, ok = pcall(K.uret, y); K.yk[y.ad] = nil; if K.state then K.state() end
             log(string.format("YER SEC | %s hazirlik %.1f sn | %s", y.ad, os.clock() - t1, pk and tostring(ok) or "HATA " .. tostring(ok)))
             if not pk then notify(L("Haz\u{0131}rlanamad\u{0131}, logu at", "Could not load, send the log", "No se pudo cargar")) end
-            if not pk or not ok or PV then return end
+            return pk and ok
         end
-        frameOf(y)
+        if iner and not y.kb then if not getir() or PV then return end; iner = nil end
+        if not iner then frameOf(y) end
         local f = Instance.new("Folder"); f.Name = "SPRB_YerSec"; f.Parent = ghostFolder
-        local p = {y = y, f = f, cn = {}, dy = 0, rot = 0, tilt = 0, t0 = os.clock(), parts = {}, dist = 60}
+        local p = {y = y, f = f, cn = {}, dy = 0, rot = 0, tilt = 0, t0 = os.clock(), parts = {}, dist = 60, hazir = not iner, box = iner and y.kb or y.box}
         p.rel = {}
         local function hay(sz, c, tr, rel, mt)
             local g = Instance.new("Part"); g.Anchored = true; g.CanCollide = false; g.CanQuery = false; g.CanTouch = false; g.CastShadow = false
             g.Size = sz; g.Color = c; g.Material = mt or Enum.Material.SmoothPlastic; g.Transparency = tr; p.parts[#p.parts + 1] = g; p.rel[#p.rel + 1] = rel
         end
-        local nb, cok, gizli = #y.blocks, UIS.TouchEnabled and 180 or 350, y.ad:match("^gizli") ~= nil   -- gizli yapi: sadece kutusu gorunur
+        local function ciz()
+        for _, g in ipairs(p.parts) do g:Destroy() end; p.parts, p.rel, p.lr = {}, {}, nil
+        local nb, cok, gizli = #y.blocks, UIS.TouchEnabled and 180 or 350, y.ad:match("^gizli") ~= nil or not p.hazir   -- inmediyse ya da gizli yapi: sadece kutusu gorunur
         if nb <= cok and not gizli then for i, e in ipairs(y.blocks) do hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.5, y.rel[i]) end
         else
             if not gizli then
@@ -7539,13 +7562,15 @@ end)()
                 local kal = math.min(math.floor(#l * 0.6), #l) - yr; if kal > 0 then local ad = math.max(1, kal / (cok - yr)); for i = 0, cok - yr - 1 do local e = l[yr + 1 + math.floor(i * ad)]; if e and i * ad < kal then q[#q + 1] = e[1] end end end
                 for _, i in ipairs(q) do local e = y.blocks[i]; hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.45, y.rel[i]) end
             end
-            local z, w, c = y.box, math.clamp(math.max(y.box.X, y.box.Z) / 220, 0.6, 3), Color3.fromRGB(90, 230, 255)
+            local z, w, c = p.box, math.clamp(math.max(p.box.X, p.box.Z) / 220, 0.6, 3), Color3.fromRGB(90, 230, 255)
             for _, a in ipairs({-0.5, 0.5}) do for _, b in ipairs({0, 1}) do hay(Vector3.new(z.X, w, w), c, 0.2, CFrame.new(0, b * z.Y, a * z.Z), Enum.Material.Neon); hay(Vector3.new(w, w, z.Z), c, 0.2, CFrame.new(a * z.X, b * z.Y, 0), Enum.Material.Neon); hay(Vector3.new(w, z.Y, w), c, 0.2, CFrame.new(a * z.X, z.Y / 2, (b - 0.5) * z.Z), Enum.Material.Neon) end end
             hay(Vector3.new(z.X, 0.4, z.Z), c, 0.85, CFrame.new(0, 0.2, 0))
-            if y.gir then hay(Vector3.new(8, 24, 8), Color3.fromRGB(90, 255, 120), 0.35, CFrame.new(y.gir[1] - y.org.X, y.gir[2] - y.org.Y + 10, y.gir[3] - y.org.Z), Enum.Material.Neon) end   -- giris: yesil direk
+            local g0 = p.hazir and y.gir and Vector3.new(y.gir[1], y.gir[2], y.gir[3]) - y.org or not p.hazir and y.kg; if g0 then hay(Vector3.new(8, 24, 8), Color3.fromRGB(90, 255, 120), 0.35, CFrame.new(g0.X, g0.Y + 10, g0.Z), Enum.Material.Neon) end   -- giris: yesil direk
         end
         for _, g in ipairs(p.parts) do g.Parent = f end
-        log(string.format("YER SEC | %s | %d blok, onizleme %d parca", y.ad, nb, #p.parts))
+        log(string.format("YER SEC | %s | %d blok, onizleme %d parca%s", y.ad, nb, #p.parts, p.hazir and "" or " (kutu, dosya iniyor)"))
+        end
+        ciz()
         PV = p
         GENV.SPRB_SUR.pick = nil; GENV.SPRB_SUR.yer = true; GENV.SPRB_SUR.clk()
         pcall(function() hum():UnequipTools() end)
@@ -7560,7 +7585,7 @@ end)()
         GENV.SPRB_TBAR(tt, bl)
         local function key(n) return not UIS:GetFocusedTextBox() and not GENV.SPRB_SUR.S and UIS:IsKeyDown(Enum.KeyCode[n]) end
         p.cn[1] = RunS.Heartbeat:Connect(function(dt)
-            if not f.Parent then return end
+            if not f.Parent or p.kur then return end   -- yer secildi, dosya bekleniyor
             local cam = WS.CurrentCamera; if not cam then return end
             local sp = (key("LeftShift") and 300 or 30) * dt
             if key("E") then p.dy = p.dy + sp elseif key("Q") then p.dy = p.dy - sp end
@@ -7578,7 +7603,7 @@ end)()
             end
             local b = CFrame.new(math.floor(pos.X + 0.5), math.floor((pos.Y + p.dy) * 10 + 0.5) / 10, math.floor(pos.Z + 0.5)) * CFrame.Angles(0, math.rad(p.rot), 0)
             if p.tilt ~= 0 then   -- yatik: yine alt orta noktasi fareye gelir
-                local r, z = CFrame.Angles(-math.rad(p.tilt), 0, 0), y.box
+                local r, z = CFrame.Angles(-math.rad(p.tilt), 0, 0), p.box
                 local c = r * Vector3.new(0, z.Y / 2, 0)
                 local hy = (math.abs(r.RightVector.Y) * z.X + math.abs(r.UpVector.Y) * z.Y + math.abs(r.LookVector.Y) * z.Z) / 2
                 b = b * CFrame.new(-c.X, hy - c.Y, -c.Z) * r
@@ -7597,6 +7622,13 @@ end)()
             elseif i.KeyCode == Enum.KeyCode.X then stopPV() end
         end)
         table.insert(conns, p.cn[1]); table.insert(conns, p.cn[2])
+        if iner then task.spawn(function()
+            local ok = getir()
+            if PV ~= p then return end
+            if not ok then stopPV() return end
+            frameOf(y); p.hazir = true; p.box = y.box
+            if p.kur then commit() else ciz() end
+        end) end
     end
     K.again = function(y)
         if unk(y) then return end
@@ -7733,7 +7765,7 @@ end)()
             local y = e.y
             if y.grup then y = pickG(y.grup) end
             local _, n = aliveOf(y)
-            local mk, tot = building(y) or K.mk == y.ad, #y.blocks > 0 and #y.blocks or y.nb or 0
+            local mk, tot = building(y) or K.mk == y.ad or (K.yk and K.yk[y.ad]) or false, #y.blocks > 0 and #y.blocks or y.nb or 0
             local drv
             local c, t, on = DRK, tot .. L(" blok", " blocks", " bloques"), false
             if mk then c, t = Color3.fromRGB(150, 105, 35), (tot == 0 or #y.blocks == 0) and L("haz\u{0131}rlan\u{0131}yor...", "preparing...", "preparando...") or n .. "/" .. tot
