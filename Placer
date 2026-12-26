@@ -1394,7 +1394,7 @@ local function worker()
                 local seen = {}
                 local keepBatch = (not alive()) or GENV.SPRB_SERVOSTOP   -- olum / blok gelmiyor: dusenler tek-tek'e gecmez, oldugu gibi basa
                 if keepBatch and #failL > 0 then log(string.format("  %d is kuyruga geri kondu (olum / blok gelmiyor), sayilmadi", #failL))
-                elseif #failL > 0 then log(string.format("  %d dusen is sonraki TOPLU tura kondu (3 ve alti hazir yapi blogu hemen, digeri ikinci kez duserse tek-tek)", #failL)) end
+                elseif #failL > 0 then log(string.format("  %d dusen is sonraki TOPLU tura kondu (hazir yapi blogu 4, digeri 2 kez duserse tek-tek)", #failL)) end
                 for i = #failL, 1, -1 do
                     local j = failL[i]
                     if not okSet[j] and not seen[j] then
@@ -1409,7 +1409,7 @@ local function worker()
                         if j._notw and not j._twonce then j._twonce = true; j._bfail = nil end   -- Trowel oturtamadi: Servo ile toplu turda bir sans daha
                         if j._renew then j._renew = nil; j._bfail = nil; j._ans = nil; j._single = nil   -- yeni blok olarak bir sonraki toplu tura
                         elseif keepBatch then j._single = nil
-                        elseif j._recSt and #failL <= 3 then j._single = true
+                        elseif j._recSt then j._ds = (j._ds or 0) + 1; j._git = nil; j._single = j._ds >= 4 and true or nil   -- hazir yapi: 4 kez toplu dener, sonra tek tek
                         elseif j._bfail then j._single = true   -- ikinci kez dustu: tek-tek
                         else j._bfail = true; j._single = nil end   -- ilk dusus: bir sonraki TOPLU tura
                         j.carrier = nil; j.servo = nil; j.bad = nil
@@ -1888,6 +1888,9 @@ GENV.SPRB_InvEnsure = function(need)   -- need = {ad = adet}; donus: {ad = kulla
     return av
 end
 -- HAZIR YAPI TUR SECIMI: tur hep dolu gider. Ic ice bloklar AYRI turlara dagilir, adedi az esya eldeki kadar alinir, kalan yeri normal blok doldurur
+GENV.SPRB_CEK = function(d)   -- blok yazdigimiz yerden cekilmis mi (kendi dususu sayilmaz)
+    return d.Y > (GENV.SPRB_USTP or 0.3) or d.Y < -(GENV.SPRB_ALTP or 0.3) or d.X * d.X + d.Z * d.Z > 0.09
+end
 GENV.SPRB_SEC = function(queue, job, bn, bol)
     local st = job._recSt
     if not st._bol then   -- ilk tur: cok buyuk parcalar bastan bolunur, ic ice sayisi cikarilir
@@ -2930,14 +2933,21 @@ GENV.SPRB_Batch = function(jobs)
             end)
             if not okK then log("  BEKLEME YERI | olculemedi: " .. tostring(eK)) end
         end
-        hold = RunS.Heartbeat:Connect(function()
+        local kdt, kog = 1 / 60, 1 / 60   -- son iki karenin uzunlugu
+        GENV.SPRB_TAKN = 0
+        hold = RunS.Heartbeat:Connect(function(dt)
             local now = os.clock()
+            dt = math.clamp(tonumber(dt) or 1 / 60, 0.001, 0.25); local g = math.max(dt, kog); kog = dt; kdt = g
+            -- bir karede yercekimi payi: 60 FPS'te 0.03, 14 FPS'te 0.5 stud. Bu kadari sunucu cekmesi degildir
+            GENV.SPRB_ALTP = 0.3 + 98.1 * g * (g + 0.005) * 1.4; GENV.SPRB_USTP = 0.3 + 98.1 * g * g * 0.35
+            if g > 0.055 then GENV.SPRB_TAKN = GENV.SPRB_TAKN + 1 end
+            local vy = g > 0.05 and Vector3.new(0, 98.1 * dt, 0) or Vector3.zero   -- dusuk FPS: kare sonunda ayni yerde biter
             for _, e in ipairs(alt) do if e.fz and not e.fz.T then pcall(GENV.SPRB_FIZ.bpre, e.fz) end end   -- yazmadan ONCE olc
             for _, j in ipairs(live) do if j._ph then
                 local c = j._ph == 1 and j._scf or j.worldCF
                 pcall(function()
-                    if j._yz == j._ph and (j.pp.Position - c.Position).Magnitude > 0.3 then j._lt = now end   -- biz yazmadan once baska yerde: sunucu cekiyor
-                    j.pp.AssemblyLinearVelocity = Vector3.zero; j.pp.AssemblyAngularVelocity = Vector3.zero; j.pp.CFrame = c; j._yz = j._ph
+                    if j._yz == j._ph and GENV.SPRB_CEK(j.pp.Position - c.Position) then j._lt = now end   -- biz yazmadan once baska yerde: sunucu cekiyor
+                    j.pp.AssemblyLinearVelocity = vy; j.pp.AssemblyAngularVelocity = Vector3.zero; j.pp.CFrame = c; j._yz = j._ph
                 end)
             end end
         end); activeHold = hold
@@ -2991,6 +3001,7 @@ GENV.SPRB_Batch = function(jobs)
             l.fz = GENV.SPRB_FIZ and GENV.SPRB_FIZ.bnew(l)
             w2 = math.max(w2, dur(l, 0.6, 9))
             if dursun() then break end
+            do local t1 = os.clock(); while kdt > 0.04 and os.clock() - t1 < 0.5 do task.wait() end end   -- takilan karede kilitleme: sakin kareyi bekle
             local late = {}; for _, j in ipairs(cekilen(l)) do late[j] = true; j._gec = (j._gec or 0) + 1; nLate = nLate + 1 end
             if l.fz then local ok, e = pcall(GENV.SPRB_FIZ.bend, l.fz); if not ok then log("FIZIK HATASI: " .. tostring(e)) end end
             if next(late) then   -- oturmayan hemen silinir: serbest kalip sonraki gruplari da cektirmesin
@@ -3016,6 +3027,7 @@ GENV.SPRB_Batch = function(jobs)
         end
         waitFor(function() return bekle == 0 end, 60)
         log(string.format("  TASIMA | %d blok, %d grup, %d istek | yinelenen istek %d | kilitlenmeyip sonraki tura kalan %d | en uzun bekleme sahnede %.1f, hedefte %.1f | %.2f sn", #live, G, nEn, nTek, nLate, w1, w2, os.clock() - t0))
+        if GENV.SPRB_TAKN > 8 then log(string.format("  FPS DUSUK | bu turda %d kare 55 ms'den uzun surdu", GENV.SPRB_TAKN)) end
     else
     local freed = GENV.SPRB_ANCHOR(ancL, false, pRF, WAIT_STATE)
     local all1 = true   -- ilk yazista butun bloklar; sonra gruplarda sadece bastaki (digerleri ona bagli)
@@ -6252,8 +6264,8 @@ end)()
         for _, e in ipairs(t.l) do
             local p = e.j.pp
             if p.Parent then
-                local m = (p.Position - e.w).Magnitude
-                if m > 0.3 then e.ck = e.ck + 1; e.lt = now; if m > e.mx then e.mx = m end end
+                local d = p.Position - e.w; local m = d.Magnitude
+                if GENV.SPRB_CEK(d) then e.ck = e.ck + 1; e.lt = now; if m > e.mx then e.mx = m end end
                 if F.age(p) > 0 then e.ra = e.ra + 1; e.rt = now end
                 if not e.ot and F.own(p) == true then e.ot = now end
             end
@@ -7135,6 +7147,18 @@ end)()
         task.wait(0.3)
         aliveOf(y); K.lost(y)
         local _, n = aliveOf(y)
+        if v.ert and not GENV.SPRB_HALT then   -- duvarlar bitti: simdi hareketli parcalar (malzeme bos)
+            v.ert = nil; K.mk = y.ad; if K.state then K.state() end
+            local ok, r = pcall(K.sahne, y, v.base); K.mk = nil
+            if not ok then log("HAZIR YAPI HATA (gec sahne): " .. tostring(r)); r = nil end
+            v = K.live[y.ad] or v
+            if r == nil then   -- arsada kurulamadi: kuyrukla
+                local o, k = {}, 0
+                for i, b in ipairs(y.blocks) do if b.k and not (v.c[i] and v.c[i].Parent) then o[i] = true; k = k + 1 end end
+                if k > 0 then v.st = nil; K.kuyruk(y, v.base, o, nil, true) return end
+            end
+            _, n = aliveOf(y)
+        end
         if y.har and (v.S or v.its2) and n < #y.blocks and not GENV.SPRB_HALT then K.mk = y.ad; pcall(K.sahne, y, v.base, true); K.mk = nil; _, n = aliveOf(y) end   -- portalli parcalar
         do local a, b = 0, 0; for i, e in ipairs(y.blocks) do if e.n == "Portal" then b = b + 1; local m = K.live[y.ad] and K.live[y.ad].c[i]; if m and m.Parent then a = a + 1 end end end; if b > 0 then log(string.format("HAZIR YAPI | %s | portal %d/%d", y.baslik, a, b)) end end
         if n < #y.blocks then log(string.format("HAZIR YAPI | %s | %d blok eksik", y.baslik, #y.blocks - n)) end
@@ -7340,13 +7364,30 @@ end)()
         if GENV.SPRB_HALT then return false end
         return out
     end
+    -- hareketli parcalar arsada bekler ve malzemeyi TUTAR (disari tasinan blok tutmaz). Duvarlar ayni az malzemeyi istiyorsa parcalar en sona kalir
+    local function ertele(y, only)
+        if not y.har or #y.har == 0 then return nil end
+        local v = K.live[y.ad]; local a, d, nd = {}, {}, 0
+        for i, b in ipairs(y.blocks) do if (not only or only[i]) and isRegularBlock(b.n) and not (v and v.c[i] and v.c[i].Parent) then
+            local t = b.k and a or d; t[b.n] = (t[b.n] or 0) + math.ceil(b.s[1] * b.s[2] * b.s[3] / 8); if not b.k then nd = nd + 1 end
+        end end
+        for nm, h in pairs(a) do if h > (tonumber(ownedOf(nm)) or 0) then return nil end end   -- arsaya sigmaz: zaten kuyrukla gidiyor
+        for nm, h in pairs(a) do local e = tonumber(ownedOf(nm)) or 0
+            if h >= e * 0.2 and (d[nm] or 0) / math.max(1, e - h) > math.max(1, nd / 240 * 0.7) then log(string.format("HAZIR YAPI | %s | %s: elde %d, hareketli parca %d, duvarlar %d istiyor -> hareketli parcalar en son kurulacak", y.baslik, nm, e, h, d[nm])) return true end
+        end
+    end
     -- normal yol: kuyruk (yetmeyen blok INF ile tamamlanir)
-    local function queueAt(y, base, only, mat)
+    local function queueAt(y, base, only, mat, duz)
         local zone, jobs, n = myZone(), {}, 0
         local sk
         if y.tip == "disari" then
             K.mk = y.ad; if K.state then K.state() end
-            sk = K.sahne(y, base); K.mk = nil
+            frameOf(y); local v0 = K.live[y.ad]
+            if duz then sk = nil
+            elseif ertele(y, only) and GENV.SPRB_HRK() then sk = {}; for k in ipairs(y.har) do sk[k] = true end
+                v0 = v0 or {c = {}}; K.live[y.ad] = v0; v0.ert = true
+            else if v0 then v0.ert = nil end sk = K.sahne(y, base) end
+            K.mk = nil
             if sk == false then notify(L("Durduruldu", "Stopped", "Detenido")) return end
             sk = sk or {}
         end
@@ -7372,6 +7413,7 @@ end)()
         if y.tip == "disari" then task.spawn(K.after, y) end
         return st
     end
+    K.kuyruk = queueAt
     -- surus yapisi arsada nereye: kendi bloklarina degmeyen ilk yukseklik
     local function spot(y, zone, blocks)
         local op = OverlapParams.new(); op.FilterType = Enum.RaycastFilterType.Include; op.FilterDescendantsInstances = {blocks}
