@@ -2500,11 +2500,14 @@ GENV.SPRB_Batch = function(jobs, P)
         (function() local c = 0 for _, j in ipairs(jobs) do if not j.existing then c = c + 1 end end return c end)(),
         (function() local c = 0 for _, j in ipairs(jobs) do if j.existing then c = c + 1 end end return c end)(), #queue))
     -- otobuild gibi: ayni anda en fazla 40 istek havada (cevap gelince siradaki gider), sabit bekleme yok
-    local PLACE_LIM = C.lim
-    local inflight = 0
+    -- TOPLU KOYMA (OtoBuild gibi): cevap beklenmez, turun hepsi birden gider (karede 400). Blok eksik gelirse eski sinira doner
+    local TOPK = not GENV.SPRB_SINIR and GENV.SPRB_SPDI ~= 1
+    local PLACE_LIM = TOPK and 1e9 or C.lim
+    local inflight, ates = 0, 0
     local RES = {}
     local function fire(fn, tag)
         while inflight >= PLACE_LIM do task.wait() end
+        ates = ates + 1; if TOPK and ates % 400 == 0 then task.wait() end
         inflight = inflight + 1
         local released = false
         local function rel() if not released then released = true; inflight = inflight - 1 end end
@@ -2617,6 +2620,8 @@ GENV.SPRB_Batch = function(jobs, P)
         collect("carrier", function(j) return j.name end, before, WAIT_BLOCK + n * 0.01)
         local got = 0
         for _, j in ipairs(jobs) do if j.carrier then got = got + 1 end end
+        log(string.format("  KOYMA | %d/%d blok | %s | %.2f sn, %d blok/sn", got, nNew, TOPK and "hepsi birden (OtoBuild gibi)" or ("ayni anda en cok " .. tostring(PLACE_LIM)), os.clock() - t0, got / math.max(0.01, os.clock() - t0)))
+        if TOPK and nNew >= 40 and got > 0 and got < nNew * 0.9 and not GENV.SPRB_HALT then GENV.SPRB_SINIR = true; log("  KOYMA | bloklar eksik geldi: yine sinirli gonderilecek (" .. tostring(C.lim) .. ")") end
         if genis and got < nNew * 0.8 then   -- yuksekte gelmiyor: eski duzene don, isler sonraki tura
             GENV.SPRB_YUK = 0; log(string.format("  GENIS BEKLEME | %d/%d blok geldi: eski duzene donuluyor", got, nNew))
         elseif got == 0 then
@@ -7267,13 +7272,13 @@ end)()
     K.direct = function(c, l)
         local bRF, sRF, cRF = rfOf("BuildingTool"), rfOf("ScalingTool"), rfOf("PaintingTool")
         if not (bRF and sRF and cRF) then return l end
-        local function par(t, fn) local n = 0; for i, x in ipairs(t) do task.spawn(function() pcall(fn, x); n = n + 1 end); if i % 40 == 0 then task.wait() end end waitFor(function() return n >= #t end, 12) end
+        local function par(t, fn) local n = 0; for i, x in ipairs(t) do task.spawn(function() pcall(fn, x); n = n + 1 end); if i % (GENV.SPRB_SINIR and 40 or 400) == 0 then task.wait() end end waitFor(function() return n >= #t end, 12) end
         local miss = {}
-        for s0 = 1, #l, 120 do
+        for s0 = 1, #l, 240 do
             if GENV.SPRB_HALT then break end
             local P, names, before = {}, {}, c.snap()
-            for k = s0, math.min(s0 + 119, #l) do P[#P + 1] = l[k]; names[l[k].n] = true end
-            GENV.SPRB_NOTE = string.format(" %d/%d", math.min(s0 + 119, #l), #l)
+            for k = s0, math.min(s0 + 239, #l) do P[#P + 1] = l[k]; names[l[k].n] = true end
+            GENV.SPRB_NOTE = string.format(" %d/%d", math.min(s0 + 239, #l), #l)
             local used = {}
             local function left()
                 local r = {}
