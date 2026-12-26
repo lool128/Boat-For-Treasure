@@ -7517,10 +7517,29 @@ end)()
         frameOf(y)
         local f = Instance.new("Folder"); f.Name = "SPRB_YerSec"; f.Parent = ghostFolder
         local p = {y = y, f = f, cn = {}, dy = 0, rot = 0, tilt = 0, t0 = os.clock(), parts = {}, dist = 60}
-        for i, e in ipairs(y.blocks) do
+        p.rel = {}
+        local function hay(sz, c, tr, rel, mt)
             local g = Instance.new("Part"); g.Anchored = true; g.CanCollide = false; g.CanQuery = false; g.CanTouch = false; g.CastShadow = false
-            g.Size = Vector3.new(e.s[1], e.s[2], e.s[3]); g.Color = col(e); g.Material = Enum.Material.SmoothPlastic; g.Transparency = 0.5; g.Parent = f; p.parts[i] = g
+            g.Size = sz; g.Color = c; g.Material = mt or Enum.Material.SmoothPlastic; g.Transparency = tr; p.parts[#p.parts + 1] = g; p.rel[#p.rel + 1] = rel
         end
+        local nb, cok, gizli = #y.blocks, UIS.TouchEnabled and 180 or 350, y.ad:match("^gizli") ~= nil   -- gizli yapi: sadece kutusu gorunur
+        if nb <= cok and not gizli then for i, e in ipairs(y.blocks) do hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.5, y.rel[i]) end
+        else
+            if not gizli then
+                local l = {}; for i, e in ipairs(y.blocks) do if not e.tr then local a, b, c = e.s[1], e.s[2], e.s[3]; l[#l + 1] = {i, math.max(a * b, b * c, a * c)} end end
+                table.sort(l, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+                local yr, q = math.floor(cok / 2), {}
+                for i = 1, math.min(yr, #l) do q[#q + 1] = l[i][1] end
+                local kal = math.min(math.floor(#l * 0.6), #l) - yr; if kal > 0 then local ad = math.max(1, kal / (cok - yr)); for i = 0, cok - yr - 1 do local e = l[yr + 1 + math.floor(i * ad)]; if e and i * ad < kal then q[#q + 1] = e[1] end end end
+                for _, i in ipairs(q) do local e = y.blocks[i]; hay(Vector3.new(e.s[1], e.s[2], e.s[3]), col(e), 0.45, y.rel[i]) end
+            end
+            local z, w, c = y.box, math.clamp(math.max(y.box.X, y.box.Z) / 220, 0.6, 3), Color3.fromRGB(90, 230, 255)
+            for _, a in ipairs({-0.5, 0.5}) do for _, b in ipairs({0, 1}) do hay(Vector3.new(z.X, w, w), c, 0.2, CFrame.new(0, b * z.Y, a * z.Z), Enum.Material.Neon); hay(Vector3.new(w, w, z.Z), c, 0.2, CFrame.new(a * z.X, b * z.Y, 0), Enum.Material.Neon); hay(Vector3.new(w, z.Y, w), c, 0.2, CFrame.new(a * z.X, z.Y / 2, (b - 0.5) * z.Z), Enum.Material.Neon) end end
+            hay(Vector3.new(z.X, 0.4, z.Z), c, 0.85, CFrame.new(0, 0.2, 0))
+            if y.gir then hay(Vector3.new(8, 24, 8), Color3.fromRGB(90, 255, 120), 0.35, CFrame.new(y.gir[1] - y.org.X, y.gir[2] - y.org.Y + 10, y.gir[3] - y.org.Z), Enum.Material.Neon) end   -- giris: yesil direk
+        end
+        for _, g in ipairs(p.parts) do g.Parent = f end
+        log(string.format("YER SEC | %s | %d blok, onizleme %d parca", y.ad, nb, #p.parts))
         PV = p
         GENV.SPRB_SUR.pick = nil; GENV.SPRB_SUR.yer = true; GENV.SPRB_SUR.clk()
         pcall(function() hum():UnequipTools() end)
@@ -7560,7 +7579,7 @@ end)()
             end
             if p.base and (b.Position - p.base.Position).Magnitude < 0.01 and p.lr == p.rot and p.lt == p.tilt then return end
             p.base = b; p.lr = p.rot; p.lt = p.tilt
-            local cf = {}; for i, r in ipairs(y.rel) do cf[i] = b * r end
+            local cf = {}; for i, r in ipairs(p.rel) do cf[i] = b * r end
             WS:BulkMoveTo(p.parts, cf, Enum.BulkMoveMode.FireCFrameChanged)
         end)
         p.cn[2] = UIS.InputBegan:Connect(function(i, gp)
