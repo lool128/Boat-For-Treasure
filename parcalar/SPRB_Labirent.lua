@@ -1,4 +1,4 @@
--- SPRB_Labirent surum=8 api=1
+-- SPRB_Labirent surum=9 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -1222,7 +1222,7 @@ do
         local LT = 0.35
         local function kanat(c, r, dur, g)   -- tek kanat: butun zemin menteseden asagi acilir
             T(c, r)
-            local k = Y.har(-(C / 2 - 0.7), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.12}, {0.45, 0, 0, 0, -86}, {0.45 + dur, 0, 0, 0, -86}, {1.2 + dur}}), z = Z(C - 12), q = 0.8, r = 90, hs = 3})
+            local k = Y.har(-(C / 2 - 0.7), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.2}, {0.75, 0, 0, 0, -86}, {0.75 + dur, 0, 0, 0, -86}, {1.5 + dur}}), z = Z(C - 12), q = 0.8, r = 90, hs = 3})
             Y.add(0, -0.1 - LT / 2, 0, C - 0.2, LT, C - 0.2, zc(c), nil, {k = k})
             return k
         end
@@ -1240,19 +1240,19 @@ do
         for _, c in ipairs(LS.dipA) do kanat(c, RY(R.i(0, 3) * 90), 3); huni(c, hA) end
         for _, c in ipairs(LS.dipB) do   -- ortadan ikiye
             T(c, RY(R.i(0, 1) * 90))
-            for _, s in ipairs({1, -1}) do local k = Y.har(s * (C / 2 - 0.7), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.12}, {0.45, 0, 0, 0, s * 86}, {3.45, 0, 0, 0, s * 86}, {4.2}}), z = Z(C - 12), q = 1, r = 90, hs = 3}); Y.add(s * (C / 4 - 0.02), -0.1 - LT / 2, 0, C / 2 - 0.16, LT, C - 0.2, zc(c), nil, {k = k}) end
+            for _, s in ipairs({1, -1}) do local k = Y.har(s * (C / 2 - 0.7), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.2}, {0.75, 0, 0, 0, s * 86}, {3.75, 0, 0, 0, s * 86}, {4.5}}), z = Z(C - 12), q = 1, r = 90, hs = 3}); Y.add(s * (C / 4 - 0.02), -0.1 - LT / 2, 0, C / 2 - 0.16, LT, C - 0.2, zc(c), nil, {k = k}) end
             huni(c, hB)
         end
         for _, c in ipairs(LS.dipC) do   -- yana kayan
             T(c, RY(R.i(0, 1) * 90))
-            for _, s in ipairs({1, -1}) do local d = s * (C / 2 + 0.2); local k = Y.har(0, 0, 0, {k = yr({{0}, {0.1}, {0.22, 0, -0.9}, {0.6, d, -0.9}, {3.6, d, -0.9}, {4.1, 0, -0.9}, {4.3}}), z = Z(C - 12), q = 1, r = 90, hs = 4}); Y.add(s * (C / 4 - 0.02), -0.1 - LT / 2, 0, C / 2 - 0.16, LT, C - 0.2, zc(c), nil, {k = k}) end
+            for _, s in ipairs({1, -1}) do local d = s * (C / 2 + 0.2); local k = Y.har(0, 0, 0, {k = yr({{0}, {0.16}, {0.34, 0, -0.9}, {0.95, d, -0.9}, {3.95, d, -0.9}, {4.45, 0, -0.9}, {4.65}}), z = Z(C - 12), q = 1, r = 90, hs = 4}); Y.add(s * (C / 4 - 0.02), -0.1 - LT / 2, 0, C / 2 - 0.16, LT, C - 0.2, zc(c), nil, {k = k}) end
             huni(c, hB)
         end
         local function dokul(c, t0, ara)   -- 4 parca, sirayla dokulur
             T(c); local o4 = R.mix({{-1, -1}, {1, -1}, {-1, 1}, {1, 1}}); local w = C / 2
-            for i, q in ipairs(o4) do local a = t0 + (i - 1) * ara; local k = Y.har(q[1] * w / 2, -0.3, q[2] * w / 2, {a = {q[2], 0, -q[1]}, k = yr({{0}, {a}, {a + 0.7, q[1] * 2, hB + 4, q[2] * 2, 70}, {a + 0.75, q[1] * 2.4, hB + 4, q[2] * 2.4, 86}, {t0 + 4.4, q[1] * 2.4, hB + 4, q[2] * 2.4, 86}, {t0 + 5.2}}), z = Z(C - 12), q = 1, r = 90}); Y.add(q[1] * w / 2, -0.1 - LT / 2, q[2] * w / 2, w - 0.16, LT, w - 0.16, zc(c), nil, {k = k}) end
+            for i, q in ipairs(o4) do local a = t0 + (i - 1) * ara; local k = Y.har(q[1] * w / 2, -0.3, q[2] * w / 2, {a = {q[2], 0, -q[1]}, k = yr({{0}, {a}, {a + 1.1, q[1] * 2, hB + 4, q[2] * 2, 70}, {a + 1.18, q[1] * 2.4, hB + 4, q[2] * 2.4, 86}, {t0 + 4.9, q[1] * 2.4, hB + 4, q[2] * 2.4, 86}, {t0 + 5.7}}), z = Z(C - 12), q = 1, r = 90}); Y.add(q[1] * w / 2, -0.1 - LT / 2, q[2] * w / 2, w - 0.16, LT, w - 0.16, zc(c), nil, {k = k}) end
         end
-        for _, c in ipairs(LS.dipD) do dokul(c, 0.1, 0.16); huni(c, hB) end
+        for _, c in ipairs(LS.dipD) do dokul(c, 0.15, 0.22); huni(c, hB) end
         for _, c in ipairs(LS.sahtecp) do
             local k = kanat(c, don(c), 3); huni(c, hA); T(c, don(c))
             for _, s in ipairs({1, -1}) do Y.add(s * 5, -0.02, 0, 0.7, 0.2, 10.6, YESIL, nil, {n = NE, k = k}); Y.add(0, -0.02, s * 5, 9.4, 0.2, 0.7, YESIL, nil, {n = NE, k = k}) end
@@ -1262,7 +1262,7 @@ do
         local function kuyu(c, d, r)   -- iki kanatli kapak + kuyu duvarlari
             T(c, r)
             for _, s in ipairs({1, -1}) do
-                local k = Y.har(s * (C / 2 - 1.1), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.12}, {0.45, 0, 0, 0, s * 86}, {3.45, 0, 0, 0, s * 86}, {4.2}}), z = Z(C - 12), q = 1, r = 90, hs = 3})
+                local k = Y.har(s * (C / 2 - 1.1), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.2}, {0.75, 0, 0, 0, s * 86}, {3.75, 0, 0, 0, s * 86}, {4.5}}), z = Z(C - 12), q = 1, r = 90, hs = 3})
                 Y.add(s * (C / 4 - 0.02), -0.1 - LT / 2, 0, C / 2 - 0.16, LT, C - 0.2, zc(c), nil, {k = k})
             end
         end
@@ -1286,14 +1286,14 @@ do
             end
         end
         for _, c in ipairs(LS.karo) do   -- donen karo: zemin ters doner
-            T(c, RY(R.i(0, 1) * 90)); local k = Y.har(0, -0.3, 0, {a = {1, 0, 0}, k = yr({{0}, {0.12}, {0.7, 0, 0, 0, 180}, {1.1, 0, 0, 0, 180}, {1.7, 0, 0, 0, 360}}), z = Z(C - 12), q = 0.7, r = 90}); Y.add(0, -0.1 - LT / 2, 0, C - 0.2, LT, C - 0.2, zc(c), nil, {k = k}); huni(c, hB)
+            T(c, RY(R.i(0, 1) * 90)); local k = Y.har(0, -0.3, 0, {a = {1, 0, 0}, k = yr({{0}, {0.2}, {1.1, 0, 0, 0, 180}, {1.5, 0, 0, 0, 180}, {2.4, 0, 0, 0, 360}}), z = Z(C - 12), q = 0.7, r = 90}); Y.add(0, -0.1 - LT / 2, 0, C - 0.2, LT, C - 0.2, zc(c), nil, {k = k}); huni(c, hB)
         end
         for _, c in ipairs(LS.tahter) do   -- tahterevalli
             T(c, don(c)); local yo = R.i(0, 1) == 1 and 48 or -48; local k = Y.har(0, -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.25}, {0.8, 0, 0, 0, yo}, {2.4, 0, 0, 0, yo}, {3.2}}), z = Z(C - 12), q = 1, r = 90}); Y.add(0, -0.1 - LT / 2, 0, C - 0.2, LT, C - 0.2, zc(c), nil, {k = k}); huni(c, hB)
         end
         for _, e in ipairs(LS.coken) do for i, c in ipairs(e.q) do   -- coken yol: kostukca arkan duser
             T(c, e.x and I0 or RY(90)); local w = C / 3
-            for j = -1, 1 do local k = Y.har(j * w, -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.4, 0, -0.3}, {0.75}, {1.5, 0, -46, 0, 30}, {5, 0, -46, 0, 30}, {5.8}}), z = {j * w, 3.6, 0, w, 8, C - 2}, q = 0.8, r = 90, hs = 4}); Y.add(j * w, -0.1 - LT / 2, 0, w - 0.12, LT, C - 0.2, zc(c), nil, {k = k}) end
+            for j = -1, 1 do local k = Y.har(j * w, -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.5, 0, -0.3}, {0.95}, {2.1, 0, -46, 0, 30}, {5.6, 0, -46, 0, 30}, {6.4}}), z = {j * w, 3.6, 0, w, 8, C - 2}, q = 0.8, r = 90, hs = 4}); Y.add(j * w, -0.1 - LT / 2, 0, w - 0.12, LT, C - 0.2, zc(c), nil, {k = k}) end
         end end
         -- ---- kacis kosusu: duz yol, arkadan dikenli duvar, sonda asansor
         P.kac = P.kac or {}
@@ -1510,7 +1510,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         end
         for _, c in ipairs(LS.kucul) do   -- kuculen platform
             T(c, RY(R.i(0, 3) * 90)); local w, m0 = 5, C / 2; local dp = hB - 12
-            local function pr(x, z, a, b, t0) local k = Y.har(x, 0, z, {k = yr({{0}, {t0}, {t0 + 0.7, 0, dp}, {8, 0, dp}, {9}}), z = {0, 3.6, 0, C - 6, 8, C - 6}, q = 1.5, r = 90}); Y.add(x, -0.1 - LT / 2, z, a - 0.14, LT, b - 0.14, zc(c), nil, {k = k}) end
+            local function pr(x, z, a, b, t0) local k = Y.har(x, 0, z, {k = yr({{0}, {t0}, {t0 + 1.1, 0, dp}, {8.4, 0, dp}, {9.4}}), z = {0, 3.6, 0, C - 6, 8, C - 6}, q = 1.5, r = 90}); Y.add(x, -0.1 - LT / 2, z, a - 0.14, LT, b - 0.14, zc(c), nil, {k = k}) end
             pr(-m0 + w / 2 + 0.05, 0, w, C - 0.1, 1.2); pr(m0 - w / 2 - 0.05, 0, w, C - 0.1, 2.4); pr(0, -m0 + w / 2 + 0.05, C - 2 * w - 0.1, w, 1.8); pr(0, m0 - w / 2 - 0.05, C - 2 * w - 0.1, w, 3); pr(0, 0, C - 2 * w - 0.1, C - 2 * w - 0.1, 5)
             huni(c, hB)
         end
@@ -1525,7 +1525,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                         ic = true
                         if E.on and now > E.on + 2.2 and abs(l.X) < C / 2 - 1 and l.Y < 5 then
                             local i, j = floor((l.X + C / 2) / w), floor((l.Z + C / 2) / w); local k = E.k[i * 3 + j]
-                            if j ~= E.d[i] and k and now > (E["b" .. k] or 0) then E["b" .. k] = now + 5; G.to(k, 0, hB - 12, 0, 0, 0.8, function() task.wait(2.6); G.to(k, 0, 0, 0, 0, 0.8) end) end
+                            if j ~= E.d[i] and k and now > (E["b" .. k] or 0) then E["b" .. k] = now + 6; G.to(k, 0, hB - 12, 0, 0, 1.25, function() task.wait(2.6); G.to(k, 0, 0, 0, 0, 0.8) end) end
                         end
                     end
                 end
