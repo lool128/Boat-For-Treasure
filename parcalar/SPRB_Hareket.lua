@@ -1,4 +1,4 @@
--- SPRB_Hareket surum=1 api=1
+-- SPRB_Hareket surum=2 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -361,7 +361,7 @@ do
             for _, it in ipairs(M.its) do if it.go then
                 local k = 0; for _, m in ipairs(it.cars) do if m.Parent then k = k + 1 end end
                 local al = false; for _, p in ipairs(it.P) do if p.pp.Parent then al = true break end end
-                if k == 0 and al and (it.rt or 0) < 3 then l[#l + 1] = it end
+                if k == 0 and al and (it.rt or 0) < 8 then l[#l + 1] = it end
             end end
             if #l > 0 and not D.run and not A.busy and #A.queue == 0 and D.mvAgain then for _, it in ipairs(l) do it.rt = (it.rt or 0) + 1 end; task.spawn(D.mvAgain, M, l) end
         end
