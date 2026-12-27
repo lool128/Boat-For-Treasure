@@ -1,4 +1,4 @@
--- SPRB_Satranc surum=2 api=1
+-- SPRB_Satranc surum=3 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -172,27 +172,49 @@ do
     local function yer(s) return ((s - 1) % 8 - 3.5) * KR, (3.5 - math.floor((s - 1) / 8)) * KR end   -- beyaz +z tarafinda
     -- tas ciz: yerel merkez 0,0; yuzu -z (beyaz), siyah 180 derece
     local function tasCiz(Y, k, t, C)
-        local function o8(y, w, h, c, n) Y.add(0, y, 0, w, h, w, c, nil, {k = k, n = n}); Y.add(0, y, 0, w, h, w, c, RY(45), {k = k, n = n}) end   -- sekizgen halka
         local function b(x, y, z, a, h, d, c, r, n) Y.add(x, y, z, a, h, d, c, r, {k = k, n = n}) end
+        local function o8(y, w, h, c) y = y - 0.05; h = h + 0.1; b(0, y, 0, w, h, w, c); b(0, y, 0, w, h, w, c, RY(45)) end
+        local function ok(y, w, h, c) if y > 1 then y = y - 0.05; h = h + 0.1 end for i = 0, 3 do b(0, y, 0, w, h, w * 0.4142, c, i > 0 and RY(i * 45) or nil) end end   -- duzgun sekizgen
         local g, d, m, p = C[1], C[2], C[3], C[4]
+        local function kaide(w) ok(0.6, w, 1.2, d); ok(1.42, w * 0.9, 0.56, m); ok(2.1, w * 0.8, 0.8, g); o8(2.8, w * 0.64, 0.6, g) end
+        local function kat(l) for _, e in ipairs(l) do ok(e[1], e[2], e[3], e[4] or g) end end
         if t == 1 then
-            o8(0.7, 5.4, 1.2, d); o8(1.55, 4.4, 0.6, m); o8(3.6, 2.7, 3.8, g); o8(5.8, 3.7, 0.7, m); b(0, 7.6, 0, 3, 3, 3, g, RY(22)); b(0, 7.6, 0, 3, 3, 3, g, RY(67) * RX(45)); b(0, 7.7, -1.6, 1.7, 0.5, 0.4, p, nil, NE)
-        elseif t == 4 then
-            o8(0.8, 6.6, 1.5, d); o8(1.9, 5.6, 0.8, m); o8(6.2, 4.3, 8, g); o8(10.5, 5.8, 1, m); o8(11.7, 5.4, 1.6, g)
-            for i = 0, 3 do local v = RY(i * 90) * Vector3.new(0, 0, 2.7); b(v.X, 13.3, v.Z, 1.9, 1.8, 1.5, g, RY(i * 90)); v = RY(i * 90 + 45) * Vector3.new(0, 0, 3); b(v.X, 13.1, v.Z, 1.2, 1.4, 1.2, d, RY(i * 90 + 45)) end
-            b(0, 6.4, -2.75, 1.2, 2.6, 0.4, p, nil, NE); b(0, 3.4, -2.8, 2, 2.6, 0.5, d)
+            kat({{0.55, 5.8, 1.1, d}, {1.27, 5, 0.46, m}}); o8(1.9, 4, 0.8, g); o8(3.4, 2.7, 2.4, g); o8(4.9, 2.3, 1, g); ok(5.6, 3.9, 0.5, m)
+            for _, e in ipairs({{6.3, 2.7}, {7.1, 3.7}, {7.9, 3.7}, {8.7, 2.7}}) do o8(e[1], e[2], 0.85, g) end o8(9.25, 1.4, 0.35, m)
         elseif t == 2 then
-            o8(0.8, 6.6, 1.5, d); o8(1.9, 5.6, 0.8, m); b(0, 4.4, 0.6, 4.2, 4.6, 5, g, RX(-6)); b(0, 8.2, 0.8, 3.6, 5.6, 4.4, g, RX(-16)); b(0, 11.8, -0.4, 3.2, 4.4, 4.2, g, RX(10)); b(0, 11.6, -3.4, 2.6, 3, 4.4, g, RX(16)); b(0, 10.7, -5.2, 2.8, 2.4, 1.6, d, RX(16))
-            for _, s in ipairs({1, -1}) do b(s * 1, 14.8, 0.4, 0.8, 2.4, 1, g, RZ(s * -10)); b(s * 1.45, 12.6, -2.6, 0.4, 0.8, 1, p, nil, NE); b(s * 1.4, 10.8, -3, 0.3, 0.5, 5, m, RX(16)) end
-            for i = 0, 3 do b(0, 13.8 - i * 2.4, 2.1 + i * 0.6, 1.2, 2.8, 1.8, m, RX(-20 - i * 4)) end b(0, 14.6, -1.2, 1.6, 1.2, 1.2, m)
+            kaide(7)
+            local ch = {{0.35, 2.9, 4.6, 4.3}, {0.95, 4.8, 4.7, 4}, {1.35, 6.7, 4.4, 3.7}, {1.35, 8.6, 4.2, 3.4}, {0.6, 10.4, 3.9, 3.1}, {-0.3, 12, 3.5, 2.9}}   -- boyun: z, y, derinlik, en
+            for i = 1, 5 do local a, c = ch[i], ch[i + 1]; local dz, dy = c[1] - a[1], c[2] - a[2]; b(0, (a[2] + c[2]) / 2, (a[1] + c[1]) / 2, (a[4] + c[4]) / 2, math.sqrt(dz * dz + dy * dy) + 0.9, (a[3] + c[3]) / 2, g, RX(math.deg(math.atan2(dz, dy)))) end
+            b(0, 4.5, -1.2, 3.3, 4.2, 2, g, RX(16)); b(0, 3.3, -1.3, 3.8, 1.4, 2.4, g)   -- gogus
+            local R = RX(-34)
+            local function bas(u, v, a, h, l, c, x, r, n) local q = R * Vector3.new(x or 0, v, -u); b(q.X, 12 + q.Y, -0.5 + q.Z, a, h, l, c, r and R * r or R, n) end   -- u: alindan burna, v: basa dik
+            bas(0.2, 0, 2.9, 3.6, 3, g); bas(1.9, -0.15, 2.6, 3, 2.4, g); bas(3.6, -0.25, 2.2, 2.4, 2.2, g); bas(5.2, -0.3, 2, 2.1, 1.9, g); bas(6.2, -0.35, 1.7, 1.7, 0.5, d)
+            bas(0.6, -1.3, 2.5, 1.9, 2.6, g, 0, RX(20)); bas(5, -0.95, 2.1, 0.2, 2, d); bas(2.7, 1.25, 1.3, 0.35, 4.6, m); bas(4, -0.2, 2.45, 2.6, 0.45, m); bas(1, -0.3, 3.1, 3.5, 0.4, m)
+            for _, s in ipairs({1, -1}) do
+                bas(1.95, 0.55, 0.3, 0.55, 0.8, p, s * 1.3, nil, NE); bas(1.9, 1, 0.5, 0.35, 1.4, g, s * 1.25); bas(5.75, 0.2, 0.3, 0.4, 0.5, d, s * 0.95); bas(2.5, -0.9, 0.3, 0.32, 3, m, s * 1.25)
+                local e = RZ(s * -8) * RX(-10); b(s * 0.92, 14.45, 0.45, 1, 2.1, 1, g, e); b(s * 1.1, 15.7, 0.75, 0.6, 1.2, 0.6, g, e); b(s * 0.98, 14.7, 0, 0.5, 1.3, 0.3, d, e)
+            end
+            for i, e in ipairs({{14.5, 1, -38}, {13.3, 1.95, -52}, {11.9, 2.65, -64}, {10.3, 3.1, -76}, {8.6, 3.45, -88}, {6.9, 3.6, -96}, {5.3, 3.3, -106}}) do b(0, e[1], e[2], 1.36 - 0.06 * i, 1, 2.3, i % 2 == 1 and m or d, RX(-e[3] - 90)) end   -- yele
+            b(0, 14.4, -0.9, 1, 1.5, 0.8, m, RX(30)); b(0, 4.7, -2.2, 1.25, 1.25, 0.5, p, RX(16) * RZ(45), NE)
         elseif t == 3 then
-            o8(0.8, 6.4, 1.5, d); o8(1.9, 5.2, 0.8, m); o8(4.2, 3.6, 4, g); o8(7.6, 2.8, 3, g); o8(9.4, 4.6, 0.8, m); o8(11.6, 3.8, 3.6, g); o8(13.9, 2.7, 1.6, g); o8(15.2, 1.5, 1.2, g); b(0, 16.4, 0, 1.3, 1.3, 1.3, p, RX(45) * RZ(45), NE); b(0.9, 12.6, -1.5, 0.6, 3.6, 1.6, d, RZ(-32)); b(0, 6, -2, 1.1, 2.6, 0.4, m, RZ(45))
+            kaide(6.8); kat({{3.6, 3.6, 1.2}, {4.8, 3.1, 1.4}, {6.2, 2.7, 1.6}, {7.7, 2.4, 1.6}, {8.7, 3.6, 0.45, m}, {9.15, 4.7, 0.5}, {9.6, 3.8, 0.4, m}})
+            local dm = {{10.15, 2.7, 0.7}, {10.85, 3.6, 0.75}, {11.6, 4.2, 0.8}, {12.4, 4.4, 0.85}, {13.2, 4.1, 0.8}, {13.95, 3.5, 0.75}, {14.65, 2.7, 0.7}, {15.3, 1.8, 0.65}}; kat(dm)
+            for i = 4, 7 do local e = dm[i]; b(0.25 + (e[1] - 12.4) * 0.42, e[1], 0, 0.42, e[3] + 0.12, e[2] + 0.12, d, RZ(-24)) end   -- baslik yarigi
+            o8(15.75, 1.7, 0.3, m); b(0, 16.6, 0, 1.05, 1.05, 1.05, p, RX(45) * RZ(45), NE); b(-0.75, 12.1, -2.16, 0.4, 1.8, 0.2, m); b(-0.75, 12.4, -2.18, 1.1, 0.4, 0.2, m)
+            for i = 0, 3 do local v = RY(i * 90 + 45) * Vector3.new(0, 0, 1.35); b(v.X, 6.1, v.Z, 0.45, 4.2, 0.45, m, RY(i * 90 + 45)) end
+        elseif t == 4 then
+            kaide(7); kat({{4, 5, 1.8}, {6.2, 4.5, 2.6}, {8.6, 4.3, 2.2}, {5.05, 4.95, 0.3, d}, {7.5, 4.65, 0.3, d}, {9.9, 5, 0.5, m}, {10.7, 5.9, 1.2}, {11.45, 6.1, 0.35, m}, {11.7, 4.2, 0.25, d}})
+            for i = 0, 7 do local v = RY(i * 45) * Vector3.new(0, 0, 2.45); b(v.X, 12.4, v.Z, 1.35, 1.7, 1, i % 2 == 0 and g or d, RY(i * 45)) end
+            b(0, 4, -2.45, 1.7, 2.4, 0.3, d); b(0, 5.3, -2.4, 1.1, 0.5, 0.3, d)
+            for i = 0, 3 do local v = RY(i * 90) * Vector3.new(0, 0, 2.2); b(v.X, 8.6, v.Z, 0.55, 1.4, 0.3, p, RY(i * 90), NE) end
         elseif t == 5 then
-            o8(0.9, 7, 1.7, d); o8(2.1, 5.8, 0.9, m); o8(4.6, 4.2, 4.2, g); o8(8.4, 3.2, 3.6, g); o8(10.6, 4.9, 0.8, m); o8(12.6, 3.7, 3.2, g); o8(14.6, 5, 0.9, m)
-            for i = 0, 7 do local v = RY(i * 45) * Vector3.new(0, 0, 2.2); b(v.X, 16, v.Z, 0.9, 2.6, 0.9, i % 2 == 0 and m or g, RY(i * 45) * RX(16)) end b(0, 17, 0, 1.9, 1.9, 1.9, p, RX(45) * RZ(45), NE); b(0, 13, -1.95, 2, 0.6, 0.4, p, nil, NE); b(0, 6.4, -2.3, 1.3, 1.3, 0.5, p, RZ(45), NE)
+            kaide(7.4); kat({{3.7, 4.2, 1.4}, {5.1, 3.6, 1.6}, {6.7, 3.1, 1.8}, {8.5, 2.8, 2}, {9.7, 4, 0.45, m}, {10.2, 5.2, 0.55}, {10.7, 4.2, 0.4, m}, {11.5, 3.2, 1.4}, {12.7, 3.9, 1.2}, {13.8, 4.7, 1}, {14.4, 4.9, 0.35, m}})
+            for i = 0, 7 do local v = RY(i * 45) * Vector3.new(0, 0, 2.15); b(v.X * 1.05, 15.3, v.Z * 1.05, 0.95, 1.9, 0.7, g, RY(i * 45) * RX(16)); b(v.X * 1.22, 16.4, v.Z * 1.22, 0.65, 0.65, 0.65, m, RY(i * 45) * RX(45)) end
+            o8(15, 2.6, 1, d); o8(15.8, 1.8, 0.8, m); b(0, 16.9, 0, 1.3, 1.3, 1.3, p, RX(45) * RZ(45), NE); b(0, 12.7, -1.95, 0.9, 0.9, 0.3, p, RZ(45), NE)
         else
-            o8(0.9, 7.4, 1.8, d); o8(2.2, 6.2, 1, m); o8(5, 4.6, 4.8, g); o8(9.2, 3.6, 3.8, g); o8(11.6, 5.4, 0.9, m); o8(14, 4.2, 4, g); o8(16.4, 5.4, 1, m); o8(17.4, 4, 1.2, g); b(0, 20.2, 0, 1, 4.6, 1, m); b(0, 20.8, 0, 3.4, 1, 1, m); b(0, 20.8, 0, 1.3, 1.3, 1.3, p, RZ(45), NE)
-            for _, s in ipairs({1, -1}) do b(s * 0.9, 14.6, -2.2, 0.9, 0.5, 0.4, p, nil, NE); b(s * 2.7, 9, 0, 0.6, 5.6, 2.6, m, RZ(s * 8)) end b(0, 7.4, -2.5, 1.5, 3.4, 0.5, m); b(0, 8, -2.8, 0.6, 1.8, 0.3, p, nil, NE)
+            kaide(7.8); kat({{3.8, 4.6, 1.6}, {5.5, 4, 1.8}, {7.4, 3.5, 2}, {9.4, 3.2, 2}, {10.7, 4.4, 0.5, m}, {11.25, 5.7, 0.6}, {11.8, 4.6, 0.5, m}, {12.7, 3.7, 1.4}, {14, 4.3, 1.3}, {15.1, 5, 0.9}, {15.7, 5.2, 0.4, m}})
+            for i = 0, 3 do local v = RY(i * 90) * Vector3.new(0, 0, 1.75); b(v.X, 16.8, v.Z, 0.6, 2.2, 0.6, m, RY(i * 90) * RX(-26)); v = RY(i * 90 + 45) * Vector3.new(0, 0, 2.3); b(v.X, 16.3, v.Z, 0.9, 1, 0.6, g, RY(i * 90 + 45)) end
+            o8(16.6, 3, 1.6, d); o8(17.9, 1.7, 0.7, m); b(0, 19.9, 0, 0.8, 3.6, 0.7, m); b(0, 20.2, 0, 2.7, 0.8, 0.7, m); b(0, 20.2, 0, 1, 1, 1, p, RZ(45), NE); b(0, 14, -2.15, 0.9, 0.9, 0.3, p, RZ(45), NE)
         end
     end
     D.uretici.satranc = function(tohum)
@@ -243,9 +265,10 @@ do
         return {blocks = Y.b, har = Y.h, gir = {0, -19, 140}, oyun = P}
     end
     -- ===== OYUN: tasa dokun -> yesil kareler -> yesil karede dur (ya da turuncudaki tasa dokun). Tiklama yok: herkes icin ayni =====
-    local AY = {mod = 1}   -- 1 iki kisi, 2 bilgisayar kolay, 3 bilgisayar zor
+    local AY = {mod = 1, bz = false, dk = 0.6}   -- mod: 1 iki kisi, 2 bilgisayar kolay, 3 bilgisayar zor; bz: bilgisayar beyaz oynar; dk: tasi secme suresi (gitme iki kati)
     local FA = "SPRB_Satranc_ayar.json"
-    pcall(function() if isfile(FA) then local d = game:GetService("HttpService"):JSONDecode(readfile(FA)); if type(d) == "table" and (d.mod == 1 or d.mod == 2 or d.mod == 3) then AY.mod = d.mod end end end)
+    pcall(function() if isfile(FA) then local d = game:GetService("HttpService"):JSONDecode(readfile(FA)); if type(d) == "table" and (d.mod == 1 or d.mod == 2 or d.mod == 3) then AY.mod = d.mod; AY.bz = d.bz == true; if type(d.dk) == "number" then AY.dk = math.clamp(d.dk, 0.2, 2) end end end end)
+    local function kaydet() pcall(function() writefile(FA, game:GetService("HttpService"):JSONEncode({mod = AY.mod, bz = AY.bz, dk = AY.dk})) end) end
     D.oyunlar.Satranc = function(M, P, W, o)
         local G = D.temel(M, P, W, o); local KR = P.KR
         local S, say, gec, L, son, sec, dur, bit, dusunuyor = nil, nil, {}, nil, nil, nil, nil, nil, nil
@@ -308,7 +331,7 @@ do
         end
         G.geriAl = function()
             if dusunuyor or #gec == 0 or os.clock() < (G.mt or 0) then return end
-            local n = AY.mod > 1 and #gec >= 2 and S.w and 2 or 1
+            local n = AY.mod > 1 and #gec >= 2 and S.w ~= AY.bz and 2 or 1
             for _ = 1, n do
                 local e = table.remove(gec); if not e then break end
                 local k = MO.anahtar(S); say[k] = math.max(0, (say[k] or 1) - 1); MO.geri(S, e.m, e.g); local a, q, z = e.m[1], e.m[2], e.m[3]
@@ -325,7 +348,7 @@ do
         -- bir kare secildi (dokunarak)
         local function kare(p) if p.Y < -3 or p.Y > 26 or math.abs(p.X) >= 4 * KR or math.abs(p.Z) >= 4 * KR then return nil end; return (7 - math.floor(p.Z / KR + 4)) * 8 + math.floor(p.X / KR + 4) + 1 end
         G.kare = kare
-        local function insanSira() return AY.mod == 1 or S.w end   -- bilgisayar siyah oynar
+        local function insanSira() return AY.mod == 1 or S.w ~= AY.bz end   -- bilgisayarin sirasinda insan oynayamaz
         G.bas = function(s)
             if bit or dusunuyor or os.clock() < (G.mt or 0) or not insanSira() then return false end
             if sec then for _, m in ipairs(L) do if m[1] == sec and m[2] == s then hamle(m) return true end end end
@@ -338,7 +361,11 @@ do
             return false
         end
         G.durum = function() return {S = S, sec = sec, bit = bit, L = L, pid = pid, gec = gec, dus = dusunuyor, mod = AY.mod} end
-        G.modSec = function(m) AY.mod = m; pcall(function() writefile(FA, game:GetService("HttpService"):JSONEncode({mod = m})) end); G.yaz(({L_("2 ki\u{015F}i: s\u{0131}rayla oynay\u{0131}n", "2 players: take turns", "2 jugadores: por turnos"), L_("Bilgisayar KOLAY (siyah)", "Computer EASY (black)", "Ordenador F\u{00C1}CIL (negras)"), L_("Bilgisayar ZOR (siyah)", "Computer HARD (black)", "Ordenador DIF\u{00CD}CIL (negras)")})[m], 3) end
+        local function renkAd() return AY.bz and L_("beyaz", "white", "blancas") or L_("siyah", "black", "negras") end
+        G.modSec = function(m) AY.mod = m; kaydet(); G.yaz(m == 1 and L_("2 ki\u{015F}i: s\u{0131}rayla oynay\u{0131}n", "2 players: take turns", "2 jugadores: por turnos") or (m == 2 and L_("Bilgisayar KOLAY", "Computer EASY", "Ordenador F\u{00C1}CIL") or L_("Bilgisayar ZOR", "Computer HARD", "Ordenador DIF\u{00CD}CIL")) .. " (" .. renkAd() .. ")", 3) end
+        G.renkSec = function(bz) AY.bz = bz; sec = nil; boya(); kaydet(); G.yaz(bz and L_("Bilgisayar BEYAZ, sen S\u{0130}YAH oynuyorsun", "Computer is WHITE, you play BLACK", "Ordenador BLANCAS, t\u{00FA} NEGRAS") or L_("Bilgisayar S\u{0130}YAH, sen BEYAZ oynuyorsun", "Computer is BLACK, you play WHITE", "Ordenador NEGRAS, t\u{00FA} BLANCAS"), 3) end
+        G.sureSec = function(d) AY.dk = math.clamp(math.floor((AY.dk + d) * 10 + 0.5) / 10, 0.2, 2); kaydet() end
+        G.ayar = AY
         -- ---- durarak oynama + bilgisayar
         local izl = {}
         local DOK = {5.6, 6.4, 6.4, 6.4, 6.7, 6.9}   -- karakterin ortasi tasa dayaninca en fazla bu kadar uzakta (taban + govde payi)
@@ -358,13 +385,13 @@ do
                 elseif not z.ok and not bit and not dusunuyor and now > (G.mt or 0) and insanSira() then
                     local hed = false; if sec then for _, m in ipairs(L) do if m[1] == sec and m[2] == s then hed = true end end end
                     local t = S.b[s]; local bn = t ~= 0 and (t < 8) == S.w and s ~= sec
-                    if hed or bn then local lim = hed and 1.2 or sec and 1.2 or 0.6;   -- secili tas varken yanlislikla degismesin
+                    if hed or bn then local lim = (hed or sec) and AY.dk * 2 or AY.dk;   -- secili tas varken yanlislikla degismesin
                         z.t = math.max(z.t, G.mt or 0); local f = (now - z.t) / lim; if f > en then en = f; ek = hed and L_("Gidiyor", "Moving", "Moviendo") or L_("Se\u{00E7}iliyor", "Selecting", "Eligiendo") end; if f >= 1 then z.ok = true; G.bas(s) end end
                 end
             end
             for p in pairs(izl) do if not var[p] then izl[p] = nil end end
             G.cub = en > 0.05 and {math.min(1, en), ek} or nil
-            if AY.mod > 1 and not S.w and not bit and not dusunuyor and now > (G.mt or 0) + 0.3 then
+            if AY.mod > 1 and S.w == AY.bz and not bit and not dusunuyor and now > (G.mt or 0) + 0.3 then
                 dusunuyor = true; local no = G.no
                 task.spawn(function()
                     local K = {b = {unpack(S.b)}, w = S.w, c = S.c, ep = S.ep, h = S.h, ks = {S.ks[1], S.ks[2]}}; local t0, m, p, n = os.clock(), nil, nil, nil
@@ -374,7 +401,7 @@ do
                     end)
                     if not okk then log("SATRANC HATASI | " .. tostring(e)); m = L[1] end
                     local kl = (AY.mod == 2 and 0.8 or 1.2) - (os.clock() - t0); if kl > 0 then task.wait(kl) end
-                    dusunuyor = nil; if no ~= G.no or M.end_ or not m or S.w then return end
+                    dusunuyor = nil; if no ~= G.no or M.end_ or not m or AY.mod == 1 or S.w ~= AY.bz then return end
                     for _, x in ipairs(L) do if x[1] == m[1] and x[2] == m[2] then hamle(x) break end end
                     log(string.format("SATRANC | bilgisayar %d konum bakti, %.1f sn", n or 0, os.clock() - t0))
                 end)
@@ -383,15 +410,21 @@ do
         G.kare_ = G.kare
         G.kare = function(now, dt) G.ucKare(dt) end
         -- ---- pencere
-        local w = Instance.new("Frame", gui); w.Name = "SPRB_Satranc"; w.Size = UDim2.new(0, 320, 0, 96); w.Position = UDim2.new(0.5, -160, 0, 8); w.BackgroundColor3 = Color3.fromRGB(24, 22, 30); w.BackgroundTransparency = 0.08; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 10))
+        local w = Instance.new("Frame", gui); w.Name = "SPRB_Satranc"; w.Size = UDim2.new(0, 320, 0, 126); w.Position = UDim2.new(0.5, -160, 0, 8); w.BackgroundColor3 = Color3.fromRGB(24, 22, 30); w.BackgroundTransparency = 0.08; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 10))
         local function yz(y, h, sz, c) local t = Instance.new("TextLabel", w); t.BackgroundTransparency = 1; t.Position = UDim2.new(0, 12, 0, y); t.Size = UDim2.new(1, -24, 0, h); t.Font = Enum.Font.GothamBold; t.TextSize = sz; t.TextColor3 = c; t.TextXAlignment = Enum.TextXAlignment.Left; t.TextTruncate = Enum.TextTruncate.AtEnd; t.Text = "" return t end
         local a, b = yz(7, 20, 15, Color3.new(1, 1, 1)), yz(28, 18, 11, Color3.fromRGB(230, 205, 130))
         local ck = Instance.new("Frame", w); ck.Position = UDim2.new(0, 12, 0, 49); ck.Size = UDim2.new(1, -24, 0, 6); ck.BackgroundColor3 = Color3.fromRGB(50, 46, 60); ck.BorderSizePixel = 0; corner(ck, UDim.new(0, 3)); local cf = Instance.new("Frame", ck); cf.Size = UDim2.new(0, 0, 1, 0); cf.BackgroundColor3 = Color3.fromRGB(70, 230, 120); cf.BorderSizePixel = 0; corner(cf, UDim.new(0, 3))
-        local function dg(x, wd, c, fn) local t = Instance.new("TextButton", w); t.Position = UDim2.new(x, 0, 0, 62); t.Size = UDim2.new(wd, 0, 0, 26); t.BackgroundColor3 = c; t.BorderSizePixel = 0; t.Font = Enum.Font.GothamBold; t.TextSize = 11; t.TextColor3 = Color3.new(1, 1, 1); t.Text = ""; corner(t, UDim.new(0, 6)); t.MouseButton1Click:Connect(fn) return t end
+        local function dg(x, wd, c, fn, y) local t = Instance.new("TextButton", w); t.Position = UDim2.new(x, 0, 0, y or 62); t.Size = UDim2.new(wd, 0, 0, 26); t.BackgroundColor3 = c; t.BorderSizePixel = 0; t.Font = Enum.Font.GothamBold; t.TextSize = 11; t.TextColor3 = Color3.new(1, 1, 1); t.Text = ""; corner(t, UDim.new(0, 6)); t.MouseButton1Click:Connect(fn) return t end
         local d1 = dg(0.03, 0.29, Color3.fromRGB(45, 120, 70), function() if #gec == 0 or bit or (G.em and os.clock() < G.em) then G.em = nil; G.yeni() else G.em = os.clock() + 3 end end)
         local d2 = dg(0.34, 0.24, Color3.fromRGB(70, 74, 96), function() G.geriAl() end)
         local d3 = dg(0.60, 0.37, Color3.fromRGB(80, 60, 130), function() if not dusunuyor then G.modSec(AY.mod % 3 + 1) end end)
+        local d4 = dg(0.03, 0.44, Color3.fromRGB(80, 60, 130), function() if not dusunuyor then G.renkSec(not AY.bz) end end, 92)
+        local dl = yz(92, 26, 11, Color3.fromRGB(225, 225, 235)); dl.Position = UDim2.new(0.49, 0, 0, 92); dl.Size = UDim2.new(0.27, 0, 0, 26)
+        local d5, d6 = dg(0.77, 0.09, Color3.fromRGB(70, 74, 96), function() G.sureSec(-0.1) end, 92), dg(0.88, 0.09, Color3.fromRGB(70, 74, 96), function() G.sureSec(0.1) end, 92)
+        d5.Text = "-"; d6.Text = "+"; d5.TextSize = 16; d6.TextSize = 16
         G.ciz = function(now)
+            d4.Visible = AY.mod > 1; d4.Text = AY.bz and L_("B\u{0130}LG\u{0130}SAYAR: BEYAZ", "COMPUTER: WHITE", "PC: BLANCAS") or L_("B\u{0130}LG\u{0130}SAYAR: S\u{0130}YAH", "COMPUTER: BLACK", "PC: NEGRAS")
+            dl.Text = L_("Dokunma: ", "Touch: ", "Toque: ") .. string.format("%.1f", AY.dk) .. L_(" sn", " s", " s")
             if not S then return end
             a.Text = bit and (G.sonuc or "") or dusunuyor and L_("Bilgisayar d\u{00FC}\u{015F}\u{00FC}n\u{00FC}yor...", "Computer is thinking...", "El ordenador piensa...") or (S.w and L_("S\u{0131}ra BEYAZDA", "WHITE to move", "Juegan BLANCAS") or L_("S\u{0131}ra S\u{0130}YAHTA", "BLACK to move", "Juegan NEGRAS")) .. (L and MO.sahta(S, S.w) and L_("  -  \u{015E}AH!", "  -  CHECK!", "  -  \u{00A1}JAQUE!") or "")
             a.TextColor3 = bit and Color3.fromRGB(255, 210, 80) or Color3.new(1, 1, 1)
