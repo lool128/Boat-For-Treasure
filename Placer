@@ -1997,7 +1997,9 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
     ek(job)
     local adn = {}
     for i, j in ipairs(queue) do if uygun(j) then local v = j.newSize and GENV.SPRB_IsReg(j.name) and hc(j) or 0; if v <= (tonumber(ownedOf(j.name)) or 0) * 0.02 then v = 0 end; adn[#adn + 1] = {j, i, not GENV.SPRB_IsReg(j.name) and 1 or 0, v} end end
-    table.sort(adn, function(a, b) if a[3] ~= b[3] then return a[3] > b[3] end if a[1]._on ~= b[1]._on then return a[1]._on > b[1]._on end if a[4] ~= b[4] then return a[4] > b[4] end return a[2] < b[2] end)   -- once adedi az esyalar
+    local function inc(j) local z = j.newSize or (GENV.SPRB_IsReg(j.name) and Vector3.new(2, 2, 2)); if not z then return false end local v = z.X * z.Y * z.Z; return v < 12 or (v < 40 and math.min(z.X, z.Y, z.Z) < 1) end
+    local ji = inc(job); for _, e in ipairs(adn) do e[5] = (e[1]._on or 0) >= 1000 and 2 or inc(e[1]) == ji and 1 or 0 end
+    table.sort(adn, function(a, b) if a[3] ~= b[3] then return a[3] > b[3] end if a[5] ~= b[5] then return a[5] > b[5] end if a[1]._on ~= b[1]._on then return a[1]._on > b[1]._on end if a[4] ~= b[4] then return a[4] > b[4] end return a[2] < b[2] end)   -- once adedi az esyalar
     for _, e in ipairs(adn) do if #list >= bn then break end ek(e[1]) end
     agB = false; if #list < bn * 0.5 then for _, e in ipairs(adn) do if #list >= bn then break end if not al[e[1]] then ek(e[1]) end end end
     if GENV.SPRB_PMIN and #list < GENV.SPRB_PMIN then for _, j in ipairs(list) do j._agk = nil end if geri then geri() end st._sn = nil return nil end   -- az cikti: onceki tur bitsin
@@ -3057,7 +3059,7 @@ GENV.SPRB_Batch = function(jobs, P)
                 local c = cekilen(l)
                 if #c == 0 then break end
                 if #c < az then az = #c; azT = os.clock() end
-                if sahne and P and GENV.SPRB_BOSB ~= false then
+                if sahne and P and GENV.SPRB_BOSB == true then
                     local kanit = (GENV.SPRB_BOSN or 0) >= 2
                     if (kanit and os.clock() - t1 > 0.9 and os.clock() - azT > 0.35) or (yin and os.clock() - yin > 0.6 and os.clock() - azT > 0.9) then
                         for _, j in ipairs(c) do j._tk = true end; TKN = TKN + 1
@@ -3102,7 +3104,7 @@ GENV.SPRB_Batch = function(jobs, P)
         end
         local function izinGrup(l)
             local TB = GENV.SPRB_IZTUR
-            for _, j in ipairs(l) do j._ph = 1; j._tk = nil; j._lt = nil; j._iq = nil; j._t2 = nil; j._oz = nil; j._rq = 0; j._bt = nil; local z = j.pp.Size; j._hf = z.X * z.Y * z.Z < 12; j._ys = math.min(z.X, z.Y, z.Z) < 1 and z.X * z.Y * z.Z < 40; j._ky = string.format("%s %.1f/%.1f/%.1f", j.name, z.X, z.Y, z.Z) end
+            for _, j in ipairs(l) do j._ph = 1; j._tk = nil; j._lt = nil; j._iq = nil; j._t2 = nil; j._oz = nil; j._sup = nil; j._rq = 0; j._bt = nil; local z = j.pp.Size; j._hf = z.X * z.Y * z.Z < 12; j._ys = math.min(z.X, z.Y, z.Z) < 1 and z.X * z.Y * z.Z < 40; j._ky = string.format("%s %.1f/%.1f/%.1f", j.name, z.X, z.Y, z.Z) end
             ensure("PropertiesTool")
             for s0 = 1, #l, 50 do
                 local pk = {}; for k = s0, math.min(s0 + 49, #l) do pk[#pk + 1] = l[k] end
@@ -3122,18 +3124,18 @@ GENV.SPRB_Batch = function(jobs, P)
                         local e, cek = now - j._iq, j._lt and now - j._lt < 0.3
                         if not j._oz then local ok, o = pcall(function() return isnetworkowner(j.pp.AssemblyRootPart or j.pp) end); if ok and o then j._oz = now end end
                         local git = false
-                        if not cek then git = (j._oz ~= nil and now - j._oz >= 0.15 and e >= 0.35) or (e >= 0.95 and (j._hf or not j._lt or now - j._lt >= 0.5))
-                        elseif j._hf and (TB[j._ky] or 0) >= 0 and e >= 0.6 then git = true; j._tk = true   -- ince blok izni gosterilmese de oturuyor (oyunda olculdu); duserse o tur uzun bekler
-                        elseif j._hf and e > 2.2 then git = true; j._tk = true   -- sadece hafif blok: agir blok izin gelmeden atilmaz
-                        elseif e > 2.2 and j._dv and j._dv.Magnitude < 3 and (j._ys or (j._oz ~= nil and now - j._oz >= 1.5)) then git = true; IZT.yas = (IZT.yas or 0) + 1
+                        if not cek then git = (j._oz ~= nil and now - j._oz >= 0.15 and e >= 0.35) or (e >= 1.2 and (not j._lt or now - j._lt >= 0.5))
+                        elseif j._oz ~= nil and now - j._oz >= 1.5 and e > 2.2 and j._dv and j._dv.Magnitude < 3 then git = true; IZT.yas = (IZT.yas or 0) + 1
+                        elseif (j._hf or j._ys) and e >= 4.6 and not DN() then git = true; IZT.uz = (IZT.uz or 0) + 1   -- eski yontemin suresi: bu sureyle 6966 blokta 0 kayip olculdu
                         elseif e > 7 and not DN() then dd[#dd + 1] = j
-                        elseif e > 2.8 and j._rq == 1 then j._rq = 2; rq[#rq + 1] = j
+                        elseif e > 2.9 and j._rq == 1 then j._rq = 2; rq[#rq + 1] = j
                         elseif e > 1.3 and j._rq == 0 then j._rq = 1; rq[#rq + 1] = j end
-                        if git and izCC.ok then j._ph = 2; j._t2 = now; j._lt = nil; IZT.git[#IZT.git + 1] = e; w1 = math.max(w1, e)
+                        if git and izCC.ok then j._ph = 2; j._t2 = now; j._lt = nil; if not j._oz then j._sup = true; if j._rq == 0 then j._rq = 1; rq[#rq + 1] = j end end   -- izni gorulmeyen: izin bir kez daha istenir, hedefte iki kat bekler
+                            IZT.git[#IZT.git + 1] = e; w1 = math.max(w1, e)
                             if j._oz then IZT.gor[#IZT.gor + 1] = j._oz - j._iq else IZT.yok = IZT.yok + 1; IZT.yokAd[j._ky] = (IZT.yokAd[j._ky] or 0) + 1 end end
                     elseif j._ph == 2 then
                         local e, cek = now - j._t2, j._lt and now - j._lt < 0.5
-                        if e >= 0.6 and not cek then hz[#hz + 1] = j; w2 = math.max(w2, e)
+                        if e >= (j._sup and 1.2 or 0.6) and not cek then hz[#hz + 1] = j; w2 = math.max(w2, e)
                         elseif cek and e > 5 and not DN() then dd[#dd + 1] = j
                         elseif cek and e > 1.3 and j._rq < 3 then j._rq = 3; rq[#rq + 1] = j end
                     end
@@ -3222,7 +3224,7 @@ GENV.SPRB_Batch = function(jobs, P)
         if izCC then
             local function oz(t) table.sort(t); if #t == 0 then return "-" end return string.format("ilk %.2f, yarisi %.2f, hepsi %.2f", t[1], t[math.ceil(#t / 2)], t[#t]) end
             local ad = {}; for k, v in pairs(IZT.yokAd) do ad[#ad + 1] = v .. " " .. k end
-            local r = string.format("izin geldi: %s sn (%d blok) | izni hic gorunmeyen %d%s | atildi: %s sn | %d parti, tekrar istek %d", oz(IZT.gor), #IZT.gor, IZT.yok, #ad > 0 and " (" .. table.concat(ad, ", ", 1, math.min(3, #ad)) .. ")" or "", oz(IZT.git), IZT.dal, IZT.tek) .. (IZT.yas and string.format(" | cekilirken gonderilen %d", IZT.yas) or "")
+            local r = string.format("izin geldi: %s sn (%d blok) | izni hic gorunmeyen %d%s | atildi: %s sn | %d parti, tekrar istek %d", oz(IZT.gor), #IZT.gor, IZT.yok, #ad > 0 and " (" .. table.concat(ad, ", ", 1, math.min(3, #ad)) .. ")" or "", oz(IZT.git), IZT.dal, IZT.tek) .. (IZT.yas and string.format(" | cekilirken gonderilen %d", IZT.yas) or "") .. (IZT.uz and string.format(" | uzun beklenen %d", IZT.uz) or "")
             log("  IZIN | " .. r)
             if nLate > math.max(3, #live * 0.05) and not DN(t0) then local q = live[1] and live[1]._recSt; if q then q._izy = 4 end; GENV.SPRB_IZIN = nil; log("  IZIN | " .. nLate .. " blok dustu: 4 tur eski bekleme") end
         end
