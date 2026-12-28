@@ -1,4 +1,4 @@
--- SPRB_Luna surum=1 api=1
+-- SPRB_Luna surum=2 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -191,12 +191,12 @@ do
     end
     -- ===== DEV LUNAPARK OYUNU: aletler kendi saatiyle calisir, 3 dokunma oyunu, havai fisek =====
     D.oyunlar.Luna = function(M, P, W, o)
-        local G = sahneOyun(M, P, W, o); local sa = 0; local RA = rayKur(); local ic, l1, l2, ck = {}, nil, nil, nil; local R0 = {}
+        local G = sahneOyun(M, P, W, o); local sa = 0; local sg, ZM = 0, P.zaman or 1; local RA = rayKur(); local ic, l1, l2, ck = {}, nil, nil, nil; local R0 = {}
         for j = 1, 5 do R0[j] = RA.cf(RA.ist - (j - 1) * 9.4) end
         local cfn, ang = CFrame.new, function(a, b, c) return CFrame.Angles(math.rad(a or 0), math.rad(b or 0), math.rad(c or 0)) end
         local function ev(ad) local p = P.rest[P.m[ad]]; return cfn(p[1], p[2], p[3]) end
         local function koy(ad, cf) local k = P.m[ad]; local it = G.by[k]; if it then G.uc[k] = nil; it.wc = W * cf end end
-        local UZAK = cfn(0, 4000, 0); local SON = {60, 60, 80}
+        local UZAK = cfn(0, 4000 / (P.olcek or 1), 0); local SON = {60, 60, 80}
         local function don(p, a, r) return cfn(p.x + sin(a) * r, 0, p.z + cos(a) * r) end
         local function yumus(t) t = math.clamp(t, 0, 1); return t * t * (3 - 2 * t) end
         -- ---- aletlerin yeri: hepsi sa (saat) ile bulunur
@@ -211,42 +211,42 @@ do
         local function yak(x, z, r, y1) for _, e in ipairs(ic) do if (e.v.X - x) ^ 2 + (e.v.Z - z) ^ 2 < r * r and (not y1 or e.v.Y < y1) then return e end end end
         local function kostebek(dt)
             local var = false; for _, e in ipairs(ic) do if abs(e.v.X) < 17 and abs(e.v.Z + 138) < 17 and e.v.Y > 5 and e.v.Y < 20 then var = true end end
-            if KS.f == 0 then if var and sa > KS.t then KS = {f = 1, t = sa + 3, sk = {}, yk = {}, n = 0, son = 0}; boyaL(P.kosi, 0, SON); G.yaz(L_("K\u{00D6}STEBEK! \u{00C7}\u{0131}kana dokun, 30 saniye", "WHACK-A-MOLE! Touch the moles, 30 seconds", "\u{00A1}TOPOS! T\u{00F3}calos, 30 segundos"), 3) end
-            elseif KS.f == 1 then if sa > KS.t then KS.f = 2; KS.t = sa + 30 end
-            else local kal = KS.t - sa
-                if kal > 0 and sa > KS.son then KS.son = sa + (kal > 15 and 0.95 or 0.6); local i = math.random(9); if not KS.yk[i] then KS.yk[i] = {sa, kal > 15 and 1.25 or 0.85} end end
-                for i, e in pairs(KS.yk) do local h = P.kos[i]; if e[3] then if sa > e[3] then KS.yk[i] = nil end elseif sa - e[1] > e[2] then KS.yk[i] = nil
-                    elseif sa - e[1] > 0.12 then local q = yak(h.x, h.z, 3.9, 18); if q then e[3] = sa + 0.25; KS.n = KS.n + 1; KS.sk[q.q.p.Name] = (KS.sk[q.q.p.Name] or 0) + 1; boyaL(P.kosi, KS.n, {90, 255, 120}) end end end
-                if kal <= 0 then local b, n = enCok(KS.sk); G.yaz(L_("K\u{00F6}stebek bitti: ", "Moles hit: ", "Topos: ") .. KS.n .. (b and ("  |  " .. b .. " " .. n) or ""), 7); log("LUNA | kostebek " .. KS.n); KS = {f = 0, t = sa + 7, sk = {}, yk = {}} end end
+            if KS.f == 0 then if var and sg > KS.t then KS = {f = 1, t = sg + 3, sk = {}, yk = {}, n = 0, son = 0}; boyaL(P.kosi, 0, SON); G.yaz(L_("K\u{00D6}STEBEK! \u{00C7}\u{0131}kana dokun, 30 saniye", "WHACK-A-MOLE! Touch the moles, 30 seconds", "\u{00A1}TOPOS! T\u{00F3}calos, 30 segundos"), 3) end
+            elseif KS.f == 1 then if sg > KS.t then KS.f = 2; KS.t = sg + 30 end
+            else local kal = KS.t - sg
+                if kal > 0 and sg > KS.son then KS.son = sg + (kal > 15 and 0.95 or 0.6); local i = math.random(9); if not KS.yk[i] then KS.yk[i] = {sg, kal > 15 and 1.25 or 0.85} end end
+                for i, e in pairs(KS.yk) do local h = P.kos[i]; if e[3] then if sg > e[3] then KS.yk[i] = nil end elseif sg - e[1] > e[2] then KS.yk[i] = nil
+                    elseif sg - e[1] > 0.12 then local q = yak(h.x, h.z, 3.9, 18); if q then e[3] = sg + 0.25; KS.n = KS.n + 1; KS.sk[q.q.p.Name] = (KS.sk[q.q.p.Name] or 0) + 1; boyaL(P.kosi, KS.n, {90, 255, 120}) end end end
+                if kal <= 0 then local b, n = enCok(KS.sk); G.yaz(L_("K\u{00F6}stebek bitti: ", "Moles hit: ", "Topos: ") .. KS.n .. (b and ("  |  " .. b .. " " .. n) or ""), 7); log("LUNA | kostebek " .. KS.n); KS = {f = 0, t = sg + 7, sk = {}, yk = {}} end end
         end
         local function guc()
             local p = P.guc; local e = yak(p.x, p.z + 2, 5.4)
-            if GC.uc then if sa > GC.uc + 3.4 then GC.uc = nil; boyaL(p.l, 0, SON); GC.kim = nil end return end
-            if e and e.v.Y < 9.4 then if not GC.kim then GC.kim = e.q.p; GC.t = sa; G.yaz(L_("\u{0130}bre tepedeyken Z\u{0130}\u{00C7}LA!", "JUMP when the slider is at the top!", "\u{00A1}SALTA cuando est\u{00E9} arriba!"), 4) end
-            elseif e and GC.kim and sa - GC.t > 0.6 then local g = 0.5 - 0.5 * cos((sa - GC.t) * 3.6); local n = max(1, min(12, floor(1 + g * 11.6))); GC.uc = sa; GC.n = n; G.yaz(e.q.p.Name .. ": " .. n .. "/12" .. (n == 12 and L_("  \u{0130}NANILMAZ G\u{00DC}\u{00C7}!", "  INCREDIBLE!", "  \u{00A1}INCRE\u{00CD}BLE!") or n > 7 and L_("  \u{00C7}ok iyi", "  Great", "  Muy bien") or ""), 4); log("LUNA | guc " .. n); boyaL(p.l, n, n == 12 and {255, 220, 60} or n > 7 and {90, 255, 120} or {255, 120, 60}); if n == 12 then G.fz = sa end
+            if GC.uc then if sg > GC.uc + 3.4 then GC.uc = nil; boyaL(p.l, 0, SON); GC.kim = nil end return end
+            if e and e.v.Y < 9.4 then if not GC.kim then GC.kim = e.q.p; GC.t = sg; G.yaz(L_("\u{0130}bre tepedeyken Z\u{0130}\u{00C7}LA!", "JUMP when the slider is at the top!", "\u{00A1}SALTA cuando est\u{00E9} arriba!"), 4) end
+            elseif e and GC.kim and sg - GC.t > 0.6 then local g = 0.5 - 0.5 * cos((sg - GC.t) * 3.6); local n = max(1, min(12, floor(1 + g * 11.6))); GC.uc = sg; GC.n = n; G.yaz(e.q.p.Name .. ": " .. n .. "/12" .. (n == 12 and L_("  \u{0130}NANILMAZ G\u{00DC}\u{00C7}!", "  INCREDIBLE!", "  \u{00A1}INCRE\u{00CD}BLE!") or n > 7 and L_("  \u{00C7}ok iyi", "  Great", "  Muy bien") or ""), 4); log("LUNA | guc " .. n); boyaL(p.l, n, n == 12 and {255, 220, 60} or n > 7 and {90, 255, 120} or {255, 120, 60}); if n == 12 then G.fz = sa end
             elseif not e then GC.kim = nil end
         end
         local function parla(i, ac) local b = P.ren.b[i]; G.boya({b.i}, b.c, not ac and 0.35 or nil) end
         local function renk()
             local p = P.ren
-            if RS.f == 0 then if sa > (RS.t or 0) and yak(p.x, p.z, 4) then RS = {f = 1, l = {math.random(4)}, i = 0, t = sa + 1.4}; boyaL(p.l, 0, SON); G.boya({p.o}, {255, 220, 80}); G.yaz(L_("RENK SIRASI: izle, sonra ayn\u{0131} s\u{0131}rayla bas", "COLOR ORDER: watch, then step in the same order", "ORDEN DE COLORES: mira y repite"), 4) end
+            if RS.f == 0 then if sg > (RS.t or 0) and yak(p.x, p.z, 4) then RS = {f = 1, l = {math.random(4)}, i = 0, t = sg + 1.4}; boyaL(p.l, 0, SON); G.boya({p.o}, {255, 220, 80}); G.yaz(L_("RENK SIRASI: izle, sonra ayn\u{0131} s\u{0131}rayla bas", "COLOR ORDER: watch, then step in the same order", "ORDEN DE COLORES: mira y repite"), 4) end
             elseif RS.f == 1 then   -- goster
-                if sa > RS.t then if RS.ac then parla(RS.ac, false); RS.ac = nil; RS.t = sa + 0.42 elseif RS.i < #RS.l then RS.i = RS.i + 1; RS.ac = RS.l[RS.i]; parla(RS.ac, true); RS.t = sa + 0.75 else RS.f = 2; RS.i = 1; RS.t = sa + 14; RS.us = {}; for _, e in ipairs(ic) do for i, b in ipairs(p.b) do if (e.v.X - b.x) ^ 2 + (e.v.Z - b.z) ^ 2 < 33 then RS.us[e.q.p] = i end end end; G.yaz(L_("S\u{0131}ra sizde!", "Your turn!", "\u{00A1}Te toca!"), 3) end end
-            else if RS.ac and sa > RS.at then parla(RS.ac, false); RS.ac = nil end
+                if sg > RS.t then if RS.ac then parla(RS.ac, false); RS.ac = nil; RS.t = sg + 0.42 elseif RS.i < #RS.l then RS.i = RS.i + 1; RS.ac = RS.l[RS.i]; parla(RS.ac, true); RS.t = sg + 0.75 else RS.f = 2; RS.i = 1; RS.t = sg + 14; RS.us = {}; for _, e in ipairs(ic) do for i, b in ipairs(p.b) do if (e.v.X - b.x) ^ 2 + (e.v.Z - b.z) ^ 2 < 33 then RS.us[e.q.p] = i end end end; G.yaz(L_("S\u{0131}ra sizde!", "Your turn!", "\u{00A1}Te toca!"), 3) end end
+            else if RS.ac and sg > RS.at then parla(RS.ac, false); RS.ac = nil end
                 for _, e in ipairs(ic) do local u = nil; for i, b in ipairs(p.b) do if (e.v.X - b.x) ^ 2 + (e.v.Z - b.z) ^ 2 < 33 and e.v.Y < 14 then u = i end end
-                    if u and RS.us[e.q.p] ~= u and RS.f == 2 then RS.us[e.q.p] = u; if RS.ac then parla(RS.ac, false) end; RS.ac = u; RS.at = sa + 0.5; parla(u, true)
-                        if u == RS.l[RS.i] then RS.i = RS.i + 1; RS.t = sa + 14; if RS.i > #RS.l then boyaL(p.l, #RS.l, {90, 255, 120}); if #RS.l >= 10 then G.yaz(L_("10 TUR! HAFIZA USTASI", "10 ROUNDS! MEMORY MASTER", "\u{00A1}10 RONDAS! MAESTRO"), 7); log("LUNA | renk 10"); G.fz = sa; RS.f = 3 else RS.l[#RS.l + 1] = math.random(4); RS.f = 4; RS.t = sa + 1.2 end end
+                    if u and RS.us[e.q.p] ~= u and RS.f == 2 then RS.us[e.q.p] = u; if RS.ac then parla(RS.ac, false) end; RS.ac = u; RS.at = sg + 0.5; parla(u, true)
+                        if u == RS.l[RS.i] then RS.i = RS.i + 1; RS.t = sg + 14; if RS.i > #RS.l then boyaL(p.l, #RS.l, {90, 255, 120}); if #RS.l >= 10 then G.yaz(L_("10 TUR! HAFIZA USTASI", "10 ROUNDS! MEMORY MASTER", "\u{00A1}10 RONDAS! MAESTRO"), 7); log("LUNA | renk 10"); G.fz = sa; RS.f = 3 else RS.l[#RS.l + 1] = math.random(4); RS.f = 4; RS.t = sg + 1.2 end end
                         else G.yaz(L_("Yanl\u{0131}\u{015F}! Tur: ", "Wrong! Round: ", "\u{00A1}Mal! Ronda: ") .. #RS.l, 5); log("LUNA | renk " .. #RS.l); RS.f = 3 end elseif not u then RS.us[e.q.p] = nil end end
-                if RS.f == 2 and sa > RS.t then RS.f = 3 end
-                if RS.f == 4 and sa > RS.t then if RS.ac then parla(RS.ac, false); RS.ac = nil end; RS.f = 1; RS.i = 0; RS.t = sa + 0.5 elseif RS.f == 3 then for i = 1, 4 do parla(i, false) end; G.boya({p.o}, SON); RS = {f = 0, l = {}, t = sa + 4} end end
+                if RS.f == 2 and sg > RS.t then RS.f = 3 end
+                if RS.f == 4 and sg > RS.t then if RS.ac then parla(RS.ac, false); RS.ac = nil end; RS.f = 1; RS.i = 0; RS.t = sg + 0.5 elseif RS.f == 3 then for i = 1, 4 do parla(i, false) end; G.boya({p.o}, SON); RS = {f = 0, l = {}, t = sg + 4} end end
         end
         -- ---- havai fisek
         local function fisek() for i = 1, 5 do task.delay((i - 1) * 0.55, function() if M.end_ then return end local e = ev("fis" .. i).Position; local h = 104 + (i * 37 % 40); local x = e.X + (i - 3) * 16; G.ucur(P.m["fis" .. i], cfn(x, h, e.Z), 1.2, 0, function() koy("fis" .. i, UZAK); local t0 = sa; G["p" .. i] = {t0, x, h, e.Z}; task.delay(1.7, function() G["p" .. i] = nil; koy("pat" .. i, UZAK); koy("fis" .. i, ev("fis" .. i)) end) end) end) end end
-        G.bastan = function() KS = {f = 0, t = 0, sk = {}, yk = {}}; GC = {}; if RS.f ~= 0 then for i = 1, 4 do parla(i, false) end end; RS = {f = 0, l = {}, t = 0}; boyaL(P.kosi, 0, SON); boyaL(P.guc.l, 0, SON); boyaL(P.ren.l, 0, SON); sa = 0; salA = 0; G.yaz(L_("Lunapark ba\u{015F}tan!", "Park restarted!", "\u{00A1}Parque reiniciado!"), 3) end
-        G.durum = function() return {sa = sa, KS = KS, GC = GC, RS = RS, tren = G.u, ic = #ic, dus = dus(sa), gemi = gemi(sa)} end
+        G.bastan = function() KS = {f = 0, t = 0, sk = {}, yk = {}}; GC = {}; if RS.f ~= 0 then for i = 1, 4 do parla(i, false) end end; RS = {f = 0, l = {}, t = 0}; boyaL(P.kosi, 0, SON); boyaL(P.guc.l, 0, SON); boyaL(P.ren.l, 0, SON); sa = 0; sg = 0; salA = 0; G.yaz(L_("Lunapark ba\u{015F}tan!", "Park restarted!", "\u{00A1}Parque reiniciado!"), 3) end
+        G.durum = function() return {sa = sa, sg = sg, KS = KS, GC = GC, RS = RS, tren = G.u, ic = #ic, dus = dus(sa), gemi = gemi(sa)} end
         G.kare = function(now, dt)
             if not G.il then G.il = true; for i = 1, 5 do koy("pat" .. i, UZAK) end end
-            if M.pau then return end; sa = sa + dt
+            if M.pau then return end; sa = sa + dt; sg = sg + dt / ZM
             dolA = dolA + W1 * dt; local d = P.dol; koy("dolap", cfn(d.x, d.y, d.z) * ang(0, 0, -dolA)); for i = 1, 12 do local g = math.rad((i - 1) * 30 + dolA); koy("kab" .. i, cfn(d.x + sin(g) * d.r, d.y + cos(g) * d.r, d.z) * ang(0, 0, 2.5 * sin(sa * 1.1 + i))) end
             local g = P.gemi; koy("gemi", cfn(g.x, g.y, g.z) * ang(0, 0, (gemi(sa)))); koy("dus", cfn(P.dus.x, 6.4 + dus(sa), P.dus.z))
             local a = P.atl; local t = sa * 18; koy("atl", cfn(a.x, 4.6, a.z) * ang(0, t, 0)); for i = 1, 8 do koy("at" .. i, don(a, math.rad((i - 1) * 45 + t), 18) * cfn(0, 11 + 1.8 * sin(sa * 2.2 + i * 1.6), 0) * ang(0, t, 0)) end
@@ -255,8 +255,8 @@ do
             local u = RA.yer(sa); G.u = u; for j = 1, 5 do G.poz(P.m["vag" .. j], RA.cf(u - (j - 1) * 9.4), R0[j]) end
             koy("yild", cfn(0, 30 + sin(sa * 1.5), 20) * ang(0, sa * 50, 0)); koy("ord", cfn(-60, 4 + 0.2 * sin(sa * 2), 88) * ang(0, sa * 14, 0))
             for i = 1, 3 do local e = ev("bal" .. i).Position; koy("bal" .. i, cfn(e.X + 14 * sin(sa * 0.13 + i * 2), e.Y + 5 * sin(sa * 0.4 + i), e.Z + 14 * cos(sa * 0.11 + i)) * ang(0, sa * 6, 0)) end
-            for i = 1, 9 do local e = KS.yk[i]; local h = P.kos[i]; local y = -1.4; if e then local z = sa - e[1]; y = e[3] and -1.4 + 7 * max(0, (e[3] - sa) / 0.25) * 0.6 or -1.4 + 9.6 * min(1, z / 0.14) * min(1, max(0, (e[2] - z) / 0.14)) end; koy("kos" .. i, cfn(h.x, 3 + y, h.z) * ang(0, 10 * sin(sa * 6 + i), 0)) end
-            local p = P.guc; local y = 0; if GC.uc then local z = sa - GC.uc; y = z < 0.5 and GC.n * 4 * yumus(z / 0.5) or z < 1.4 and GC.n * 4 or GC.n * 4 * (1 - yumus((z - 1.4) / 1.6)) elseif GC.kim then y = 22 * (0.5 - 0.5 * cos((sa - GC.t) * 3.6)) end; koy("puk", cfn(p.x, 7 + y, p.z - 5.8))
+            for i = 1, 9 do local e = KS.yk[i]; local h = P.kos[i]; local y = -1.4; if e then local z = sg - e[1]; y = e[3] and -1.4 + 7 * max(0, (e[3] - sg) / 0.25) * 0.6 or -1.4 + 9.6 * min(1, z / 0.14) * min(1, max(0, (e[2] - z) / 0.14)) end; koy("kos" .. i, cfn(h.x, 3 + y, h.z) * ang(0, 10 * sin(sg * 6 + i), 0)) end
+            local p = P.guc; local y = 0; if GC.uc then local z = sg - GC.uc; y = z < 0.5 and GC.n * 4 * yumus(z / 0.5) or z < 1.4 and GC.n * 4 or GC.n * 4 * (1 - yumus((z - 1.4) / 1.6)) elseif GC.kim then y = 22 * (0.5 - 0.5 * cos((sg - GC.t) * 3.6)) end; koy("puk", cfn(p.x, 7 + y, p.z - 5.8))
             for i = 1, 5 do local e = G["p" .. i]; if e then local z = sa - e[1]; koy("pat" .. i, cfn(e[2], e[3] - z * 4, e[4]) * ang(0, 20 * sin(z * 3), z * 90)) end end
             G.ucKare(dt)
         end
@@ -267,10 +267,44 @@ do
         end
         l1, l2, ck = G.pencere("Luna", L_("BA\u{015E}TAN", "RESTART", "DE NUEVO"), function() G.bastan() end)
         G.ciz = function(now) local _, k = RA.yer(sa); local tr = (sa % (RA.sure + RA.dur)); local kal = tr < RA.dur and RA.dur - tr or nil; local _, gd = gemi(sa); local _, dd = dus(sa)
-            l1.Text = KS.f == 2 and L_("K\u{00F6}stebek ", "Moles ", "Topos ") .. KS.n .. "  |  " .. math.ceil(KS.t - sa) .. L_(" sn", " s", " s") or RS.f ~= 0 and L_("Renk s\u{0131}ras\u{0131}, tur ", "Color order, round ", "Colores, ronda ") .. #RS.l or L_("DEV LUNAPARK", "GIANT AMUSEMENT PARK", "PARQUE GIGANTE")
-            ck.Size = UDim2.new(KS.f == 2 and max(0, (KS.t - sa) / 30) or RS.f ~= 0 and #RS.l / 10 or kal and kal / RA.dur or 0, 0, 1, 0)
-            l2.Text = now < (G.msgT or 0) and G.msg or kal and L_("Tren istasyonda, bin! ", "The train is boarding! ", "\u{00A1}Sube al tren! ") .. math.ceil(kal) or gd and L_("Korsan gemisi bekliyor ", "The pirate ship is boarding ", "El barco pirata espera ") .. math.ceil(gd) or dd and L_("D\u{00FC}\u{015F}\u{00FC}\u{015F} kulesi bekliyor ", "The drop tower is boarding ", "La torre espera ") .. math.ceil(dd) or L_("Oyunlar: k\u{00F6}stebek (\u{00E7}ad\u{0131}r), g\u{00FC}\u{00E7} kulesi, renk s\u{0131}ras\u{0131}", "Games: moles (tent), power tower, color order", "Juegos: topos (carpa), torre de fuerza, colores") end
+            l1.Text = KS.f == 2 and L_("K\u{00F6}stebek ", "Moles ", "Topos ") .. KS.n .. "  |  " .. math.ceil(KS.t - sg) .. L_(" sn", " s", " s") or RS.f ~= 0 and L_("Renk s\u{0131}ras\u{0131}, tur ", "Color order, round ", "Colores, ronda ") .. #RS.l or L_("DEV LUNAPARK", "GIANT AMUSEMENT PARK", "PARQUE GIGANTE")
+            ck.Size = UDim2.new(KS.f == 2 and max(0, (KS.t - sg) / 30) or RS.f ~= 0 and #RS.l / 10 or kal and kal / RA.dur or 0, 0, 1, 0)
+            l2.Text = now < (G.msgT or 0) and G.msg or kal and L_("Tren istasyonda, bin! ", "The train is boarding! ", "\u{00A1}Sube al tren! ") .. math.ceil(kal / ZM) or gd and L_("Korsan gemisi bekliyor ", "The pirate ship is boarding ", "El barco pirata espera ") .. math.ceil(gd / ZM) or dd and L_("D\u{00FC}\u{015F}\u{00FC}\u{015F} kulesi bekliyor ", "The drop tower is boarding ", "La torre espera ") .. math.ceil(dd / ZM) or L_("Oyunlar: k\u{00F6}stebek (\u{00E7}ad\u{0131}r), g\u{00FC}\u{00E7} kulesi, renk s\u{0131}ras\u{0131}", "Games: moles (tent), power tower, color order", "Juegos: topos (carpa), torre de fuerza, colores") end
         return G
+    end
+    -- ===== BOYLAR: ayni sahne k kat. Oyun kodu kendi olcusunde calisir; cevirme yalniz burada =====
+    do
+        local HB = {_k = 0.65, _d = 1.6}
+        local function buyut(r, k, z)
+            if k < 1 then   -- kucuk boy: goze gorunmeyecek kadar kucuk kalan sabit susler konmaz (blok numaralari P.esle ile cevrilir)
+                local l, m = {}, {}; for i, b in ipairs(r.blocks) do if b.k or math.max(b.s[1], b.s[2], b.s[3]) * k > (b.n == "NeonBlock" and 1.6 or 2.5) then l[#l + 1] = b; m[i] = #l end end
+                r.blocks = l; r.oyun.esle = m
+            end
+            for _, b in ipairs(r.blocks) do local c = b.lcf; c[1], c[2], c[3] = c[1] * k, c[2] * k, c[3] * k; for i = 1, 3 do b.s[i] = math.max(0.1, b.s[i] * k) end end
+            local n0 = #r.blocks; for i = 1, n0 do local b = r.blocks[i]; if not b.k then local j = b.s[1] >= b.s[2] and (b.s[1] >= b.s[3] and 1 or 3) or (b.s[2] >= b.s[3] and 2 or 3)
+                if b.s[j] > 150 then local n = math.ceil(b.s[j] / 110); local L = b.s[j] / n; local cf = CFrame.new(unpack(b.lcf)); local s0 = b.s
+                    for q = 0, n - 1 do local o = (q - (n - 1) / 2) * L; local c = cf * CFrame.new(j == 1 and o or 0, j == 2 and o or 0, j == 3 and o or 0); local s = {s0[1], s0[2], s0[3]}; s[j] = L
+                        if q == 0 then b.s = s; b.lcf = {c:GetComponents()} else r.blocks[#r.blocks + 1] = {n = b.n, s = s, c = b.c, cc = b.cc, tr = b.tr, lcf = {c:GetComponents()}} end end end end end
+            local function car(l, a, e) if l then for i = a, e do if l[i] then l[i] = l[i] * k end end end end
+            for _, h in ipairs(r.har) do h.p = {h.p[1] * k, h.p[2] * k, h.p[3] * k}; h.S = (h.S or 1) * k; car(h.e, 1, 3); car(h.v, 2, 7); car(h.z, 1, 6); if h.r then h.r = h.r * k end; if h.w then h.w = h.w * z end
+                if h.k then for _, q in ipairs(h.k) do q[1] = q[1] / z; car(q, 2, 4) end end end
+            if r.gir then r.gir = {r.gir[1] * k, r.gir[2] * k, r.gir[3] * k} end
+            r.oyun.olcek, r.oyun.zaman = k, z
+            return r
+        end
+        for _, ad in ipairs({"dev_lunapark"}) do local f = D.uretici[ad]; for son, k in pairs(HB) do D.uretici[ad .. son] = function(t, o) return buyut(f(t, o), k, k > 1 and 1 / k or 1) end end end
+        local oy = D.oyunlar.Luna
+        D.oyunlar.Luna = function(M, P, W, o)
+            local k = P.olcek; if not k or k == 1 then return oy(M, P, W, o) end
+            local Wi = W:Inverse(); local function cev(c, q) local L = Wi * c; return W * (CFrame.new(L.Position * q) * L.Rotation) end
+            local its = {}; for i, it in ipairs(M.its) do its[i] = setmetatable({}, {__index = function(_, a) local v = it[a]; if v and (a == "wc" or a == "A") then return cev(v, 1 / k) end return v end, __newindex = function(_, a, v) if v and a == "wc" then v = cev(v, k) end it[a] = v end}) end
+            -- oyuncu: ayaginin bastigi yer olceklenir, boyu ayni kalir
+            local function yer(p) local l = Wi * p; return W * Vector3.new(l.X / k, (l.Y - 3) / k + 3, l.Z / k) end
+            local M2 = setmetatable({}, {__index = function(_, a) if a == "its" then return its elseif a == "pp" then local l = {}; for i, q in ipairs(M.pp or {}) do l[i] = setmetatable({pos = yer(q.pos)}, {__index = q}) end return l end return M[a] end, __newindex = function(_, a, v) M[a] = v end})
+            local o2 = o; if P.esle and o.c then local c0 = o.c; o2 = setmetatable({c = setmetatable({}, {__index = function(_, b) local q = P.esle[b]; return q and c0[q] end})}, {__index = o}) end
+            local G = oy(M2, P, W, o2); local kare, z = G.kare, P.zaman or 1; G.kare = function(now, dt) return kare(now, dt * z) end
+            return G
+        end
     end
 end
 return true

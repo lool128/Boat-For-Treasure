@@ -1,4 +1,4 @@
--- SPRB_Gizli surum=3 api=1
+-- SPRB_Gizli surum=4 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -346,7 +346,7 @@ do
         local x = Instance.new("TextButton", w); x.Size = UDim2.new(0, 68, 0, 30); x.Position = UDim2.new(1, -76, 0, 10); x.BackgroundColor3 = Color3.fromRGB(96, 66, 150); x.BorderSizePixel = 0; x.Font = Enum.Font.GothamBold; x.TextSize = 11; x.TextColor3 = Color3.new(1, 1, 1); corner(x, UDim.new(0, 6)); x.MouseButton1Click:Connect(function() G.bastan() end)
         G.ciz = function(now)
             local kal, dr = G.balKal()
-            a.Text = L_("Ta\u{015F} ", "Stones ", "Piedras ") .. n .. "/7   |   " .. (dr and L_("Balina iskelede ", "Whale at the pier ", "Ballena en el muelle ") .. math.ceil(dr) or L_("Balina ", "Whale ", "Ballena ") .. math.ceil(kal)) .. L_(" sn", " s", " s")
+            a.Text = L_("Ta\u{015F} ", "Stones ", "Piedras ") .. n .. "/7   |   " .. (dr and L_("Balina iskelede ", "Whale at the pier ", "Ballena en el muelle ") .. math.ceil((dr) / (P.zaman or 1)) or L_("Balina ", "Whale ", "Ballena ") .. math.ceil((kal) / (P.zaman or 1))) .. L_(" sn", " s", " s")
             local ek = {}; for i = 1, 7 do if not yan[i] then ek[#ek + 1] = i end end
             b.Text = now < (G.msgT or 0) and G.msg or #ek > 0 and IP[ek[math.floor(now / 6) % #ek + 1]] or L_("Hepsini buldun!", "You found them all!", "\u{00A1}Las encontraste todas!")
             x.Text = L_("BA\u{015E}TAN", "RESTART", "DE NUEVO")
@@ -355,6 +355,41 @@ do
         G.son = function() pcall(function() w:Destroy() end) end
         G.yakala = function() end; G.temas = function() end
         return G
+    end
+    -- ZM
+    -- ===== BOYLAR: ayni sahne k kat. Oyun kodu kendi olcusunde calisir; cevirme yalniz burada =====
+    do
+        local HB = {_k = 0.65, _d = 1.35}
+        local function buyut(r, k, z)
+            if k < 1 then   -- kucuk boy: goze gorunmeyecek kadar kucuk kalan sabit susler konmaz (blok numaralari P.esle ile cevrilir)
+                local l, m = {}, {}; for i, b in ipairs(r.blocks) do if b.k or math.max(b.s[1], b.s[2], b.s[3]) * k > (b.n == "NeonBlock" and 1.6 or 2.5) then l[#l + 1] = b; m[i] = #l end end
+                r.blocks = l; r.oyun.esle = m
+            end
+            for _, b in ipairs(r.blocks) do local c = b.lcf; c[1], c[2], c[3] = c[1] * k, c[2] * k, c[3] * k; for i = 1, 3 do b.s[i] = math.max(0.1, b.s[i] * k) end end
+            local n0 = #r.blocks; for i = 1, n0 do local b = r.blocks[i]; if not b.k then local j = b.s[1] >= b.s[2] and (b.s[1] >= b.s[3] and 1 or 3) or (b.s[2] >= b.s[3] and 2 or 3)
+                if b.s[j] > 150 then local n = math.ceil(b.s[j] / 110); local L = b.s[j] / n; local cf = CFrame.new(unpack(b.lcf)); local s0 = b.s
+                    for q = 0, n - 1 do local o = (q - (n - 1) / 2) * L; local c = cf * CFrame.new(j == 1 and o or 0, j == 2 and o or 0, j == 3 and o or 0); local s = {s0[1], s0[2], s0[3]}; s[j] = L
+                        if q == 0 then b.s = s; b.lcf = {c:GetComponents()} else r.blocks[#r.blocks + 1] = {n = b.n, s = s, c = b.c, cc = b.cc, tr = b.tr, lcf = {c:GetComponents()}} end end end end end
+            local function car(l, a, e) if l then for i = a, e do if l[i] then l[i] = l[i] * k end end end end
+            for _, h in ipairs(r.har) do h.p = {h.p[1] * k, h.p[2] * k, h.p[3] * k}; h.S = (h.S or 1) * k; car(h.e, 1, 3); car(h.v, 2, 7); car(h.z, 1, 6); if h.r then h.r = h.r * k end; if h.w then h.w = h.w * z end
+                if h.k then for _, q in ipairs(h.k) do q[1] = q[1] / z; car(q, 2, 4) end end end
+            if r.gir then r.gir = {r.gir[1] * k, r.gir[2] * k, r.gir[3] * k} end
+            r.oyun.olcek, r.oyun.zaman = k, z
+            return r
+        end
+        for _, ad in ipairs({"gizli"}) do local f = D.uretici[ad]; for son, k in pairs(HB) do D.uretici[ad .. son] = function(t, o) return buyut(f(t, o), k, k > 1 and 1 / k or 1) end end end
+        local oy = D.oyunlar.Gizli
+        D.oyunlar.Gizli = function(M, P, W, o)
+            local k = P.olcek; if not k or k == 1 then return oy(M, P, W, o) end
+            local Wi = W:Inverse(); local function cev(c, q) local L = Wi * c; return W * (CFrame.new(L.Position * q) * L.Rotation) end
+            local its = {}; for i, it in ipairs(M.its) do its[i] = setmetatable({}, {__index = function(_, a) local v = it[a]; if v and (a == "wc" or a == "A") then return cev(v, 1 / k) end return v end, __newindex = function(_, a, v) if v and a == "wc" then v = cev(v, k) end it[a] = v end}) end
+            -- oyuncu: ayaginin bastigi yer olceklenir, boyu ayni kalir
+            local function yer(p) local l = Wi * p; return W * Vector3.new(l.X / k, (l.Y - 3) / k + 3, l.Z / k) end
+            local M2 = setmetatable({}, {__index = function(_, a) if a == "its" then return its elseif a == "pp" then local l = {}; for i, q in ipairs(M.pp or {}) do l[i] = setmetatable({pos = yer(q.pos)}, {__index = q}) end return l end return M[a] end, __newindex = function(_, a, v) M[a] = v end})
+            local o2 = o; if P.esle and o.c then local c0 = o.c; o2 = setmetatable({c = setmetatable({}, {__index = function(_, b) local q = P.esle[b]; return q and c0[q] end})}, {__index = o}) end
+            local G = oy(M2, P, W, o2); local kare, z = G.kare, P.zaman or 1; G.kare = function(now, dt) return kare(now, dt * z) end
+            return G
+        end
     end
 end
 return true
