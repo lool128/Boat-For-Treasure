@@ -1,4 +1,4 @@
--- SPRB_Labirent surum=9 api=1
+-- SPRB_Labirent surum=10 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -1020,6 +1020,32 @@ do
             end
             Pl = yol(op)
         end
+        -- ---- IKINCI YOL: giristen hicbir hedefe (bulmaca odalari, orta oda, merdiven) tek hucreye mahkum yol kalmaz
+        do
+            local q2, muaf, ek = rng(seed + 4242), {[bas] = true}, 0
+            local function gez(x) local d, Q, h = {[bas] = 0}, {bas}, 1; if x == bas then return d end while Q[h] do local c = Q[h]; h = h + 1; for _, k in ipairs(kom4(c)) do if k ~= x and not d[k] and op[key(c, k)] then d[k] = d[c] + 1; Q[#Q + 1] = k end end end return d end
+            local hd = {}; for d in pairs(KAPI) do if d ~= bas then hd[#hd + 1] = d end end; if not ODA[son] then hd[#hd + 1] = son end; table.sort(hd)
+            for _, t in ipairs(hd) do muaf[t] = true; for _, k in ipairs(kom4(t)) do if op[key(t, k)] and not ODA[k] then muaf[k] = true end end end
+            for _, t in ipairs(hd) do
+                for _ = 1, 60 do
+                    local D0 = gez(); local yl, c = {}, t; while c ~= bas and c do yl[#yl + 1] = c; local n; for _, k in ipairs(kom4(c)) do if D0[k] == D0[c] - 1 and op[key(c, k)] then n = k end end c = n end
+                    local bul
+                    for i = #yl, 1, -1 do local x = yl[i]
+                        if not muaf[x] and not ODA[x] then local A_ = gez(x)
+                            if not A_[t] then
+                                local xi, xj = ij(x); local b, bp
+                                for a in pairs(A_) do if not ODA[a] then local ai, aj = ij(a); local uz = abs(ai - xi) + abs(aj - xj)
+                                    if uz <= 9 then for _, k in ipairs(kom4(a)) do if k ~= x and not A_[k] and not ODA[k] and not op[key(a, k)] and D0[k] then local kes = abs(D0[k] - D0[a]); local pu = (kes > 14 and -kes or kes * 0.5) - uz * 0.6 + ((a * 7 + k * 13 + seed) % 97) / 97; if not bp or pu > bp then b, bp = {a, k}, pu end end end end end end
+                                if b then op[key(b[1], b[2])] = true; ek = ek + 1; bul = true break else muaf[x] = true end
+                            end
+                        end
+                    end
+                    if not bul then break end
+                    if ek % 6 == 0 then task.wait() end
+                end
+            end
+            P.ekYol = (P.ekYol or 0) + ek; Pl = yol(op)
+        end
         local onP = {}; for i, c in ipairs(Pl) do onP[c] = i end
         local kc = {}; for c = 0, N * N - 1 do local r = {}; for _, k in ipairs(kom4(c)) do if op[key(c, k)] then r[#r + 1] = k end end; kc[c] = r end
         local used, shaft, delik = {}, {}, {}
@@ -1085,8 +1111,15 @@ do
         -- ---- canavar yuvalari once: birbirinden uzak
         local canL = {}
         for i = 1, tz and S.canavar or 0 do
-            local b, bp
-            for _, c in ipairs(all) do if zon(c) == S.czon[i] and not used[c] and not yakin[c] and #kc[c] >= 2 then local i0, j0 = ij(c); local d = i0 + j0 < N * 0.35 and lv ~= 2 and 0 or 99; for _, e in ipairs(canL) do local a, q = ij(e); d = min(d, abs(a - i0) + abs(q - j0)) end; d = d + R.f(); if not bp or d > bp then b, bp = c, d end end end
+            local b, ad_ = nil, {}
+            for _, c in ipairs(all) do if zon(c) == S.czon[i] and not used[c] and not yakin[c] and #kc[c] >= 2 then local i0, j0 = ij(c); local d = i0 + j0 < N * 0.35 and lv ~= 2 and 0 or 99; for _, e in ipairs(canL) do local a, q = ij(e); d = min(d, abs(a - i0) + abs(q - j0)) end; d = d + R.f() - (onP[c] and 7 or 0); ad_[#ad_ + 1] = {c, d} end end
+            table.sort(ad_, function(x, y) if x[2] ~= y[2] then return x[2] > y[2] end return x[1] < y[1] end)
+            for _, e in ipairs(ad_) do
+                local kp = {[e[1]] = true}; for _, x in ipairs(canL) do kp[x] = true end; local g_, Q, h = {[bas] = true}, {bas}, 1
+                while Q[h] do local c = Q[h]; h = h + 1; for _, k in ipairs(kc[c]) do if not kp[k] and not g_[k] then g_[k] = true; Q[#Q + 1] = k end end end
+                local ok = g_[son] ~= nil; for d in pairs(KAPI) do if not g_[d] then ok = false end end
+                if ok then b = e[1] break end
+            end
             if b then canL[#canL + 1] = b; used[b] = true; shaft[b] = true; isaret(b) end
         end
         -- ---- tuzaklar: once uzun olanlar, sonra her turden birer birer (tur sirasi her kurulumda karisik)
@@ -1139,9 +1172,13 @@ do
                     end
                 end
             end
+            local KPL, kp = {}, {}; for _, x in ipairs(canL) do kp[x] = true end
+            local function acikMi(a, b) local y = key(a, b); local g_, Q, h = {[bas] = true}, {bas}, 1
+                while Q[h] do local c = Q[h]; h = h + 1; for _, k in ipairs(kc[c]) do if not kp[k] and not g_[k] and key(c, k) ~= y and not KPL[key(c, k)] then g_[k] = true; Q[#Q + 1] = k end end end
+                if not g_[son] then return false end; for d in pairs(KAPI) do if not g_[d] then return false end end return true end
             for _, c in ipairs(all) do
                 if #sh >= S.sahte then break end
-                for _, k in ipairs(kc[c]) do if not used[c] and not used[k] and not (onP[c] and onP[k]) then used[c] = true; used[k] = true; sh[#sh + 1] = {c, k} break end end
+                for _, k in ipairs(kc[c]) do if not used[c] and not used[k] and not (onP[c] and onP[k]) and ((#sh + 1) % 4 ~= 0 or acikMi(c, k)) then used[c] = true; used[k] = true; sh[#sh + 1] = {c, k}; if #sh % 4 == 0 then KPL[key(c, k)] = true end break end end
             end
         end
         local function sec(n) local r = {}; for _, c in ipairs(all) do if #r >= n then break end if not used[c] and not shaft[c] then local ok = true; for _, k in ipairs(kom4(c)) do if delik[k] then ok = false end end; if ok then r[#r + 1] = c; used[c] = true end end end return r end
