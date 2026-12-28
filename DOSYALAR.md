@@ -29,7 +29,7 @@
 | Uzay Üssü | 531 | `yapilar/uzay_ussu.json` |
 | Batık Gemi | 886 | `yapilar/batik_gemi.json` |
 | Yanardağ | 945 | `yapilar/yanardag.json` |
-| Dev Lunapark | 3.708 | `parcalar/SPRB_Luna.lua` |
+| Dev Lunapark | 3.876 | `parcalar/SPRB_Luna.lua` |
 | Satranç | 1.110 | `parcalar/SPRB_Satranc.lua` |
 | ??? GİZLİ YAPI | 11.760 | `parcalar/SPRB_Gizli.lua` |
 | Kraken Fırtınası | 5.990 | `parcalar/SPRB_Kraken.lua` |

@@ -5,7 +5,15 @@ local RepS = game:GetService("ReplicatedStorage")
 local WS = game:GetService("Workspace")
 local LP = Players.LocalPlayer
 local GENV = (getgenv and getgenv()) or _G
-if GENV.SPRB_PlacerStop then pcall(GENV.SPRB_PlacerStop) end
+-- ===== TEK PLACER: aciksa ya da su an aciliyorsa ikincisi acilmaz =====
+if GENV.SPRB_PlacerStop and not (GENV.SPRB_PGUI and GENV.SPRB_PGUI.Parent) then pcall(GENV.SPRB_PlacerStop); GENV.SPRB_PlacerStop = nil; GENV.SPRB_PLACERT = nil end   -- penceresi silinmis eski kopya kalintisi
+if GENV.SPRB_PlacerStop or (GENV.SPRB_PLACERT and os.clock() - GENV.SPRB_PLACERT < 90) then
+    local dl = GENV.SPRB_LANG or "tr"
+    pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB Placer", Duration = 6, Text = ({
+        tr = "Placer zaten a\u{00E7}\u{0131}k. Yeniden a\u{00E7}mak i\u{00E7}in \u{00F6}nce DURDUR + TEM\u{0130}ZLE'ye bas.", en = "Placer is already open. Press STOP + CLEAN first to reopen it.", es = "El Placer ya est\u{00E1} abierto. Pulsa DETENER + LIMPIAR para reabrirlo."})[dl]}) end)
+    return
+end
+GENV.SPRB_PLACERT = os.clock()
 
 -- ===== DIL SECIMI (TR / EN / ES) + "bir daha sorma" =====
 -- Kayit dosyasi: SPRB_Placer_lang.txt (icinde sadece tr / en / es). "Bir daha sorma" isaretliyse yazilir, sonraki acilista soru sorulmaz.
@@ -112,7 +120,7 @@ do
         return (GENV.SPRB_LANG == "en" and en) or (GENV.SPRB_LANG == "es" and es) or tr
     end
 end
-for _, e in ipairs({{"KISA", "SHORT", "CORTA"}, {"TAM", "FULL", "COMPLETA"}, {"site cevabi ", "site reply ", "respuesta del sitio "}, {"baglanti yok", "no connection", "sin conexi\u{00F3}n"}, {"10 sn cevap yok", "no reply for 10 s", "sin respuesta en 10 s"}, {"15 sn cevap yok", "no reply for 15 s", "sin respuesta en 15 s"}, {"dosya eksik ya da yanlis", "file missing or wrong", "archivo incompleto o incorrecto"}, {"placer eski", "placer is outdated", "placer anticuado"}, {"GitHub'daki %s eski", "%s on GitHub is outdated", "%s en GitHub est\u{00E1} anticuado"}, {"dosyada bu yapi yok", "build not in the file", "la construcci\u{00F3}n no est\u{00E1} en el archivo"}, {"cok buyuk", "too big", "demasiado grande"}, {"liste bicimi yanlis", "wrong list format", "formato de lista incorrecto"}, {"liste bos", "list is empty", "lista vac\u{00ED}a"}, {"listede gecerli yapi yok", "no valid build in the list", "sin construcciones v\u{00E1}lidas"}, {"gecerli yapi yok", "no valid build", "sin construcciones v\u{00E1}lidas"}, {"Araclar eksik", "Tools missing", "Faltan herramientas"}, {"Parcalar alinamadi", "Could not take the parts", "No se pudieron tomar las partes"}, {"Tasiyici baglanmadi", "Carrier did not attach", "El portador no se uni\u{00F3}"}, {"Kontrol alinamadi", "Could not get control", "No se obtuvo el control"}, {"tasiyici baglanmadi", "carrier did not attach", "el portador no se uni\u{00F3}"}, {"kontrol alinamadi", "could not get control", "no se obtuvo el control"}, {"arsaya alinamadi", "could not move to the plot", "no se pudo llevar a la parcela"}, {"Arsa yok", "No plot", "Sin parcela"}, {"Hareketli parca yok", "No moving part", "Sin partes m\u{00F3}viles"}, {"Renk s\u{0131}ras\u{0131}", "Color order", "Orden de colores"}, {"I\u{015F}\u{0131}klar\u{0131} yak", "Light them all", "Enciende las luces"}, {"D\u{00F6}nen heykeller", "Turning statues", "Estatuas giratorias"}, {"\u{015E}ifreli kap\u{0131}", "Code door", "Puerta con clave"}, {"A\u{011F}\u{0131}rl\u{0131}k karosu", "Weight tile", "Baldosa de peso"}, {"D\u{00F6}nen duvarlar", "Turning walls", "Muros giratorios"}, {"\u{0130}ki ki\u{015F}ilik kap\u{0131}", "Two-player door", "Puerta para dos"}, {"Bilmece odas\u{0131}", "Riddle room", "Sala de acertijos"}, {"I\u{015F}\u{0131}k ve ayna", "Light and mirrors", "Luz y espejos"}, {"Dev top", "Giant ball", "Bola gigante"}, {"K\u{0131}rm\u{0131}z\u{0131} \u{0131}\u{015F}\u{0131}k", "Red light", "Luz roja"}, {"G\u{00F6}r\u{00FC}nmez k\u{00F6}pr\u{00FC}", "Invisible bridge", "Puente invisible"}, {"Tek \u{00E7}izgi", "One line", "Una l\u{00ED}nea"}, {"Su borusu", "Water pipes", "Tubos de agua"}, {"Terazi", "Scales", "Balanza"}, {"Kovalamaca", "Chase", "Persecuci\u{00F3}n"}, {"K\u{00DC}\u{00C7}\u{00DC}K", "SMALL", "PEQUE\u{00D1}O"}, {"B\u{00DC}Y\u{00DC}K", "BIG", "GRANDE"}, {"DEVASA", "HUGE", "ENORME"}, {"2 KATLI", "2 FLOORS", "2 PISOS"}, {"KOLAY", "EASY", "F\u{00C1}CIL"}, {"NORMAL", "NORMAL", "NORMAL"}, {"Kule parkuru", "Tower Obby", "Obby de la Torre"}, {"Labirent", "Maze", "Laberinto"}, {"Parkur", "Obby", "Obby"}}) do GENV.SPRB_L(e[1], e[2], e[3]) end
+for _, e in ipairs({{"KISA", "SHORT", "CORTA"}, {"cok buyuk", "too big", "demasiado grande"}, {"dosyada bu yapi yok", "this build is not in the file", "esta obra no est\u{00E1} en el archivo"}, {"durduruldu", "stopped", "detenido"}, {"listede gecerli yapi yok", "no valid build in the list", "no hay obras v\u{00E1}lidas en la lista"}, {"gecerli yapi yok", "no valid build", "no hay obra v\u{00E1}lida"}, {"liste bicimi yanlis", "wrong list format", "formato de lista incorrecto"}, {"liste bos", "list is empty", "lista vac\u{00ED}a"}, {"Arsa yok", "No plot", "No hay parcela"}, {"Araclar eksik", "Tools missing", "Faltan herramientas"}, {"Hareketli parca yok", "No moving parts", "No hay partes m\u{00F3}viles"}, {"Tasiyici baglanmadi", "Carrier did not attach", "El soporte no se uni\u{00F3}"}, {"Kontrol alinamadi", "Could not take control", "No se pudo tomar el control"}, {"TAM", "FULL", "COMPLETA"}, {"site cevabi ", "site reply ", "respuesta del sitio "}, {"baglanti yok", "no connection", "sin conexi\u{00F3}n"}, {"10 sn cevap yok", "no reply for 10 s", "sin respuesta en 10 s"}, {"15 sn cevap yok", "no reply for 15 s", "sin respuesta en 15 s"}, {"dosya eksik ya da yanlis", "file missing or wrong", "archivo incompleto o incorrecto"}, {"placer eski", "placer is outdated", "placer anticuado"}, {"GitHub'daki %s eski", "%s on GitHub is outdated", "%s en GitHub est\u{00E1} anticuado"}, {"dosyada bu yapi yok", "build not in the file", "la construcci\u{00F3}n no est\u{00E1} en el archivo"}, {"cok buyuk", "too big", "demasiado grande"}, {"liste bicimi yanlis", "wrong list format", "formato de lista incorrecto"}, {"liste bos", "list is empty", "lista vac\u{00ED}a"}, {"listede gecerli yapi yok", "no valid build in the list", "sin construcciones v\u{00E1}lidas"}, {"gecerli yapi yok", "no valid build", "sin construcciones v\u{00E1}lidas"}, {"Araclar eksik", "Tools missing", "Faltan herramientas"}, {"Parcalar alinamadi", "Could not take the parts", "No se pudieron tomar las partes"}, {"Tasiyici baglanmadi", "Carrier did not attach", "El portador no se uni\u{00F3}"}, {"Kontrol alinamadi", "Could not get control", "No se obtuvo el control"}, {"tasiyici baglanmadi", "carrier did not attach", "el portador no se uni\u{00F3}"}, {"kontrol alinamadi", "could not get control", "no se obtuvo el control"}, {"arsaya alinamadi", "could not move to the plot", "no se pudo llevar a la parcela"}, {"Arsa yok", "No plot", "Sin parcela"}, {"Hareketli parca yok", "No moving part", "Sin partes m\u{00F3}viles"}, {"Renk s\u{0131}ras\u{0131}", "Color order", "Orden de colores"}, {"I\u{015F}\u{0131}klar\u{0131} yak", "Light them all", "Enciende las luces"}, {"D\u{00F6}nen heykeller", "Turning statues", "Estatuas giratorias"}, {"\u{015E}ifreli kap\u{0131}", "Code door", "Puerta con clave"}, {"A\u{011F}\u{0131}rl\u{0131}k karosu", "Weight tile", "Baldosa de peso"}, {"D\u{00F6}nen duvarlar", "Turning walls", "Muros giratorios"}, {"\u{0130}ki ki\u{015F}ilik kap\u{0131}", "Two-player door", "Puerta para dos"}, {"Bilmece odas\u{0131}", "Riddle room", "Sala de acertijos"}, {"I\u{015F}\u{0131}k ve ayna", "Light and mirrors", "Luz y espejos"}, {"Dev top", "Giant ball", "Bola gigante"}, {"K\u{0131}rm\u{0131}z\u{0131} \u{0131}\u{015F}\u{0131}k", "Red light", "Luz roja"}, {"G\u{00F6}r\u{00FC}nmez k\u{00F6}pr\u{00FC}", "Invisible bridge", "Puente invisible"}, {"Tek \u{00E7}izgi", "One line", "Una l\u{00ED}nea"}, {"Su borusu", "Water pipes", "Tubos de agua"}, {"Terazi", "Scales", "Balanza"}, {"Kovalamaca", "Chase", "Persecuci\u{00F3}n"}, {"K\u{00DC}\u{00C7}\u{00DC}K", "SMALL", "PEQUE\u{00D1}O"}, {"B\u{00DC}Y\u{00DC}K", "BIG", "GRANDE"}, {"DEVASA", "HUGE", "ENORME"}, {"2 KATLI", "2 FLOORS", "2 PISOS"}, {"KOLAY", "EASY", "F\u{00C1}CIL"}, {"NORMAL", "NORMAL", "NORMAL"}, {"Kule parkuru", "Tower Obby", "Obby de la Torre"}, {"Labirent", "Maze", "Laberinto"}, {"Parkur", "Obby", "Obby"}}) do GENV.SPRB_L(e[1], e[2], e[3]) end
 GENV.SPRB_T = function(k, ...)
     local e = GENV.SPRB_LTAB[k]
     local idx = (GENV.SPRB_LANG == "en" and 2) or (GENV.SPRB_LANG == "es" and 3) or 1
@@ -215,7 +223,7 @@ do
         draw()
         local t0, tD = os.clock(), os.clock()
         while not go and g.Parent do
-            task.wait(0.05)
+            task.wait(0.05); GENV.SPRB_PLACERT = os.clock()
             if os.clock() - tD > 0.3 then tD = os.clock(); draw() end   -- arac gec yuklenirse liste kendisi duzelir
             if not first and not sel and miss == 0 and os.clock() - t0 >= 0.5 then break end
         end
@@ -4446,6 +4454,7 @@ pcall(function() if gethui then gui.Parent = gethui(); _p = gui.Parent ~= nil en
 if not _p then pcall(function() gui.Parent = CoreGui; _p = gui.Parent ~= nil end) end
 if not _p then pcall(function() gui.Parent = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 5) end) end
 
+GENV.SPRB_PGUI = gui
 local frame = Instance.new("Frame", gui)
 frame.Size = UDim2.new(0, 300, 0, 408); frame.Position = UDim2.new(0, 12, 0, 12)
 frame.BackgroundColor3 = Color3.fromRGB(18, 18, 22); frame.BackgroundTransparency = 0.08; frame.Active = true
@@ -5487,7 +5496,7 @@ end)
 
 GENV.SPRB_LTAB.mob_rot = {"D\u{00D6}ND\u{00DC}R (R)", "ROTATE (R)", "GIRAR (R)"}
 GENV.SPRB_LTAB.mob_m_off = {"\u{00C7}OKLU SE\u{00C7}\u{0130}M: KAPALI", "MULTI-SELECT: OFF", "SELECCI\u{00D3}N M\u{00DA}LTIPLE: NO"}
-GENV.SPRB_LTAB.mob_m_on = {"\u{00C7}OKLU SE\u{00C7}\u{0130}M: A\u{00C7}IK", "MULTI-SELECT: ON", "SELECCI\u{00D3}N M\u{00DA}LTIPLE: S\u{00CD}"}
+GENV.SPRB_LTAB.mob_m_on = {"\u{00C7}OKLU SE\u{00C7}\u{0130}M: A\u{00C7}IK", "MULTI-SELECT: ON", "SELECCI\u{00D3}N M\u{00DA}LTIPLE: SI"}
 GENV.SPRB_LTAB.mob_clr = {"TEM\u{0130}ZLE", "CLEAR", "LIMPIAR"}
 
 -- ===== TELEFON OLCEGI (sagdaki dugmeler ve nisangah kaldirildi; alet elde: tikla / dokun = koy) =====
@@ -8136,7 +8145,7 @@ end)()
     local r4 = row(mBox, 7, 28); r4.LayoutOrder = 7
     pcall(function() if isfile and isfile("SPRB_Placer_gizle.txt") then GENV.SPRB_GIZLE = readfile("SPRB_Placer_gizle.txt") ~= "0" end end)
     if GENV.SPRB_GIZLE == nil then GENV.SPRB_GIZLE = true end
-    local gB; local function gY() gB.Text = L("KURARKEN G\u{0130}ZLE: ", "HIDE WHILE BUILDING: ", "OCULTAR AL CONSTRUIR: ") .. (GENV.SPRB_GIZLE and L("A\u{00C7}IK", "ON", "S\u{00CD}") or L("KAPALI", "OFF", "NO")) end
+    local gB; local function gY() gB.Text = L("KURARKEN G\u{0130}ZLE: ", "HIDE WHILE BUILDING: ", "OCULTAR AL CONSTRUIR: ") .. (GENV.SPRB_GIZLE and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO")) end
     gB = bt(r4, 0, 1, "", DRK, function() GENV.SPRB_GIZLE = not GENV.SPRB_GIZLE; pcall(function() writefile("SPRB_Placer_gizle.txt", GENV.SPRB_GIZLE and "1" or "0") end); if not GENV.SPRB_GIZLE then task.spawn(GENV.SPRB_H.goster) end gY() end); gY()
     -- SURUS sayfasi
     local sf = Instance.new("ScrollingFrame", page4); sf.Size = UDim2.new(1, -8, 1, -8); sf.Position = UDim2.new(0, 4, 0, 4); sf.BackgroundTransparency = 1; sf.BorderSizePixel = 0; sf.CanvasSize = UDim2.new(0, 0, 0, 0); sf.AutomaticCanvasSize = Enum.AutomaticSize.Y; sf.ScrollBarThickness = 4
@@ -8204,7 +8213,7 @@ end)()
             local g4 = gn and 0.25 or 0.5; tB.Size = UDim2.new(g4, -4, 1, 0); kB.Size = UDim2.new(0.25, -4, 1, 0); kB.Position = UDim2.new(0.5, 1, 0, 0); mB.Size = UDim2.new(g4, -4, 1, 0); mB.Position = UDim2.new(gn and 0.75 or 0.5, 1, 0, 0)
             tB.Visible = ys ~= nil and ys.tuz ~= nil; mB.Visible = ys ~= nil and ys.har ~= nil
             if ys then
-                tB.Text = ys.tuz and L("TUZAK A\u{00C7}IK", "TRAPS ON", "TRAMPAS S\u{00CD}") or L("TUZAK KAPALI", "TRAPS OFF", "TRAMPAS NO"); tB.BackgroundColor3 = ys.tuz and Color3.fromRGB(150, 70, 30) or DRK
+                tB.Text = ys.tuz and L("TUZAK A\u{00C7}IK", "TRAPS ON", "TRAMPAS SI") or L("TUZAK KAPALI", "TRAPS OFF", "TRAMPAS NO"); tB.BackgroundColor3 = ys.tuz and Color3.fromRGB(150, 70, 30) or DRK
                 local on = K.moving(ys) and not SR.mv.pau
                 mB.Text = K.hm and "..." or on and L("HAREKET\u{0130} DURDUR", "STOP MOTION", "PARAR MOVIMIENTO") or L("HAREKET\u{0130} BA\u{015E}LAT", "START MOTION", "MOVIMIENTO"); mB.BackgroundColor3 = on and RED or GRN
             end
@@ -9385,8 +9394,10 @@ function GENV.SPRB_PlacerStop()
     pcall(function() ghostFolder:Destroy() end)
     pcall(function() gui:Destroy() end)
     pcall(function() tool:Destroy() end)
-    GENV.SPRB_PlacerStop = nil
+    GENV.SPRB_PlacerStop = nil; GENV.SPRB_PLACERT = nil
+    pcall(function() GENV.SPRB_OTO.kapandi() end)
 end
+GENV.SPRB_PLACERT = nil   -- yukleme bitti: artik SPRB_PlacerStop var
 
 task.spawn(function()
     while gui.Parent do
@@ -9434,6 +9445,83 @@ task.spawn(function()
 end)
 refreshGrid()
 task.spawn(function() while gui.Parent do pcall(GENV.SPRB_LAG.tick, 0.5); task.wait(0.5) end end)
+-- ===== SUNUCU DEGISINCE OTOMATIK AC + MINI TANITIM (? dugmesi) =====
+;(function()
+    local FO, FT = "SPRB_Placer_oto.txt", "SPRB_Placer_tanitim.txt"   -- oto: 1 acik, 0 kapali, k = placer elle kapatildi
+    local L = GENV.SPRB_L
+    local function rd(f) local r; pcall(function() if isfile(f) then r = tostring(readfile(f)) end end) return r end
+    local function wr(f, v) pcall(function() writefile(f, v) end) end
+    local O = {on = rd(FO) ~= "0"}; GENV.SPRB_OTO = O
+    local qt = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+    O.var = type(qt) == "function"
+    O.kapandi = function() if O.on then wr(FO, "k") end end
+    O.sira = function()   -- isinlanma basina bir kere siraya girer; yeni sunucuda dosyaya bakip acar
+        if not (O.on and O.var) or GENV.SPRB_HOSTLANG or GENV.SPRB_OTOQ then return end
+        GENV.SPRB_OTOQ = true
+        local ok, e = pcall(qt, string.format([[
+if not game:IsLoaded() then game.Loaded:Wait() end
+if game.GameId ~= %s then return end
+local v = "1"; pcall(function() if isfile("SPRB_Placer_oto.txt") then v = readfile("SPRB_Placer_oto.txt") end end)
+if v ~= "1" then return end
+for i = 1, 5 do
+    local ok, s = pcall(function() return game:HttpGet("https://raw.githubusercontent.com/lool128/Boat-For-Treasure/refs/heads/main/Placer") end)
+    if ok and type(s) == "string" and #s > 1000 then local f = loadstring(s, "=Placer"); if f then f() end return end
+    task.wait(3)
+end]], tostring(game.GameId)))
+        log("OTO AC | " .. (ok and "sunucu degisince GitHub'dan acilacak" or "HATA " .. tostring(e)))
+    end
+    if O.on then wr(FO, "1") end
+    O.sira(); if not O.var then log("OTO AC | bu executor'da queue_on_teleport yok") end
+    local AD = {{{"BLOK KOY", "BLOKLAR sayfas\u{0131}ndan bir blok se\u{00E7}. SPRB_Placer aletini eline al, istedi\u{011F}in yere t\u{0131}kla.\nR: d\u{00F6}nd\u{00FC}r   T: yat\u{0131}r   Q / E: al\u{00E7}alt / y\u{00FC}kselt"}, {"PLACE BLOCKS", "Pick a block on the BLOCKS page. Hold the SPRB_Placer tool and click where you want it.\nR: rotate   T: tilt   Q / E: down / up"}, {"PONER BLOQUES", "Elige un bloque en BLOQUES. Toma la herramienta SPRB_Placer y haz clic donde quieras.\nR: girar   T: inclinar   Q / E: bajar / subir"}}, {{"HIZLI KOY", "SIRA: tek t\u{0131}kla yan yana blok koyar.\nKUTU: yazd\u{0131}\u{011F}\u{0131}n boyda alan\u{0131} doldurur.\nYanl\u{0131}\u{015F} m\u{0131} oldu? GER\u{0130} AL'a bas."}, {"BUILD FAST", "ROW: one click places blocks side by side.\nBOX: fills an area of the size you type.\nMistake? Press UNDO."}, {"R\u{00C1}PIDO", "FILA: un clic pone bloques en l\u{00ED}nea.\nCAJA: llena un \u{00E1}rea del tama\u{00F1}o que escribas.\n\u{00BF}Error? Pulsa DESHACER."}}, {{"HAZIR HAR\u{0130}TA KUR", "MAP sayfas\u{0131}ndan harita se\u{00E7}, varsa boyunu se\u{00E7}. YER SE\u{00C7}'e bas, yerini ayarla, KUR'a bas.\nEksik blok kald\u{0131}ysa YAPIYI DENETLE tamamlar."}, {"BUILD A MAP", "Pick a map on the MAP page, and its size if it has one. Press CHOOSE SPOT, aim, then press BUILD.\nCHECK BUILD fixes missing blocks."}, {"CONSTRUIR UN MAPA", "Elige un mapa en MAPA y su tama\u{00F1}o si tiene. Pulsa ELEGIR LUGAR, apunta y pulsa PONER.\nREVISAR completa los bloques que falten."}}, {{"LAB\u{0130}RENT", "3 bulmacay\u{0131} \u{00E7}\u{00F6}z, 3 k\u{00FC}reyi al. K\u{00FC}reler seni takip eder, \u{00F6}lsen de b\u{0131}rakmaz. Hepsini sand\u{0131}\u{011F}a g\u{00F6}t\u{00FC}r.\nTuza\u{011F}a basarsan Azrail seni ba\u{015F}a g\u{00F6}t\u{00FC}r\u{00FC}r."}, {"THE MAZE", "Solve 3 puzzles and take the 3 orbs. They follow you, even if you die. Bring them to the chest.\nStep on a trap and the Reaper takes you back."}, {"EL LABERINTO", "Resuelve 3 puzles y toma los 3 orbes. Te siguen aunque mueras. Ll\u{00E9}valos al cofre.\nSi pisas una trampa, la Muerte te devuelve."}}, {{"YAPINI S\u{00DC}R", "S\u{00DC}R\u{00DC}\u{015E} sayfas\u{0131}nda yap\u{0131}n\u{0131} se\u{00E7} ve s\u{00FC}r.\nBEN\u{0130} TAK\u{0130}P ET: yap\u{0131} arkandan gelir."}, {"DRIVE IT", "Select your build on the DRIVE page and drive it.\nFOLLOW ME: the build comes after you."}, {"CONDUCIR", "Elige tu obra en la p\u{00E1}gina CONDUCIR y man\u{00E9}jala.\nS\u{00CD}GUEME: la obra te sigue."}}, {{"B\u{0130}LMEN GEREKENLER", "\u{25A0} DURDUR her i\u{015F}i durdurur.\nSa\u{011F} \u{00FC}stte dil ve telefon / PC d\u{00FC}\u{011F}mesi var.\nBu anlat\u{0131}m\u{0131} ? d\u{00FC}\u{011F}mesinden yine a\u{00E7}abilirsin."}, {"GOOD TO KNOW", "\u{25A0} STOP stops any job.\nLanguage and phone / PC buttons are at the top right.\nOpen this guide again with the ? button."}, {"BUENO SABER", "\u{25A0} DETENER para cualquier tarea.\nArriba a la derecha: idioma y m\u{00F3}vil / PC.\nAbre esta gu\u{00ED}a otra vez con el bot\u{00F3}n ?."}}}
+    for _, e in ipairs(AD) do for j = 1, 2 do L(e[1][j], e[2][j], e[3][j]) end end   -- dil degisince acik kart da cevrilir
+    local ac
+    local function kart()
+        if ac and ac.Parent then ac:Destroy(); ac = nil return end
+        local n = 1
+        local f = Instance.new("Frame", gui); ac = f; f.Name = "SPRB_Tanitim"
+        f.Size = UDim2.new(0, 330, 0, 232); f.AnchorPoint = Vector2.new(0.5, 0.5); f.Position = UDim2.new(0.5, 0, 0.5, 0)
+        f.BackgroundColor3 = Color3.fromRGB(18, 18, 22); f.BackgroundTransparency = 0.04; f.BorderSizePixel = 0; f.Active = true; f.Draggable = true; f.ZIndex = 50
+        Instance.new("UICorner", f).CornerRadius = UDim.new(0, 10)
+        local function el(cls, x, y, w, h, size, col, bg)
+            local o = Instance.new(cls, f); o.Position = UDim2.new(0, x, 0, y); o.Size = UDim2.new(0, w, 0, h); o.BorderSizePixel = 0; o.ZIndex = 51
+            o.Font = Enum.Font.GothamBold; o.TextSize = size; o.TextColor3 = col or Color3.new(1, 1, 1); o.Text = ""
+            if bg then o.BackgroundColor3 = bg; Instance.new("UICorner", o).CornerRadius = UDim.new(0, 6) else o.BackgroundTransparency = 1; o.TextXAlignment = Enum.TextXAlignment.Left end
+            return o
+        end
+        local DRK, GRN, BLU = Color3.fromRGB(42, 44, 54), Color3.fromRGB(40, 130, 80), Color3.fromRGB(60, 110, 190)
+        local ns = el("TextLabel", 16, 12, 250, 14, 11, Color3.fromRGB(165, 170, 185))
+        local ba = el("TextLabel", 16, 28, 298, 24, 17, Color3.fromRGB(255, 220, 110))
+        local ya = el("TextLabel", 16, 56, 298, 92, 13); ya.TextWrapped = true; ya.TextYAlignment = Enum.TextYAlignment.Top; ya.Font = Enum.Font.Gotham
+        local ot = el("TextButton", 16, 154, 298, 26, 11, nil, DRK)
+        local ge = el("TextButton", 16, 188, 94, 32, 13, nil, DRK)
+        local sk = el("TextButton", 118, 188, 94, 32, 13, nil, DRK)
+        local il = el("TextButton", 220, 188, 94, 32, 13, nil, GRN)
+        local ciz
+        ciz = function()
+            local e = AD[n]; local a = e[GENV.SPRB_LANG == "en" and 2 or GENV.SPRB_LANG == "es" and 3 or 1]
+            ns.Text = L("NASIL KULLANILIR", "HOW TO USE", "C\u{00D3}MO SE USA") .. "   " .. n .. " / " .. #AD
+            ba.Text = a[1]; ya.Text = a[2]
+            ge.Text = L("GER\u{0130}", "BACK", "ATR\u{00C1}S"); sk.Text = L("GE\u{00C7}", "SKIP", "SALTAR"); sk.Visible = n < #AD
+            il.Text = n < #AD and L("\u{0130}LER\u{0130}", "NEXT", "SIGUIENTE") or L("TAMAM", "DONE", "LISTO")
+            ge.Visible = n > 1
+            ot.Text = not O.var and L("Bu executor otomatik a\u{00E7}may\u{0131} desteklemiyor", "This executor does not support auto-open", "Este executor no permite apertura autom\u{00E1}tica")
+                or O.on and L("Sunucu de\u{011F}i\u{015F}ince otomatik a\u{00E7}: A\u{00C7}IK", "Auto-open after server change: ON", "Abrir al cambiar de servidor: SI")
+                or L("Sunucu de\u{011F}i\u{015F}ince otomatik a\u{00E7}: KAPALI", "Auto-open after server change: OFF", "Abrir al cambiar de servidor: NO")
+            ot.BackgroundColor3 = O.var and O.on and BLU or DRK
+        end
+        local function kapat() wr(FT, "1"); if ac then ac:Destroy(); ac = nil end end
+        ge.MouseButton1Click:Connect(function() n = math.max(1, n - 1); ciz() end)
+        sk.MouseButton1Click:Connect(kapat)
+        il.MouseButton1Click:Connect(function() if n >= #AD then kapat() else n = n + 1; ciz() end end)
+        ot.MouseButton1Click:Connect(function() if not O.var then return end O.on = not O.on; wr(FO, O.on and "1" or "0"); O.sira(); ciz() end)
+        ciz()
+    end
+    local so = Instance.new("TextButton", frame)
+    so.Size = UDim2.new(0, 26, 0, 26); so.Position = UDim2.new(1, 4, 0, 2); so.BackgroundColor3 = Color3.fromRGB(60, 110, 190); so.TextColor3 = Color3.new(1, 1, 1); so.Font = Enum.Font.GothamBold; so.TextSize = 16; so.Text = "?"; so.BorderSizePixel = 0
+    Instance.new("UICorner", so).CornerRadius = UDim.new(0, 6)
+    so.MouseButton1Click:Connect(kart); O.kart = kart
+    if not rd(FT) and not GENV.SPRB_HOSTLANG then task.delay(1, function() if gui.Parent then kart() end end) end
+end)()
 if GENV.SPRB_LANG ~= "tr" then pcall(GENV.SPRB_LHOOK) end
 log("Placer v7b hazir (v7 + TASIMA 60 (tur hep dolu, ic ice bloklar ayri tura, her turda arac birak-al) + IC ICE BLOK DUZELTME (servo carpismasi kapali, ayri grup) + TIK NEDENI + GENIS BEKLEME (300 stud) + SADECE SERVO TASIR + SERVO YAPISMA KONTROLU + ORTADA 2 SERVO (buyuk blok, tuzak) + OTURMAYAN TEK TEK + ONCE BAGLA SONRA AT + EKSIK PORTAL DUZELTME + FIZIK IZLEYICI (SPRB_fizik.txt) + GOVDEYE 4 SERVO + SERVO CARPISMASI KAPALI + GITHUB PARCALARI (surus, labirent ve butun hareketler, yapi listesi) + CANAVARLAR + 41 TUZAK TURU + DENGELI DAGILIM + DONUS ODASI (portallar) + ONCEDEN SERVO + HER SEFER YENI LABIRENT (8 bulmaca, kure, el, odul) + TUZAKLAR TEK SEFERDE YERINE + AYARLAR SEKMESI KALKTI + HAREKET DUZELTME (sirayla tek istek, parca basina 2 tasiyici, bekci, anchor kontrolu) + 2 KATLI LABIRENT + 12 TUZAK + PORTAL + KOLTUK + HAREKETLI HARITALAR (yaklasinca) + DEVASA LABIRENT PARKUR + 14 YENI YAPI + KUCUK SURUS PENCERESI + YATIRMA (R T) + CIRPAN KANAT + LABIRENT PIST EJDERHA + DUR DEVAM + TASIYICI YERI SECIMI (olmazsa baska blok) + YAZILI YON TUSLARI + SAGDAKI DUGMELER KALKTI + SURUS TEK SEKMEDE + MAP / SURUS SEKMELERI + SURUS PENCERESI + BENI TAKIP ET + PANEL HER YERDEN TASINIR + HAZIR YAPI PAKETI (surus / arsa disi, internetten liste) + SURERKEN PLACER VE DIGER ALETLER CALISIR + DIL ANINDA DEGISIR + ALINAMAYAN ESYAYI SIL + YAPIYI SUR (kendi yapin, WASD, dur devam) + DAMLALIK + GERI AL + 1 TASIYICIYA 48 BLOK + SURME TESTI (12 parca 1 tasiyici, WASD, otomatik karsilastirma) + ESYA TESTI DUZELTME (geri cekme once, karsilastirma blogu) + ESKI LOG SAKLANIR + SPRB_BAGLA ALETI (placer bagla tuslari kalkti, yon, kutu secme) + ESYA TASIMA TESTI + BLOK IZLE + HESAPLAMA DUZELTME (once arac sonra INF, istek basina 8, tek tur) + SABITLEME DUZELTME (cevapsiz istege ikinci istek yok) + AYNI BLOK tek is + TROWEL ALMAZSA YENISI + TEK GIRIS EKRANI + BAGLA TIKI (solda) + TEST YAPISI (410 blok, sabit) + HIZ PAKETI (hizli arac alma, arsa ici toplu tasima, sahneye ayni anda, arsa disinda yerinde boyut denemesi yok, seyrek log yazma) + SUNUCU ISARETI olcumu + TASI: coklu dondur/klon + bagla modu kendisi kapanir + KOYUNCA BAGLA kutusu + SERVO BASINA COK BLOK (gruplar) + takilinca kendisi devam + kaybolan blok yeniden + baglama tekrari + ONCE SERVO, yetmezse Motor/teker + TASIYICILAR HERKESTE GORUNMEZ (saydamlik 100) + teker carpismasi acik + TAKILMA izleme/bekleme + SERVO BASINA BLOK TESTI (silmez) + arsa disi Trowel denemesi yok + SET SET TEST (DEVAM ET) + KARISIK TASIYICI (Motor+Servo+teker) + BUTUN ESYALAR testi (konumlar, ic ice, devam eder) + SABITLEME tekrari + TASIYICI TESTI (piston/teker/hinge) + YERINDE BOYUT + eski parca en son silinir + INF tek sefer + yan yatirma iki adim + tur 500/900/elle + SERVOSUZ tasima (arsa ici dogrudan, disi Trowel, olmazsa Servo) + YENI COGALTMA (elde kac varsa hepsi, envanter 0 olunca birak-al) + YAN YATIRMA + G/Y/D kutulari + INF blokta hep acik + HAZIR AYARLAR sekmesi (Guvenli/Dengeli/Hizli/Cok hizli/Ozel, olculen hiz) + KALAN SURE + HIZ TESTI + INF v2 dizili toplu tasima + BAGLI LISTE + BAGLA MODU (tek tik esya, cift tik butun tur, baglanacaklar kutusu, koyma kapali) + INF v2 EN BASTA (cogalt + hedefe tasi) + envanter bekleme 150 sn + OTOMATIK BAGLAMA (kontrol sec, turler, 250lik / TEK istek, oto-bagla) + BUYUTUCU ile ESYA COGALTMA (dip dibe kopya) + ESYA: gercek model onizleme + temas kilidi (dip dibe, ic ice degil) + CIHAZ sorusu (Mobil/PC) + MOBIL mod (nisangah, KOY/DONDUR/COKLU/KUTU SEC/TEMIZLE/DURDUR/PANEL) + AYARLAR: otomatik INF v1/v2/KAPALI + 1lik esya modu (aciklamali) + COKLU KOYMA hep surer (tur eldeki kadar, dusenler sonraki tura, sahne 120x120 kucukte bosluk 3) + KUTU eksen basina 500 (parca parca kuyruk, 10000 ustu onay) + dil sonrasi GEREKENLER ekrani (3 dil) + KUTU GxYxD + dil tek sefer (BYS ile ortak) + ESYA GRUPLARI oyundan (kose isareti: yildiz/bayrak) + sahne merkez 80x80 + yukari kat + carpisma TASIMADAN ONCE kapanir + eslesmeyen Servo teshisi + ENVANTER TAZELE kurali (kullanilabilir<gereken: arac birak-al) + 1lik esya tek-tek + ESYA gorunumu ANA sayfada (Bloklar/Etkilesimli/Sus ve Diger/Favoriler) + sahne araligi max(blok,Servo)+10 + Servo genis eslesme + toplu tek Servo tekrari + TUR TEMIZLIGI (artik Servo) + olcek tutmazsa beklemeden tek-tek + YAPI CARPISMASI sunucuda kapali, bitince acilir + ESYALAR oyundaki gibi (sahip olunan, ikon, 3D) + ARSA takim rengiyle (isinlaninca kaymaz) + DURDUR dugmesi + kapanista artik temizligi + isinlan gorunmez zemin + olumde bekle/kaldigi yerden + envanter AZALINCA arac birak-al + blok gelmezse kuyruk durur + ESYALAR sayfasi (kategoriler) + DUZELTME: Queue bekleme blok sayisina gore (son 20 blok sahneye donuyordu) + sahne blok boyuna gore 4 stud aralik/kat + olcek hep birlikte beklenir, INF sadece gerekirse + istek 4 sn kurali + Servo gelmezse kuyruk durur + turlar arasi arac birak-al + bitince araclar cantaya + SIRA kilidi + MANUEL OZET tek satir + yapi ONIZLE/ISINLAN/ilerleme/bitti + serbest blok sabitle + TOPLU 400 + SIRA 400/1k/3k (tek cerceve onizleme + ustunde adet, once tek seferde INF v1) + otobuild koyma (40 istek havada, olcek paralel, boya 2000lik) + IZLEYICI dinlemesiz (KAYDET tek tarama) + TOPLU 20/50/100/200/300 (izgara sahne, Anchored+Queue 50lik paket, Servo siniri, PPart bekleme) + IZLEYICI v3 anlik kayit .json+.Build (surekli izleme sadece KAYIT acikken) + .Build yukleme + HIZLI eksik + TOPLU TUR (20li: tek Anchored + tek QueueBlocksRequest, dusenler tek tek) + YAPI IZLEYICI birlesik v2 (tur, weld, sira) + KAYITLI YAPI birebir kur (ayni konum+renk) + EKSIK kontrol + BOYAMA duzeltildi {{blok,renk}} + TASI/BOYUT + tusu olcek satirini ac/kapa (oyun gibi) + HAZIR YAPILAR sekmesi + ANA PANEL SAYACI (INF cubugu, parca i/n, kuyruk) + COKLU SECME tutamac gorunur + CANLI KUTU SECME + tutamac yon duzeltme + parca grubu tek blok gibi tasi/buyut + olcek reddedilince dogru anda ZORLA INF (klon ON-INF kaldirildi, cift INF yok) + INF partili gonderim (sayac donmaz) + INF sirasinda is zaman asimi durur (INF v2 gibi) + respawn sonrasi envanter okuma duzeltildi + PARCA MAX X/Z=250 (Z ekseni 252 ustunu reddediyordu) + GRUP BOYUT INF bastan tek seferde (parca x slot, eski parcalar silinmeden ONCE) + INF sonrasi blok gelmezse seed temizle+tekrar dene + scaleTo isRegularBlock hatasi giderildi + olunce araclar geri gelir) | senin surum + v6h (GUI gizleme iptal) | v6g (v5s + OTOMATIK INF: boyut/klon/yerlestirmede envanter yetmezse blok uretir) | v5s (v5r + INF v1/v2 paneli, otobuild ile birebir, her blok ve her esya icin) | v5r (v5q + oyun benzeri Tasi/Boyut paneli, modlu tutamaclar, birakinca otomatik uygulama, Klonla) | v5q (v5p + Trowel gibi ok/halka/boyut tutamaclari, BOYUT sonrasi yanlis kirmizi isaret duzeltildi) | v5p (v5o + SPRB_Tasi + SPRB_Boyut araclari + CC YONTEM) | v5o (v5n + ONIZLEME stil/saydamlik + TIKLA MODU) | v5n (v5m + SERVO GIZLI + donen blok kirmizi isaret ve asama dokumu) | v5m (v5l + SIRA x20/x40/x100 + hazir ayar 10 EN IYI 0.8sn) | v5l (v5k + konulan blok takibi: elle Anchored acilinca donus kontrolu, SPRB_placer_bloklar.txt)")
 notify(GENV.SPRB_T("n_ready"))
