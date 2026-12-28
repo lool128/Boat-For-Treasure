@@ -1,4 +1,4 @@
--- SPRB_Surus surum=4 api=1
+-- SPRB_Surus surum=5 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -97,6 +97,7 @@ do
             S.pos = d.Magnitude <= st and a.pos or S.pos + d.Unit * st
             S.yaw = math.abs(y) <= 3 * dt and a.yaw or S.yaw + (y > 0 and 3 or -3) * dt
             if S.pos == a.pos and S.yaw == a.yaw and not S.tg then S.auto = nil; if a.cmd then D.cmd = a.cmd end end
+        elseif S.tk then D.tkAdim(S, dt)
         elseif S.follow then   -- BENI TAKIP ET: yapinin alti basimin fh stud ustunde
             local up = (D.pad.Space and 1 or 0) - (D.pad.LeftControl and 1 or 0)
             if up ~= 0 then D.fh = math.clamp(D.fh + up * 25 * dt, -10, 300); S.fhs = true end
@@ -151,7 +152,7 @@ do
         S.touch = {}
     end
     local function fix(S)
-        S.auto = nil; S.drive = false; S.follow = nil; S.fixing = true
+        S.auto = nil; S.drive = false; S.follow = nil; S.tk = nil; S.fixing = true
         if S.fz then pcall(GENV.SPRB_FIZ.stop, S.fz, "mod " .. D.denAd()); S.fz = nil end
         task.wait(0.35)
         local t0 = os.clock()
@@ -531,7 +532,7 @@ do
         tiltTo(S, B * (k == "R" and CFrame.Angles(-math.pi / 2, 0, 0) or CFrame.Angles(0, 0, -math.pi / 2)) * B:Inverse() * (S.tg or S.tl or CFrame.new()))
     end
     table.insert(conns, UIS.InputBegan:Connect(function(i, gp)
-        if gp or not D.S or UIS:GetFocusedTextBox() then return end
+        if gp or not D.S or D.tkOn or UIS:GetFocusedTextBox() then return end
         local k = i.KeyCode == Enum.KeyCode.R and "R" or i.KeyCode == Enum.KeyCode.T and "T"
         if not k then return end
         local c = LP.Character
@@ -562,14 +563,14 @@ do
                 local P = D.P   -- DEVAM: GERI DON ilk yere doner
                 S.home0 = P and P.home and S.byM[P.home[1]] and P.home or {S.P[1].m, S.P[1].cf}
                 D.P = {l = models, name = opt.name, home = S.home0, on = true}
-                D.mode(opt.follow, S)
+                if opt.tele then D.tkBas(S, opt) else D.mode(opt.follow, S) end
             end
             draw()
             while not D.cmd do
                 local h = hum()
                 if D.halt then break end
                 if not (h and h.Health > 0) then   -- olum: yapi yerinde tutulur, dogunca sabitlenir
-                    log("YAPIYI SUR | karakter oldu, yapi tutuluyor"); S.drive = false; S.follow = nil; S.auto = nil; 
+                    log("YAPIYI SUR | karakter oldu, yapi tutuluyor"); S.drive = false; S.follow = nil; S.auto = nil; S.tk = nil
                     waitFor(function() local x = hum(); return x and x.Health > 0 and x ~= h and findTool("PropertiesTool") and findTool("DeleteTool") and true end, 20)
                     task.wait(0.3); if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end S.pRF = rfOf("PropertiesTool", "SetPropertieRF") or S.pRF
                     break
@@ -587,7 +588,7 @@ do
             log("YAPIYI SUR HATASI (sabitleme): " .. tostring(n))
             pcall(anch, S.P, true, S); drop(S); pcall(delCars, S); pcall(collOn, S)
         end
-        lock(S, false); cam(nil)
+        lock(S, false); if opt.tele then D.P = nil; D.tkBit() else cam(nil) end
         if S.fhs then D.setFH(D.fh) end
         if not opt.to then D.U[#D.U + 1] = {to = {S.P[1].m, S.P[1].cf}, l = models}; if #D.U > 30 then table.remove(D.U, 1) end end
         if D.P then D.P.on = nil; D.P.fol = S.follow0 end
@@ -626,7 +627,7 @@ do
     table.insert(conns, UIS.InputBegan:Connect(function(i, gp)
         if gp or not press(i) then return end
         if D.run or not D.pick then return end
-        local m = under(); if not m then return end
+        D.pickT = os.clock(); local m = under(); if not m then return end
         D.down = {x = mouse.X, y = mouse.Y, m = m}
     end))
     table.insert(conns, UIS.InputEnded:Connect(function(i)
@@ -644,9 +645,9 @@ do
     end))
     -- ===== PANEL =====
     local GRN, GRY, BLU, RED = Color3.fromRGB(45, 120, 70), Color3.fromRGB(70, 60, 62), Color3.fromRGB(50, 80, 130), Color3.fromRGB(150, 55, 55)
-    D.leave = function() if D.pick and not D.run then D.pick = nil; setSel({}); clk(); draw() end end   -- sekmeden cikinca secim modu kapanir
+    D.leave = function() if D.pick and not D.run and not D.tkOn then D.pick = nil; setSel({}); clk(); draw() end end   -- sekmeden cikinca secim modu kapanir
     D.embed = function(par, order)   -- SURUS sekmesinin alt kismi
-        local w = Instance.new("Frame", par); w.Size = UDim2.new(1, -4, 0, 150); w.LayoutOrder = order; w.BackgroundColor3 = Color3.fromRGB(28, 29, 37); w.BorderSizePixel = 0; corner(w, UDim.new(0, 8))
+        local w = Instance.new("Frame", par); w.Size = UDim2.new(1, -4, 0, 182); w.LayoutOrder = order; w.BackgroundColor3 = Color3.fromRGB(28, 29, 37); w.BorderSizePixel = 0; corner(w, UDim.new(0, 8))
         local function el(cls, x, y, wd, h, txt, col)
             local e = Instance.new(cls, w); e.Position = UDim2.new(x / 232, 0, 0, y); e.Size = UDim2.new(wd / 232, 0, 0, h); e.Font = Enum.Font.GothamBold; e.TextSize = 11; e.TextColor3 = Color3.new(1, 1, 1); e.Text = txt or ""; e.BorderSizePixel = 0
             if col then e.BackgroundColor3 = col; corner(e, UDim.new(0, 5)) else e.BackgroundTransparency = 1; e.TextXAlignment = Enum.TextXAlignment.Left end
@@ -664,8 +665,10 @@ do
         local bY = bt(120, 58, 104, 26, "", BLU, function() D.yon = not D.yon end)
         bt(8, 88, 216, 22, L("SE\u{00C7}\u{0130}M\u{0130} BIRAK", "CLEAR SELECTION", "QUITAR SELECCI\u{00D3}N"), GRY, function() if not D.run then D.P = nil; setSel({}) end end)
         local bG = bt(8, 114, 216, 30, "", GRN, function() if D.run or (D.P and not D.P.name) then task.spawn(D.dur) else task.spawn(D.start) end end); bG.TextSize = 13
+        local bK = bt(8, 148, 216, 28, "", Color3.fromRGB(28, 110, 150), function() D.tkAc() end); bK.TextSize = 12
         D.draw = function()
             if D.pbar then D.pbar() end
+            bK.Text = L("TELEK\u{0130}NEZ\u{0130}", "TELEKINESIS", "TELEQUINESIS") .. (D.tkOn and L(": A\u{00C7}IK", ": ON", ": SI") or ""); bK.BackgroundColor3 = D.tkOn and GRN or Color3.fromRGB(28, 110, 150)
             bP.Text = D.pick and L("yap\u{0131}na t\u{0131}kla...", "click a build...", "clic...") or L("YAPI SE\u{00C7}", "SELECT", "ELEGIR"); bP.BackgroundColor3 = D.pick and GRN or BLU
             bY.Text = D.yon and L("Y\u{00F6}n: kamera", "Turn: camera", "Giro: c\u{00E1}mara") or L("Y\u{00F6}n: sabit", "Turn: fixed", "Giro: fijo")
             bG.Text = D.S and L("DUR", "STOP", "PARAR") or D.run and "..." or (D.P and not D.P.name) and L("DEVAM", "RESUME", "SEGUIR") or L("S\u{00DC}R", "DRIVE", "CONDUCIR"); bG.BackgroundColor3 = D.S and Color3.fromRGB(170, 100, 30) or GRN
@@ -711,7 +714,8 @@ do
             local S = D.S
             local P = D.P
             local go = S and (S.drive or S.follow) and not S.fixing
-            local on = P and not D.hid or false
+            if D.TK then D.TK.hud() end
+            local on = P and not D.hid and not D.tkOn or false
             if not on and w.Visible then for n in pairs(D.pad) do D.pad[n] = nil end end
             w.Visible = on
             if not on then return end
@@ -742,6 +746,259 @@ do
             end
             if S and S.follow then hl.Text = L("Y\u{00FC}kseklik: ", "Height: ", "Altura: ") .. math.floor(D.fh + 0.5) end
         end))
+    end
+    -- ===== TELEKINEZI: sadece kendi yapin. Tut, tasi, dondur, dondur(buz), cek, firlat. Carpisma surus boyunca zaten kapali =====
+    do
+        local TK = {d = 40, x = 0, y = 0, yapi = not GENV.SPRB_MOB}; D.TK = TK
+        local OYUN = game.PlaceId == 537413528 or game.GameId == 210851291   -- sadece Build A Boat For Treasure
+        if GENV.SPRB_SIM then OYUN = true end
+        local MAVI, BUZ, TUR = Color3.fromRGB(90, 200, 255), Color3.fromRGB(190, 240, 255), Color3.fromRGB(255, 150, 50)
+        local ENC = 1500
+        local GF = WS:FindFirstChild("SPRB_Ghosts"); if not GF then GF = Instance.new("Folder"); GF.Name = "SPRB_Ghosts"; GF.Parent = WS end
+        local vis
+        local function camCF() local c = WS.CurrentCamera; return c and c.CFrame or CFrame.new() end
+        local function yon()   -- bilgisayarda farenin, telefonda ekran ortasinin gosterdigi yer
+            if not GENV.SPRB_MOB then local ok, d = pcall(function() return mouse.UnitRay.Direction end); if ok and d and d.Magnitude > 0.1 then return d.Unit end end
+            return camCF().LookVector
+        end
+        local function hedefBlok()
+            if not GENV.SPRB_MOB then return under() end
+            local r = infBlocks(); if not r then return end
+            local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Include; p.FilterDescendantsInstances = {r}
+            local c = camCF(); local h = WS:Raycast(c.Position, c.LookVector * 1500, p); local m = h and modelOf(h.Instance, r)
+            if m and m:FindFirstChild("PPart") then return m end
+        end
+        -- isin + cerceve (sadece kendi ekraninda)
+        local function gorsel(on)
+            if vis then for _, o in pairs(vis) do pcall(function() o:Destroy() end) end vis = nil end
+            if not on then return end
+            pcall(function()
+                local v = {}; vis = v
+                local b = Instance.new("Part"); b.Name = "SPRB_TK"; b.Anchored = true; b.CanCollide = false; b.CanQuery = false; b.CanTouch = false; b.Transparency = 1; b.Size = Vector3.new(1, 1, 1); b.Parent = GF; v.b = b
+                local s = Instance.new("SelectionBox"); s.Adornee = b; s.LineThickness = 0.1; s.Color3 = MAVI; s.Parent = b; v.s = s
+                local c = LP.Character; local el_ = c and (c:FindFirstChild("RightHand") or c:FindFirstChild("Right Arm") or c:FindFirstChild("HumanoidRootPart"))
+                local a0, a1 = Instance.new("Attachment"), Instance.new("Attachment"); a0.Parent = el_; a1.Parent = b; v.a0 = a0; v.a1 = a1
+                local be = Instance.new("Beam"); be.Attachment0 = a0; be.Attachment1 = a1; be.FaceCamera = true; be.Width0 = 0.35; be.Width1 = 1.4; be.LightEmission = 1; be.LightInfluence = 0; be.Segments = 16; be.Color = ColorSequence.new(MAVI); be.Parent = b; v.be = be
+            end)
+        end
+        local rk
+        local function renk(c) if rk == c or not vis then return end rk = c; pcall(function() vis.s.Color3 = c; vis.be.Color = ColorSequence.new(c) end) end
+        -- tekerlek kamerayi degil yapiyi oynatsin
+        local function zoom(on)
+            pcall(function()
+                if on and not TK.zm then
+                    local r = hrpOf(); local z = r and (camCF().Position - r.Position).Magnitude or 12
+                    TK.zm = {LP.CameraMinZoomDistance, LP.CameraMaxZoomDistance}
+                    z = math.clamp(z, 0.5, 400); LP.CameraMaxZoomDistance = z; LP.CameraMinZoomDistance = z
+                elseif not on and TK.zm then local a = TK.zm; TK.zm = nil; LP.CameraMinZoomDistance = 0.5; LP.CameraMaxZoomDistance = a[2]; LP.CameraMinZoomDistance = a[1] end
+            end)
+        end
+        local function yaricap(S) return math.max(S.sz.X, S.sz.Y, S.sz.Z) / 2 end
+        local function enAz(S) local r = hrpOf(); local z = r and (camCF().Position - r.Position).Magnitude or 12; return z + yaricap(S) + 6 end
+        D.tkBas = function(S, opt)   -- run() kontrolu alinca
+            local c, u = camCF(), yon()
+            local v = S.pos - c.Position
+            TK.d = math.clamp(v:Dot(u), enAz(S), 700)
+            TK.o = c:VectorToObjectSpace(S.pos - (c.Position + u * TK.d)); TK.x, TK.y = 0, 0
+            if opt.cek or TK.o.Magnitude > 60 then TK.o = V0 end
+            if opt.cek then TK.d = enAz(S) + 4 end
+            TK.v, TK.sarj, TK.z, TK.hed = nil, nil, nil, nil
+            S.tk = TK; S.drive = false; S.follow = nil
+            zoom(true); lock(S, TK.yapi); gorsel(true); rk = nil; renk(MAVI); draw()
+        end
+        D.tkBit = function() TK.v, TK.sarj, TK.z = nil, nil, nil; zoom(false); gorsel(false); draw() end
+        local function yatir(S, ax, a)   -- dunya ekseni etrafinda
+            local Y = CFrame.Angles(0, S.yaw, 0)
+            S.tl = Y:Inverse() * CFrame.fromAxisAngle(ax, a) * Y * (S.tl or CFrame.new())
+            local r = S.tl; S.half = (math.abs(r.RightVector.Y) * S.sz.X + math.abs(r.UpVector.Y) * S.sz.Y + math.abs(r.LookVector.Y) * S.sz.Z) / 2
+        end
+        local function kisa(k) return D.pad[k] or (UIS:GetFocusedTextBox() == nil and UIS:IsKeyDown(Enum.KeyCode[k])) end
+        D.tkAdim = function(S, dt)   -- her karede
+            local c, u = camCF(), yon()
+            if vis then pcall(function() vis.b.Size = S.sz; vis.b.CFrame = target(S); if not TK.v then vis.be.Enabled = true end end) end
+            if TK.v then   -- FIRLATILDI: suzulur, bir yere degince ya da yavaslayinca sabitlenir
+                renk(TUR); TK.t = TK.t + dt
+                TK.v = TK.v * math.exp(-0.25 * dt) - Y1 * (75 * dt)
+                local q = TK.v; local yol = q.Magnitude * dt; local w = q.Unit
+                local on = math.abs(w.X) * S.sz.X / 2 + math.abs(w.Y) * S.half + math.abs(w.Z) * S.sz.Z / 2
+                local p = RaycastParams.new(); p.FilterType = Enum.RaycastFilterType.Exclude
+                local no = {GF, infBlocks()}; for _, x in ipairs(game:GetService("Players"):GetPlayers()) do if x.Character then no[#no + 1] = x.Character end end
+                p.FilterDescendantsInstances = no
+                local h = WS:Raycast(S.pos, w * (yol + on), p)
+                if h then
+                    S.pos = h.Normal.Y > 0.5 and Vector3.new(S.pos.X + q.X * dt, h.Position.Y + S.half, S.pos.Z + q.Z * dt) or S.pos + w * math.max(0, (h.Position - S.pos).Magnitude - on)
+                    TK.v = nil; D.cmd = "fix" return
+                end
+                S.pos = S.pos + q * dt; S.yaw = S.yaw + 2.5 * dt
+                if TK.t > 5 or (S.pos - TK.p0).Magnitude > 400 then TK.v = nil; D.cmd = "fix" end
+                return
+            end
+            if TK.sarj then renk(TUR); if vis then pcall(function() vis.be.Width1 = 1.4 + 3 * math.min(1, (os.clock() - TK.sarj) / 1.2) end) end else renk(TK.z and BUZ or MAVI) end
+            -- dondurme: Shift ile 45 derece (tus basilinca), Shift'siz surekli
+            local sh = kisa("LeftShift")
+            if not sh then
+                if kisa("R") then S.yaw = S.yaw + 2.2 * dt end
+                if kisa("T") then yatir(S, c.RightVector, -1.8 * dt) end
+            end
+            if TK.hed then   -- 45'lik adim yumusak
+                local k = math.min(1, dt * 10); local a = TK.hed * k; TK.hed = TK.hed - a; S.yaw = S.yaw + a; if math.abs(TK.hed) < 0.002 then S.yaw = S.yaw + TK.hed; TK.hed = nil end
+            end
+            if TK.z then return end   -- donduruldu: yerinde
+            local hz = math.clamp(TK.d * 0.6, 20, 160) * dt
+            if TK.yapi or D.pad.W or D.pad.S or D.pad.A or D.pad.D then
+                local function k(n) return D.pad[n] or (TK.yapi and kisa(n)) end
+                TK.d = TK.d + ((k("W") and 1 or 0) - (k("S") and 1 or 0)) * hz
+                TK.x = TK.x + ((k("D") and 1 or 0) - (k("A") and 1 or 0)) * hz
+            end
+            TK.y = TK.y + ((kisa("E") and 1 or 0) - (kisa("Q") and 1 or 0)) * hz
+            TK.d = math.clamp(TK.d, enAz(S), 700); TK.x = math.clamp(TK.x, -300, 300); TK.y = math.clamp(TK.y, -200, 300)
+            if TK.ui then return end   -- fare pencerenin ustunde: yapi oynamaz
+            local g = c.Position + u * TK.d + c:VectorToWorldSpace(TK.o) + c.RightVector * TK.x + Y1 * TK.y
+            local f = g - S.pos; local m = f.Magnitude
+            if m > 0.01 then S.pos = S.pos + f.Unit * math.min(m, math.min(m * 9, 420) * dt) end
+        end
+        -- ---- komutlar
+        local function tutan() local S = D.S; return S and S.tk and not S.fixing and not D.cmd and not TK.v and S or nil end
+        local function oynayan(m) return D.mv and D.mv.S and D.mv.S.byM and D.mv.S.byM[m] and true end   -- hareketli haritanin oynayan parcasi
+        TK.birak = function() if tutan() then D.cmd = "fix" end end
+        TK.tut = function(cek, dugme)
+            if tutan() then if cek then TK.d = enAz(D.S) + 4; TK.o = V0; TK.x, TK.y = 0, 0; TK.z = nil else TK.birak() end draw() return end
+            if D.run then return end
+            local m, l; if not (dugme and #D.list > 0) then m = hedefBlok() end
+            if m and oynayan(m) then notify(L("Bu, hareketli haritan\u{0131}n par\u{00E7}as\u{0131}. \u{00D6}nce HAREKET'i durdur", "This is part of the moving map. Stop MOTION first", "Es parte del mapa en movimiento. P\u{00E1}ralo antes")) return end
+            if m then l = D.sel[m] and alive(D.list) or cluster(m) elseif #D.list > 0 then l = alive(D.list) end   -- SECILI yapi varsa bakmadan da tutar
+            if not l or #l == 0 then notify(L("Kendi yap\u{0131}na bak ya da \u{00F6}nce YAPI SE\u{00C7}", "Aim at your own build or SELECT one first", "Apunta a tu obra o pulsa ELEGIR")) return end
+            if #l > ENC then notify(string.format(L("Bu yap\u{0131} \u{00E7}ok b\u{00FC}y\u{00FC}k: %d blok (en fazla %d)", "This build is too big: %d blocks (max %d)", "Obra demasiado grande: %d bloques (m\u{00E1}x. %d)"), #l, ENC)) return end
+            log("TELEKINEZI | tut " .. #l .. " blok" .. (cek and " (cek)" or "")); run(l, {tele = true, cek = cek})
+        end
+        TK.don = function() if tutan() then TK.z = not TK.z or nil
+            if not TK.z then local S = D.S; local c = camCF(); TK.d = math.clamp((S.pos - c.Position).Magnitude, enAz(S), 700); TK.o, TK.x, TK.y = V0, 0, 0 end draw() end end
+        TK.duz = function() local S = tutan(); if S then TK.hed = wrap(math.floor(S.yaw / (math.pi / 2) + 0.5) * (math.pi / 2) - S.yaw); tiltTo(S, CFrame.new()) end end
+        TK.adim = function(k) local S = tutan(); if not S then return end
+            if k == "R" then TK.hed = (TK.hed or 0) + math.rad(45) else
+                local r = camCF().RightVector; r = math.abs(r.X) > math.abs(r.Z) and Vector3.new(r.X > 0 and 1 or -1, 0, 0) or Vector3.new(0, 0, r.Z > 0 and 1 or -1)
+                if S.tg then S.tl = S.tg; S.tg = nil end
+                local Y = CFrame.Angles(0, S.yaw, 0); tiltTo(S, Y:Inverse() * CFrame.fromAxisAngle(r, math.rad(-45)) * Y * (S.tl or CFrame.new())) end
+        end
+        TK.fbas = function() if tutan() and not TK.sarj then TK.sarj = os.clock() end end
+        TK.fbit = function()
+            local s = TK.sarj; TK.sarj = nil; local S = tutan(); if not (s and S) then return end
+            local g = math.min(1, (os.clock() - s) / 1.2)
+            TK.z = nil; TK.p0 = S.pos; TK.t = 0; TK.v = yon() * (60 + 180 * g) + Y1 * 18
+            if vis then pcall(function() vis.be.Enabled = false end) end
+            lock(S, false); log(string.format("TELEKINEZI | firlat %%%d", g * 100)); draw()
+        end
+        TK.mod = function() TK.yapi = not TK.yapi; local S = tutan(); if S then lock(S, TK.yapi) end draw() end
+        D.tkAc = function(v)
+            if v == nil then v = not D.tkOn end
+            if v and not OYUN then notify(L("Telekinezi sadece Build A Boat'ta \u{00E7}al\u{0131}\u{015F}\u{0131}r", "Telekinesis only works in Build A Boat", "Telequinesis solo funciona en Build A Boat")) return end
+            if v and D.run then notify(L("\u{00D6}nce s\u{00FC}rmeyi durdur", "Stop driving first", "Para de conducir primero")) return end
+            if not v then TK.birak() end
+            D.tkOn = v or nil; if v then D.pick = nil; pcall(function() hum():UnequipTools() end) end
+            clk(); if v then GENV.SPRB_NOCLICK = true end; draw()
+        end
+        -- ---- BLOKLARIMI TOPLA: ana yapidan ve kurulu haritalardan ayri, kucuk kopuk parcalar yanina dizilir
+        TK.topla = function()
+            if D.run or A.busy then notify(L("\u{00D6}nce i\u{015F} bitsin", "Wait for the job", "Espera a que termine")) return end
+            local root = infBlocks(); if not root then return end
+            local kur, gor, kum = {}, {}, {}
+            for _, v in pairs(GENV.SPRB_PKT and GENV.SPRB_PKT.live or {}) do for _, x in pairs(v.c or {}) do kur[x] = true end end
+            if D.mv and D.mv.S then for m in pairs(D.mv.S.byM or {}) do kur[m] = true end for _, m in ipairs(D.mv.S.cars or {}) do kur[m] = true end end
+            local bas = 0
+            for _, m in ipairs(root:GetChildren()) do if not gor[m] and not kur[m] and m:FindFirstChild("PPart") then
+                bas = bas + 1; if bas > 400 then break end
+                local l = cluster(m); local ok = true; for _, x in ipairs(l) do gor[x] = true; if kur[x] then ok = false end end
+                if ok then kum[#kum + 1] = l end
+            end end
+            table.sort(kum, function(a, b) return #a > #b end)
+            local al, n = {}, 0
+            for i = (kum[1] and #kum[1] <= 8) and 1 or 2, #kum do if #kum[i] <= 40 and n + #kum[i] <= 300 then al[#al + 1] = kum[i]; n = n + #kum[i] end end   -- en buyugu ana yapidir, dokunulmaz
+            if #al == 0 then notify(L("Da\u{011F}\u{0131}n\u{0131}k blok yok", "No scattered blocks", "No hay bloques sueltos")) return end
+            local function git(l) if not begin() then return end local h = hand(); local S = {c = v2Ctx()}
+                if S.c then for _, e in ipairs(l) do repair(S, {{m = e[1], pp = e[1]:FindFirstChild("PPart") or e[1]}}, function() return e[2] end) end end; park(h); finish() end
+            GENV.SPRB_TBAR(string.format(L("%d da\u{011F}\u{0131}n\u{0131}k par\u{00E7}a (%d blok) \u{00F6}n\u{00FC}ne toplans\u{0131}n m\u{0131}?", "Gather %d loose pieces (%d blocks) in front of you?", "\u{00BF}Juntar %d piezas sueltas (%d bloques) delante?"), #al, n), {
+                {L("TOPLA", "GATHER", "JUNTAR"), Color3.fromRGB(45, 120, 70), function()
+                    GENV.SPRB_TBAR()
+                    local r = hrpOf(); if not r then return end
+                    local f = camF(); local sag = Vector3.new(-f.Z, 0, f.X); local x, z, en = 0, 14, 0; local isl, esk = {}, {}
+                    for _, l in ipairs(al) do l = alive(l); if #l > 0 then
+                        local cf, sz = groupAABB(l); local g = math.max(sz.X, sz.Z)
+                        if x > 0 and x + g > 60 then x = 0; z = z + en + 3; en = 0 end
+                        local p = r.Position + sag * (x + g / 2 - 30) + f * (z + g / 2); p = Vector3.new(p.X, r.Position.Y - 3 + sz.Y / 2, p.Z)
+                        local d = p - cf.Position; x = x + g + 3; en = math.max(en, g)
+                        for _, m in ipairs(l) do local q = m.PPart.CFrame; esk[#esk + 1] = {m, q}; isl[#isl + 1] = {m, q + d} end
+                    end end
+                    log("TELEKINEZI | topla: " .. #al .. " parca, " .. #isl .. " blok"); git(isl)
+                    GENV.SPRB_TBAR(L("Topland\u{0131}. Be\u{011F}enmediysen geri koy", "Gathered. Not happy? Put them back", "Juntados. \u{00BF}Devolverlos?"), {{L("GER\u{0130} KOY", "PUT BACK", "DEVOLVER"), Color3.fromRGB(120, 60, 40), function() GENV.SPRB_TBAR(); local l = {}; for _, e in ipairs(esk) do if e[1].Parent then l[#l + 1] = e end end git(l) end}, {L("TAMAM", "OK", "LISTO"), Color3.fromRGB(70, 60, 62), function() GENV.SPRB_TBAR() end}})
+                end},
+                {L("VAZGE\u{00C7}", "CANCEL", "CANCELAR"), Color3.fromRGB(70, 60, 62), function() GENV.SPRB_TBAR() end}})
+        end
+        -- ---- tuslar
+        local function tus(i) for _, k in ipairs({"F", "G", "Z", "C", "V", "R", "T"}) do if i.KeyCode == Enum.KeyCode[k] then return k end end end
+        table.insert(conns, UIS.InputBegan:Connect(function(i, gp)
+            if not D.tkOn or gp or UIS:GetFocusedTextBox() then return end
+            if press(i) then if D.pick then return end TK.dn = {x = mouse.X, y = mouse.Y, t = os.clock(), dok = i.UserInputType == Enum.UserInputType.Touch} return end
+            local k = tus(i); if D.pick then return end
+            if k == "F" then TK.fbas() elseif k == "G" then TK.don() elseif k == "Z" and not UIS:IsKeyDown(Enum.KeyCode.LeftControl) then TK.duz() elseif k == "C" then task.spawn(TK.tut, true) elseif k == "V" then TK.mod()
+            elseif (k == "R" or k == "T") and UIS:IsKeyDown(Enum.KeyCode.LeftShift) then TK.adim(k) end
+        end))
+        table.insert(conns, UIS.InputEnded:Connect(function(i)
+            if not D.tkOn then TK.sarj = nil; TK.dn = nil return end
+            if tus(i) == "F" then TK.fbit() return end
+            local w = press(i) and TK.dn; if not w then return end TK.dn = nil
+            if os.clock() - w.t < 0.6 and math.abs(mouse.X - w.x) + math.abs(mouse.Y - w.y) < 14 and not (w.dok and D.S) then task.spawn(TK.tut) end   -- telefonda dokunma birakmaz, dugme birakir
+        end))
+        pcall(function() table.insert(conns, UIS.InputChanged:Connect(function(i)
+            if D.tkOn and i.UserInputType == Enum.UserInputType.MouseWheel and tutan() then TK.d = math.clamp(TK.d + i.Position.Z * math.max(3, TK.d * 0.12), enAz(D.S), 700) end
+        end)) end)
+        -- ---- pencere
+        local w = Instance.new("Frame", gui); w.Name = "SPRB_Telekinezi"; w.Size = UDim2.new(0, 236, 0, 190); w.Position = UDim2.new(1, -254, 1, -230); w.BackgroundColor3 = Color3.fromRGB(18, 22, 32); w.BackgroundTransparency = 0.06; w.BorderSizePixel = 0; w.Active = true; w.Visible = false; corner(w, UDim.new(0, 8))
+        local sk = Instance.new("UIStroke", w); sk.Color = MAVI; sk.Thickness = 1; sk.Transparency = 0.3
+        if GENV.SPRB_MOB then pcall(function() local u = Instance.new("UIScale", w); u.Scale = math.clamp(WS.CurrentCamera.ViewportSize.Y / 400, 0.85, 1.2) end) end
+        w.MouseEnter:Connect(function() TK.ui = not GENV.SPRB_MOB or nil end); w.MouseLeave:Connect(function() TK.ui = nil end)
+        local KOY, PUR = Color3.fromRGB(43, 47, 60), Color3.fromRGB(83, 74, 183)
+        local function el(cls, x, y, wd, h, size, c)
+            local e = Instance.new(cls, w); e.Position = UDim2.new(0, x, 0, y); e.Size = UDim2.new(0, wd, 0, h); e.Font = Enum.Font.GothamBold; e.TextSize = size; e.TextColor3 = Color3.new(1, 1, 1); e.Text = ""; e.BorderSizePixel = 0
+            if c then e.BackgroundColor3 = c; corner(e, UDim.new(0, 5)) else e.BackgroundTransparency = 1; e.TextXAlignment = Enum.TextXAlignment.Left end
+            return e
+        end
+        local ti = el("TextLabel", 8, 4, 190, 16, 11); ti.TextColor3 = MAVI
+        local ne = el("TextLabel", 8, 20, 220, 14, 9); ne.TextColor3 = Color3.fromRGB(170, 200, 170); ne.TextTruncate = Enum.TextTruncate.AtEnd
+        local X_ = el("TextButton", 212, 4, 18, 16, 10, Color3.fromRGB(163, 45, 45)); X_.Text = "X"; X_.MouseButton1Click:Connect(function() D.tkAc(false) end)
+        local BT = {}
+        local function bt(i, j, tr, en, es, c, fn, bas)   -- bas: basili tutulan yon tusu
+            local b = el("TextButton", 6 + (i - 1) * 57, 38 + (j - 1) * 30, 53, 26, 8, c); b.TextWrapped = true; BT[#BT + 1] = {b = b, t = {tr, en, es}}
+            if bas then
+                b.InputBegan:Connect(function(q) if press(q) then D.pad[bas] = true end end); b.InputEnded:Connect(function(q) if press(q) then D.pad[bas] = nil end end); b.MouseLeave:Connect(function() D.pad[bas] = nil end)
+            else b.MouseButton1Click:Connect(function() task.spawn(fn); draw() end) end
+            return b
+        end
+        local bT = bt(1, 1, "", "", "", Color3.fromRGB(45, 120, 70), function() TK.tut(nil, true) end)
+        bt(2, 1, "\u{00C7}EK\nC", "PULL\nC", "ATRAER\nC", Color3.fromRGB(24, 95, 165), function() TK.tut(true, true) end)
+        local bG = bt(3, 1, "DONDUR\nG", "FREEZE\nG", "CONGELAR\nG", Color3.fromRGB(50, 110, 140), function() TK.don() end)
+        local bF = el("TextButton", 6 + 3 * 57, 38, 53, 26, 8, Color3.fromRGB(190, 95, 25)); BT[#BT + 1] = {b = bF, t = {"FIRLAT\nF", "THROW\nF", "LANZAR\nF"}}
+        bF.InputBegan:Connect(function(q) if press(q) then TK.fbas() end end); bF.InputEnded:Connect(function(q) if press(q) then TK.fbit() end end)
+        bt(1, 2, "UZAK\nW", "FAR\nW", "LEJOS\nW", KOY, nil, "W"); bt(2, 2, "YAKIN\nS", "NEAR\nS", "CERCA\nS", KOY, nil, "S"); bt(3, 2, "SOL\nA", "LEFT\nA", "IZQ\nA", KOY, nil, "A"); bt(4, 2, "SA\u{011E}\nD", "RIGHT\nD", "DER\nD", KOY, nil, "D")
+        bt(1, 3, "YUKARI\nE", "UP\nE", "SUBIR\nE", KOY, nil, "E"); bt(2, 3, "A\u{015E}A\u{011E}I\nQ", "DOWN\nQ", "BAJAR\nQ", KOY, nil, "Q"); bt(3, 3, "D\u{00D6}ND\u{00DC}R\nR", "TURN\nR", "GIRAR\nR", PUR, nil, "R"); bt(4, 3, "YATIR\nT", "TILT\nT", "INCLINAR\nT", PUR, nil, "T")
+        bt(1, 4, "45\u{00B0}\nD\u{00D6}N", "TURN\n45\u{00B0}", "GIRAR\n45\u{00B0}", PUR, function() TK.adim("R") end); bt(2, 4, "45\u{00B0}\nYATIR", "TILT\n45\u{00B0}", "INCL.\n45\u{00B0}", PUR, function() TK.adim("T") end); bt(3, 4, "D\u{00DC}ZELT\nZ", "RESET\nZ", "RECTO\nZ", KOY, function() TK.duz() end)
+        local bV = bt(4, 4, "", "", "", KOY, function() TK.mod() end)
+        local bS = el("TextButton", 6, 160, 110, 24, 9, Color3.fromRGB(50, 80, 130)); bS.MouseButton1Click:Connect(function() if D.run then return end D.pick = not D.pick or nil; clk(); GENV.SPRB_NOCLICK = true; draw() end)
+        local bO = el("TextButton", 120, 160, 110, 24, 9, Color3.fromRGB(45, 95, 80)); bO.MouseButton1Click:Connect(function() task.spawn(TK.topla) end)
+        TK.hud = function()
+            w.Visible = D.tkOn or false
+            if not D.tkOn then TK.ui = nil return end
+            if not GENV.SPRB_NOCLICK then GENV.SPRB_NOCLICK = true end
+            for _, e in ipairs(BT) do if e.t[1] ~= "" then e.b.Text = L(e.t[1], e.t[2], e.t[3]) end end
+            local S = D.S and D.S.tk and D.S or nil
+            ti.Text = L("TELEK\u{0130}NEZ\u{0130}", "TELEKINESIS", "TELEQUINESIS")
+            bT.Text = S and L("BIRAK\nt\u{0131}k", "DROP\nclick", "SOLTAR\nclic") or D.run and "..." or L("TUT\nt\u{0131}k", "GRAB\nclick", "TOMAR\nclic"); bT.BackgroundColor3 = S and Color3.fromRGB(150, 55, 55) or Color3.fromRGB(45, 120, 70)
+            bG.BackgroundColor3 = S and TK.z and Color3.fromRGB(90, 190, 230) or Color3.fromRGB(50, 110, 140)
+            bV.Text = "WASD V\n" .. (TK.yapi and L("YAPI", "BUILD", "OBRA") or L("KARAKTER", "WALK", "ANDAR"))
+            bS.Text = D.pick and L("yap\u{0131}na t\u{0131}kla...", "click a build...", "clic...") or #D.list > 0 and not S and L("SE\u{00C7}\u{0130}L\u{0130}: ", "SELECTED: ", "ELEGIDOS: ") .. #D.list or L("YAPI SE\u{00C7}", "SELECT", "ELEGIR"); bS.BackgroundColor3 = D.pick and Color3.fromRGB(45, 120, 70) or Color3.fromRGB(50, 80, 130)
+            bO.Text = L("BLOKLARIMI TOPLA", "GATHER BLOCKS", "JUNTAR BLOQUES")
+            ne.Text = S and (TK.v and L("F\u{0131}rlat\u{0131}ld\u{0131}!", "Thrown!", "\u{00A1}Lanzada!") or TK.z and L("Donduruldu", "Frozen", "Congelada") or L("Tutuluyor: ", "Holding: ", "Sujetando: ") .. #S.P .. L(" blok", " blocks", " bloques")) or D.run and L("Al\u{0131}n\u{0131}yor...", "Taking...", "Tomando...") or L("Kendi yap\u{0131}na t\u{0131}kla ya da YAPI SE\u{00C7}", "Click your build or press SELECT", "Haz clic en tu obra o ELEGIR")
+        end
+        GENV.SPRB_DRAG(w, "telekinezi")
     end
     D.surdur = run
     if D.yuklendi then D.yuklendi() end

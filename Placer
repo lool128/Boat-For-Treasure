@@ -6545,7 +6545,7 @@ end)()
     pcall(function() local n = isfile(FH) and tonumber(readfile(FH)); if n and n == n then D.fh = math.clamp(n, -10, 300) end end)
     D.setFH = function(n) D.fh = math.clamp(math.floor(n * 10 + 0.5) / 10, -10, 300); pcall(function() writefile(FH, tostring(D.fh)) end) end
     local function draw() if D.draw then pcall(D.draw) end if D.hud then pcall(D.hud) end if D.hook then pcall(D.hook) end end
-    local function clk() GENV.SPRB_NOCLICK = (D.pick or D.dropw or D.yer) and true or nil; GENV.SPRB_SURON = D.run end   -- sadece secim modlarinda tik blok koymaz; surerken placer calisir
+    local function clk() GENV.SPRB_NOCLICK = (D.pick or D.dropw or D.yer or D.tkOn) and true or nil; GENV.SPRB_SURON = D.run end   -- sadece secim modlarinda tik blok koymaz; surerken placer calisir
     D.clk = clk
     local function modelOf(p, root)
         while p and p.Parent ~= root do p = p.Parent end
