@@ -1,4 +1,4 @@
--- SPRB_Surus surum=10 api=1
+-- SPRB_Surus surum=11 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -159,6 +159,7 @@ do
             S.av = CFrame.Angles(0, a.h, 0) * CFrame.Angles(S.cp or 0, 0, S.cq or 0) * CFrame.Angles(0, -a.h, 0)
             S.pos = a.g + S.av.UpVector * S.half
         end
+        D.isin = isin; D.haric = haric
         D.arCevir = function() local a = D.S and D.S.ar; if a then a.on = (a.on or 0) + math.pi / 2 end end
         D.arBit = function(S)   -- sabitlenince: egimi sakla
             local p = S.ar and S.av and S.P[1]
@@ -221,7 +222,7 @@ do
                 else S.yo = nil end
             end
         end
-        if S.av and (S.auto or S.follow and not S.ai or S.tk or S.drive and not D.arb) then   -- ucus modunda egim yavasca duzelir
+        if S.av and (S.auto or S.follow and not S.ai and not S.mim or S.tk or S.drive and not D.arb) then   -- ucus modunda egim yavasca duzelir
             S.ar = nil; local e = 1 - math.min(1, 6 * dt); S.cp = (S.cp or 0) * e; S.cq = (S.cq or 0) * e
             if math.abs(S.cp) + math.abs(S.cq) < 0.002 then S.av = nil; S.cp = nil; S.cq = nil else S.av = CFrame.new():Lerp(S.av, e) end
         end
@@ -239,7 +240,7 @@ do
                 local h = S.ar.adim or 0
                 S.ph = (S.ph or 0) + math.clamp(h, -4, 4) * dt; if h == 0 then S.am = math.max(0, S.am - 6 * dt) end
             elseif on then S.ph = (S.ph or 0) + (mv and (D.boost and 1.6 or 1) or 0.55) * dt end
-            for _, f in pairs(S.fl) do f.M = f.H * GENV.SPRB_MOT(f.e, S.ph or 0, S.am) * f.Hi end
+            if not (S.mim and S.mim(S, dt)) then for _, f in pairs(S.fl) do f.M = f.H * GENV.SPRB_MOT(f.e, S.ph or 0, S.am) * f.Hi end end   -- mim: ROBOT beni taklit eder
         end
         if S.pos.Y < S.minY then S.pos = Vector3.new(S.pos.X, S.minY, S.pos.Z) end   -- cok asagida oyun parcalari siler
         local T = target(S)
