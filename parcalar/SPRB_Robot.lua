@@ -1,4 +1,4 @@
--- SPRB_Robot surum=9 api=1
+-- SPRB_Robot surum=10 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot; ben ne yaparsam onu yapar (yuru, zipla, dans)
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -1006,7 +1006,6 @@ do
         end)
     end
     Y.takip = takip
-    -- ===== KUR =====
     local function bekle(js, tam)   -- isler bitsin
         local t0 = os.clock()
         while os.clock() - t0 < 60 + #js do
@@ -1075,6 +1074,44 @@ do
         end
         K.yazi.birak(h)
     end
+    -- ===== UCARAK KUR: servo hesabi, dupe, kendi servolar + kopyalar, icinden gecme, hepsi ayni anda =====
+    local COK = 400   -- bundan cok blok parti parti tasinir
+    local function fabrika(P)   -- hareket: govdeden duran bir blok bulunur
+        return function(S) for _, e in ipairs(P.it) do if not e.k and S.byM[e.p.m] then return (P.kat and halka or taklit)(e, P)(S) end end end
+    end
+    local function ucus(P, cf0)
+        local rel, an = {}, {}; for _, q in ipairs(P.it) do rel[q.p.m] = q.cf; an[q.p.m] = q.k end
+        return {cf0 = cf0, rel = rel, an = an, h = P.har, box = P.box}
+    end
+    local function yanim(P)   -- robotun dogacagi yer: yanimda, ayagimin hizasinda
+        local h = beden(); if not h then return nil end
+        local f = h.CFrame.LookVector; f = V(f.X, 0, f.Z); f = f.Magnitude > 0.05 and f.Unit or V(0, 0, -1)
+        local p = h.Position + (P.kat and V(0, 0, 0) or V(-f.Z, 0, f.X) * (math.max(P.b.X, -P.a.X) + 4))
+        return CFrame.new(p.X, h.Position.Y - boyum(h) + (P.kat and 0.5 or 0), p.Z) * CFrame.Angles(0, yawOf(f), 0)
+    end
+    local function eskiYaz(P) local eski = Y.eski or {}; for _, q in ipairs(P.it) do local m = q.p.m; if not eski[m] then eski[m] = {cf = m.PPart.CFrame, s = m.PPart.Size} end end Y.eski = eski end
+    -- robot calisirken: durmadan yeni sekle ucar. donus: oldu mu
+    local function canliDonus()
+        local S = SR.S; if not (Y.tk and S and S.follow and SR.donustur and Y.R) then return false end
+        local l = {}; for _, m in ipairs(temizle()) do if S.byM[m] then l[#l + 1] = m end end
+        if #l < 0.93 * #Y.l or #l < AZ then return false end
+        local P, w = yap(l); if not P then notify(w) return nil end
+        if SR.S ~= S or S.fixing then return false end
+        local ek; for _, e in ipairs(Y.R.it) do if not e.k and S.byM[e.p.m] then ek = e break end end
+        local g = ek and ek.p.m.PPart.CFrame * ek.cf:Inverse(); if not g then return false end
+        local u = ucus(P, CFrame.new(g.Position) * CFrame.Angles(0, yawOf(g.LookVector), 0))
+        if Y.R.kat or P.kat then u.cf0 = yanim(P) or u.cf0 end
+        local no, n = {}, 0; for _, p in ipairs(S.P) do if not u.rel[p.m] then local e = Y.eski and Y.eski[p.m]; if e then u.sabit = u.sabit or {}; u.sabit[p.m] = e.cf; no[p.m] = true; n = n + 1 end end end   -- artan bloklar eski yerine
+        Y.orb = nil; Y.gez = nil; JZ = nil; Y.jad = nil
+        u.bitti = function(S2) if n > 0 then SR.birak(S2, no) end end
+        eskiYaz(P)
+        if not SR.donustur(S, u, fabrika(P)) then return false end
+        for _, q in ipairs(P.it) do q.tam = true; pcall(function() q.p.m:SetAttribute("SPRBRobot", true) end) end
+        Y.R = P; Y.sayfa = 3
+        log(string.format("ROBOT | durmadan donustu: sekil %d, %d blok, artan %d", P.sekil or 0, P.n, n))
+        return true
+    end
+    -- ===== KUR =====
     -- ayni cins bloklar arasinda es degistir: cok blok AYNI miktar kaysin (tek istekte 100 blok tasinir)
     K.esle = function(l2, B)
         local W = B - B.Position
@@ -1117,16 +1154,52 @@ do
         Y.is = true; draw()
         task.spawn(function()
             local ok, e = pcall(function()
-                if not GENV.SPRB_NEED("Surus") then return end
+                if not GENV.SPRB_NEED("Surus") or not GENV.SPRB_HRK() then return end
                 if A.busy or GENV.SPRB_PREINF or #A.queue > 0 then notify(L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER")) return end
+                if Y.tk then local d = canliDonus(); if d or d == nil then return end end
                 if SR.run and not SR.stop() then return end
                 secMod(false); onKapat()
                 local P, w = yap(temizle()); if not P then notify(w) return end
-                local B, w2, zone = yerBul(P); if not B then notify(w2) return end
-                local eski = Y.eski or {}
-                for _, q in ipairs(P.it) do local m = q.p.m; if not eski[m] then eski[m] = {cf = m.PPart.CFrame, s = m.PPart.Size} end end   -- ESKI YERINE icin ilk hal
-                Y.eski = eski
+                eskiYaz(P); local eski = Y.eski   -- ESKI YERINE icin ilk hal
                 kutuSil(); GENV.SPRB_HALT = nil
+                local B0 = yanim(P)
+                if P.n <= COK and B0 and SR.ayir then   -- UCARAK
+                    local t1, u = os.clock(), ucus(P, B0)
+                    local hd = {}; for m, r in pairs(u.rel) do hd[m] = B0 * r end
+                    Y.nk = L("servo hesaplan\u{0131}yor", "counting servos", "contando servos")
+                    SR.durB = nil; local kal = SR.ayir(hd, u.an, true); if SR.durB then log("ROBOT | hazirlikta durduruldu") return end
+                    local ms = {}; for _, q in ipairs(P.it) do if not kal[q.p.m] then ms[#ms + 1] = q.p.m end end
+                    if #ms >= AZ and not GENV.SPRB_HALT then
+                        local v = GENV.SPRB_SERVOVAR(); Y.nk = "\nServo: " .. #ms .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < #ms and ", " .. #ms - v .. L(" \u{00E7}o\u{011F}alt\u{0131}l\u{0131}yor", " being copied", " copiando") or "")
+                        SR.eksik = nil; Y.R = P; Y.tk = true; JZ = nil; Y.jad = nil; Y.orb = nil; Y.gez = nil
+                        u.bitti = function(S2) if not S2.fixing then Y.ucdu = os.clock() end end; Y.ucdu = nil
+                        task.spawn(function()
+                            local ok, e = pcall(SR.go, ms, {name = "Robot", follow = true, hedef = u, yz = fabrika(P)})
+                            if not ok then log("ROBOT HATASI (ucus): " .. tostring(e)) end
+                            if Y.ucdu and Y.R == P and not GENV.SPRB_HALT and not SR.run and not A.busy then pcall(SR.kaynat, ms) end   -- durunca uzuvlar tek parca olsun
+                            Y.tk = nil; draw()
+                        end)
+                        A.waitFor(function() return Y.ucdu or not Y.tk end, 120); Y.nk = nil
+                        if Y.ucdu then
+                            local S, n, ek = SR.S, 0, {}
+                            for _, q in ipairs(P.it) do if S and S.byM[q.p.m] then q.tam = true; n = n + 1; pcall(function() q.p.m:SetAttribute("SPRBRobot", true) end) else ek[#ek + 1] = q end end
+                            log(string.format("ROBOT | %d/%d parca ucarak yerinde | puan %.2f, ayrinti %d | secili %d, artan %d, dev %d | %.1f sn", n, #P.it, P.puan, P.ay, P.bilgi.n, P.art, P.buyuk, os.clock() - t1))
+                            if #ek == 0 then Y.sayfa = 3 return end
+                            -- gelmeyen blok: robot durur, eksik Move Tool ile yerine konur, devam eder
+                            log("ROBOT | servoyla gelmeyen " .. #ek .. ": Move Tool ile tamamlaniyor")
+                            if not SR.stop() then return end; A.waitFor(function() return not Y.tk end, 5)
+                            local kk; for _, q in ipairs(P.it) do if not q.k and q.tam then kk = q break end end
+                            local c = A.v2Ctx()
+                            if kk and c then local B = kk.p.m.PPart.CFrame * kk.cf:Inverse(); local js = {}; for i, q in ipairs(ek) do js[i] = {name = q.p.m.Name, worldCF = B * q.cf, zone = c.zone, keepServo = false, _m = q.p.m, _q = q} end
+                                gotur(js); for _, j in ipairs(js) do if yerinde(j) then j._q.p.m = j._m; j._q.tam = true end end end
+                            Y.is = nil; Y.sayfa = 3; takip() return
+                        end
+                        A.waitFor(function() return not SR.run end, 40); Y.R = nil
+                        if GENV.SPRB_HALT or SR.durB and not SR.eksik then log("ROBOT | kurarken durduruldu") return end
+                        log("ROBOT | ucarak kurulamadi (" .. (SR.eksik and "servo yetmedi" or "kontrol alinamadi") .. "), parti parti deneniyor")
+                    end
+                end
+                local B, w2, zone = yerBul(P); if not B then notify(w2) return end
                 local js, t0 = {}, os.clock()
                 for _, q in ipairs(P.it) do if q.p.reg and not q.rot then   -- blok zaten dogru yone bakiyorsa hic donmez
                     local r = (B - B.Position):Inverse() * (q.p.m.PPart.CFrame - q.p.m.PPart.CFrame.Position)
@@ -1140,7 +1213,13 @@ do
                     for _, l2 in pairs(g) do if #l2 > 1 then K.esle(l2, B) end end
                 end
                 for _, q in ipairs(P.it) do js[#js + 1] = {name = q.p.m.Name, worldCF = B * q.cf, zone = zone, keepServo = false, _m = q.p.m, _q = q} end
-                gotur(js)
+                if SR.tasi and not GENV.SPRB_HALT then   -- once servoyla parti parti; gelmeyen Move Tool'a kalir
+                    local hd = {}; for _, j in ipairs(js) do hd[j._m] = j.worldCF end
+                    local r = SR.tasi(hd, "Robot"); local no = {}; for _, m in ipairs(r) do no[m] = true end
+                    local k = {}; for _, j in ipairs(js) do if no[j._m] then k[#k + 1] = j end end
+                    if SR.tasDur then log("ROBOT | tasirken DUR'a basildi"); Y.R = nil return end
+                    if #k > 0 and not GENV.SPRB_HALT then gotur(k) end
+                else gotur(js) end
                 local ye = {}
                 for _, j in ipairs(js) do local m0 = j._q.p.m; if j._m ~= m0 then ye[m0] = j._m; eski[j._m] = eski[m0]; eski[m0] = nil; j._q.p.m = j._m end end
                 for i, m in ipairs(Y.l) do Y.l[i] = ye[m] or m end
@@ -1165,7 +1244,10 @@ do
                 local js = {}
                 for m, q in pairs(Y.eski or {}) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp then local b = (pp.Size - q.s).Magnitude > 0.05; js[#js + 1] = {name = m.Name, worldCF = q.cf, zone = c.zone, keepServo = false, _m = m} end end
                 if #js == 0 then notify(L("Geri al\u{0131}nacak robot yok", "No robot to undo", "No hay robot")) return end
-                GENV.SPRB_HALT = nil; gotur(js)
+                GENV.SPRB_HALT = nil
+                local k = js
+                if SR.tasi then local hd = {}; for _, j in ipairs(js) do hd[j._m] = j.worldCF end; local no = {}; for _, m in ipairs(SR.tasi(hd, L("GER\u{0130} AL", "UNDO", "DESHACER"))) do no[m] = true end; k = {}; for _, j in ipairs(js) do if no[j._m] then k[#k + 1] = j end end end
+                if #k > 0 and not GENV.SPRB_HALT and not SR.tasDur then gotur(k) end
                 local n = 0; for _, j in ipairs(js) do if yerinde(j) then n = n + 1; Y.eski[j._m] = nil; pcall(function() j._m:SetAttribute("SPRBRobot", nil) end) end end
                 if n == #js then Y.R = nil; Y.eski = nil end
                 log(string.format("ROBOT | eski yerine donen %d/%d", n, #js)); notify(L("Eski yerine d\u{00F6}nd\u{00FC}: ", "Moved back: ", "De vuelta: ") .. n .. " / " .. #js)
@@ -1286,7 +1368,7 @@ do
             or (Y.hesap or not Y.son) and L("Hesaplan\u{0131}yor... ", "Calculating... ", "Calculando... ") .. n
             or Y.son.w and n .. L(" blok se\u{00E7}ili\n", " blocks selected\n", " bloques elegidos\n") .. Y.son.w
             or n .. L(" bloktan ", " blocks, ", " bloques, ") .. Y.son.n .. L(" tanesi kullan\u{0131}l\u{0131}yor", " used", " usados") .. (Y.son.kat and "  \u{2022}  " .. Y.son.kat .. L(" kat", " layers", " capas") or "")
-                .. "\n" .. (function() local g, v = Y.son.sv or 6, GENV.SPRB_SERVOVAR(); return "Servo: " .. g .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < g and (GENV.SPRB_CARN("Servo")) < 1 and L(" (en az 1 servon olmal\u{0131})", " (you need at least 1)", " (necesitas 1)") or v < g and L(" (INF v2 tamamlar)", " (INF v2 fills)", " (INF v2)") or "") end)()
+                .. "\n" .. (function() local g, v = math.min(Y.son.n or 6, 300), GENV.SPRB_SERVOVAR(); return "Servo: " .. g .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < g and (GENV.SPRB_CARN("Servo")) < 1 and L(" (en az 1 servon olmal\u{0131})", " (you need at least 1)", " (necesitas 1)") or v < g and L(" (INF v2 tamamlar)", " (INF v2 fills)", " (INF v2)") or "") end)()
                 .. (Y.sapka > 0 and Y.sekil < 5 and not Y.son.sap and "\n" .. L("\u{015E}apka i\u{00E7}in birka\u{00E7} blok daha koy", "Add a few more blocks for the hat", "Faltan bloques para el sombrero") or "")
         if Y.sayfa == 1 then
             bH.Text = L("ARSAMDAK\u{0130} HEPS\u{0130}", "ALL ON MY PLOT", "TODO MI TERRENO")

@@ -1,4 +1,4 @@
--- SPRB_Yazi surum=6 api=1
+-- SPRB_Yazi surum=7 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -250,7 +250,20 @@ local FN = {
         task.spawn(function()
             local _, ms = sayac()
             local ok, e = true, nil
-            if #ms > 0 then ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz}) end
+            local u = Y.uc; Y.uc = nil
+            if u and #ms > 0 then   -- yeni ve kayan harfler servoyla yerine ucar, sonra takip surer
+                local rel, vardi = {}, false; for _, v in pairs(Y.p) do rel[v.m] = v.e.cf end
+                ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz, hedef = {cf0 = u.B, rel = rel, duz = true, bitti = function(S2) if not S2.fixing then vardi = true; if (S2.left or 0) > 0 then u.ek = S2.left; SR.stop() elseif u.son then u.son() end end end}})
+                if u.ek and not GENV.SPRB_HALT then   -- servoyla gelmeyen parca: Move Tool yerine koyar, takip surer
+                    log("YAZI | servoyla gelmeyen " .. u.ek .. ": Move Tool ile tamamlaniyor"); local B2; for _, v in pairs(Y.p) do if v.m.Parent and SR.sonP and SR.sonP[v.m] then B2 = v.m.PPart.CFrame * v.e.cf:Inverse() break end end
+                    Y.yedek(B2 or u.B); if u.son then u.son() end
+                    ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz})
+                end
+                if ok and not vardi and not GENV.SPRB_HALT and SR.eksik then   -- servo yetmedi: Move Tool yedek
+                    log("YAZI | servo yetmedi, harfler Move Tool ile"); Y.yedek(u.B); if u.son then u.son() end
+                    ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz})
+                end
+            elseif #ms > 0 then ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz}) end
             if not ok then log("YAZI HATASI (takip): " .. tostring(e)) end
             Y.tk = nil; if draw then draw() end
         end)
@@ -396,6 +409,21 @@ local FN = {
         for _, t in ipairs(l) do if yerde(t) then t.v.e = t.e; Y.p[t.e.k] = t.v; pcall(function() t.v.m:SetAttribute("SPRBYazi", t.e.k) end) else n = n + 1; t.kotu = true end end
         return n
     end
+    local function yerles(l)   -- kayan harflerin kaydi yeni yerine gecer
+        for _, t in ipairs(l) do Y.p[t.k] = nil end
+        for _, t in ipairs(l) do t.v.e = t.e; Y.p[t.e.k] = t.v; pcall(function() t.v.m:SetAttribute("SPRBYazi", t.e.k) end) end
+    end
+    Y.yedek = function(B)   -- butun parcalari olmasi gereken yere Move Tool ile (ayni miktar kayanlar tek istekte, istekler ust uste)
+        local rf = A.rfOf("TrowelTool", "OperationRF"); if not rf then return end
+        A.ensure("TrowelTool")
+        for tur = 1, 3 do
+            local g, s, uc = {}, {}, 0
+            for _, v in pairs(Y.p) do local pp = v.m.Parent and v.m:FindFirstChild("PPart"); if pp then local d = (B * v.e.cf).Position - pp.Position; if d.Magnitude > 0.15 then local k = string.format("%.1f %.1f %.1f", d.X, d.Y, d.Z); local q = g[k]; if not q or #q >= 100 then q = {d = d, cf = pp.CFrame}; g[k] = q; s[#s + 1] = q end q[#q + 1] = v.m end end end
+            if #s == 0 then break end
+            for _, q in ipairs(s) do A.waitFor(function() return uc < (tur == 1 and 16 or 2) end, 2); uc = uc + 1; task.spawn(function() pcall(function() rf:InvokeServer(q, q.cf, q.cf + q.d, "Move") end); uc = uc - 1 end) end
+            A.waitFor(function() return uc == 0 end, 3); task.wait(0.15)
+        end
+    end
     local function sahiplen(P)   -- script yeniden acildi: duran yazinin parcalari tekrar kullanilir. donus: silinecek artiklar
         local l = kendi(); if #l == 0 then return {} end
         local want = {}; for _, e in ipairs(P.it) do want[e.k] = e end
@@ -455,7 +483,25 @@ local FN = {
             Y.kilit = nil
             if not got then return nil, B end
             local B1 = simdi()
-            local kal, kl = 0, nil; if #add > 0 then kal, kl = gotur(got, B, B1) end
+            local kal, kl = 0, nil
+            if SR.tasi and (#add > 0 or #kay > 0) then   -- servoyla: hepsi ayni anda
+                local hd, sab = {}, {}
+                for _, v in pairs(Y.p) do hd[v.m] = B1 * v.e.cf end
+                for _, t in ipairs(kay) do hd[t.v.m] = B1 * t.e.cf end
+                for e2, m in pairs(got) do hd[m] = B1 * e2.cf end
+                if O.takip then
+                    local no = SR.ayir(hd)   -- yapisik harfler toplu istekle ayrilir
+                    local k1, k2 = {}, {}; for _, t in ipairs(kay) do if no[t.v.m] then k2[#k2 + 1] = t else k1[#k1 + 1] = t end end   -- k2: ayrilamayan, Move Tool yedek
+                    if #k2 > 0 then local n = harfTasi(k2, B1); eks = eks + n; for _, t in ipairs(k2) do if t.kotu then rem[#rem + 1] = t.v.m end end end
+                    yerles(k1); kay = {}
+                    Y.uc = {B = B1}; log(string.format("YAZI | servoyla ucacak: yeni %d, kayan %d, Move Tool %d", #add - eks, #k1, #k2))
+                else
+                    local h2 = {}; for _, t in ipairs(kay) do h2[t.v.m] = hd[t.v.m] end; for _, m in pairs(got) do h2[m] = hd[m] end
+                    local no = {}; for _, m in ipairs(SR.tasi(h2, L("YAZI", "TEXT", "TEXTO"))) do no[m] = true end
+                    local g2, n = {}, 0; for e2, m in pairs(got) do if no[m] then g2[e2] = m; n = n + 1 end end
+                    if n > 0 then for e2, m in pairs(g2) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp then kal, kl = gotur(g2, pp.CFrame * e2.cf:Inverse(), B1) break end end end
+                end
+            elseif #add > 0 then kal, kl = gotur(got, B, B1) end
             if kal > 0 then local l, no = {}, {}; for _, q in ipairs(kl) do l[#l + 1] = q.m; no[q.m] = true end; A.busy = true; sil(l); A.busy = false; for e2, m in pairs(got) do if no[m] then got[e2] = nil end end; eks = eks + kal end
             if #kay > 0 then local k2 = harfTasi(kay, B1); eks = eks + k2; for _, t in ipairs(kay) do if t.kotu then rem[#rem + 1] = t.v.m end end end
             if #rem > 0 then A.busy = true; sil(rem); A.busy = false end
@@ -585,7 +631,7 @@ local FN = {
         uygula = function(P)
             local z = izBas(); izYaz(z)
             local ok, a, b = pcall(f, P)
-            z.l, z.n = denetle()
+            if ok and a and Y.uc then z.l, z.n = {}, {}; Y.uc.son = function() z.l, z.n = denetle(); izYaz(z); if #z.l > 0 then log("YAZI TAKIP | ucus sonrasi " .. #z.l .. " sorun: " .. table.concat(z.l, " ; ")) end end else z.l, z.n = denetle() end
             z.son = not ok and L("HATA: ", "ERROR: ", "ERROR: ") .. tostring(a) or not a and L("YAPILAMADI: ", "FAILED: ", "FALL\u{00D3}: ") .. tostring(b) or string.format("%.1f sn", os.clock() - z.t0)
             izYaz(z)
             if #z.l > 0 then log("YAZI TAKIP | " .. #z.l .. " sorun: " .. table.concat(z.l, " ; ")) end
@@ -619,7 +665,7 @@ local FN = {
             task.wait(0.5)
             local now = os.clock(); local fps = kare / math.max(0.01, now - tk); kare = 0; tk = now
             local S = SR.S
-            if iz and Y.tk and S and S.follow and S.yz and not Y.is and Y.P then
+            if iz and Y.tk and S and S.follow and S.yz and not S.uc and not Y.is and Y.P then
                 pcall(function()
                     local p = hedef()
                     local ev; for _, v in pairs(Y.p) do if v.m.Parent and v.m:FindFirstChild("PPart") then ev = v break end end
