@@ -24,6 +24,7 @@ GENV.SPRB_LTAB = {
     tab_spd = {"Ayarlar", "Speed", "Ajustes"},
     tab_soon = {"MAP", "MAP", "MAPA"},
     tab_yaz = {"YAZI", "TEXT", "TEXTO"},
+    tab_rob = {"ROBOT", "ROBOT", "ROBOT"},
     tab_items = {"E\u{015F}yalar", "Items", "Objetos"},
     soon_t = {"Sonraki g\u{00FC}ncellemede eklenecek", "Will be added in the next update", "Se a\u{00F1}adir\u{00E1} en la pr\u{00F3}xima actualizaci\u{00F3}n"},
     lang_rst = {"Dil se\u{00E7}imi s\u{0131}f\u{0131}rland\u{0131}, sonraki a\u{00E7}\u{0131}l\u{0131}\u{015F}ta tekrar sorulur", "Language choice reset, it will ask again next launch", "Idioma restablecido, se preguntar\u{00E1} de nuevo al abrir"},
@@ -4474,16 +4475,18 @@ local page4 = Instance.new("Frame", frame)
 page4.Name = "Page4"; page4.Size = UDim2.new(1, 0, 1, -28); page4.Position = UDim2.new(0, 0, 0, 28); page4.BackgroundTransparency = 1; page4.Visible = false
 local page5 = Instance.new("Frame", frame)
 page5.Name = "Page5"; page5.Size = page4.Size; page5.Position = page4.Position; page5.BackgroundTransparency = 1; page5.Visible = false
+local page6 = Instance.new("Frame", frame)
+page6.Name = "Page6"; page6.Size = page4.Size; page6.Position = page4.Position; page6.BackgroundTransparency = 1; page6.Visible = false
 local tabBtns = {}
 local curTab, collapsed = 1, false
 local function setTab(n)
     curTab = n
-    page1.Visible = (n == 1 and not collapsed); page2.Visible = (n == 2 and not collapsed); page4.Visible = (n == 3 and not collapsed); page5.Visible = (n == 4 and not collapsed)
+    page1.Visible = (n == 1 and not collapsed); page2.Visible = (n == 2 and not collapsed); page4.Visible = (n == 3 and not collapsed); page5.Visible = (n == 4 and not collapsed); page6.Visible = (n == 5 and not collapsed)
     for i, b in ipairs(tabBtns) do b.BackgroundColor3 = (i == n) and Color3.fromRGB(60, 130, 90) or Color3.fromRGB(45, 48, 60) end
 end
-for i, key in ipairs({"tab_main", "tab_soon", "tab_drv", "tab_yaz"}) do
+for i, key in ipairs({"tab_main", "tab_soon", "tab_drv", "tab_yaz", "tab_rob"}) do
     local tb = Instance.new("TextButton", frame)
-    tb.Size = UDim2.new(0, 46, 0, 22); tb.Position = UDim2.new(0, 4 + (i - 1) * 47.5, 0, 4); tb.TextScaled = true
+    tb.Size = UDim2.new(0, 37, 0, 22); tb.Position = UDim2.new(0, 3 + (i - 1) * 38, 0, 4); tb.TextScaled = true
     tb.TextColor3 = Color3.new(1, 1, 1); tb.Font = Enum.Font.Code; tb.TextSize = 12; tb.Text = GENV.SPRB_T(key)
     tb.MouseButton1Click:Connect(function() setTab(i) end)
     tabBtns[i] = tb
@@ -7683,13 +7686,13 @@ end)()
     end
     K.kuyruk = queueAt
     -- surus yapisi arsada nereye: kendi bloklarina degmeyen ilk yukseklik
-    local function spot(y, zone, blocks, h0)   -- h0: arsadan ne kadar yukarda
+    local function spot(y, zone, blocks)
         local op = OverlapParams.new(); op.FilterType = Enum.RaycastFilterType.Include; op.FilterDescendantsInstances = {blocks}
         for k = 0, 40 do
-            local l = CFrame.new(0, (h0 or 10) + k * 12, 0)
+            local l = CFrame.new(0, 10 + k * 12, 0)
             if #WS:GetPartBoundsInBox(zone.CFrame * l * CFrame.new(0, y.box.Y / 2, 0), y.box + Vector3.new(3, 3, 3), op) == 0 then return l end
         end
-        return CFrame.new(0, h0 or 10, 0)
+        return CFrame.new(0, 10, 0)
     end
     -- hizli yol (arsa ici): dogrudan yerine koy + boyutla + boya. Tutmazsa nil: konanlar silinir, normal yol dener
     local function quick(y, zl, mat)
@@ -7788,7 +7791,7 @@ end)()
     -- YAZI parcasinin kullandigi isler
     GENV.SPRB_BSIZE = blockSize
     GENV.SPRB_SERVOVAR = function() local n = 0; for _, e in ipairs(GENV.SPRB_POOL()) do n = n + math.max(0, e.free) end return n end
-    K.yazi = {isle = function(l) for _, j in ipairs(l) do queue[#queue + 1] = j end worker() end, yer = function(y, zone, h0) return spot(y, zone, infBlocks(), h0) end, el = handT, birak = function(h) toolsReady = false; parkT(h) end,
+    K.yazi = {isle = function(l) for _, j in ipairs(l) do queue[#queue + 1] = j end worker() end, yer = function(y, zone) return spot(y, zone, infBlocks()) end, el = handT, birak = function(h) toolsReady = false; parkT(h) end,
         mat = (function() local l = {}; for _, m in ipairs(MATERIALS) do if m ~= "Balloon" and m ~= "Parachute" and m ~= "Sensor" and m ~= "Display" then l[#l + 1] = m end end return l end)(),
         kur = function(y, zl)   -- donus: sira -> model
             K.live[y.ad] = nil
@@ -8191,7 +8194,6 @@ end)()
     local wr = row(sBox, 4, 28); wr.Visible = false
     bt(wr, 0, 1, L("PENCEREY\u{0130} A\u{00C7}", "SHOW DRIVE WINDOW", "ABRIR VENTANA"), GRN, function() SR.hid = nil; if SR.hud then SR.hud() end; K.state() end)
     local sG = grid(sBox, 5)
-    bt(row(sBox, 5, 30), 0, 1, L("ROBOT YAP (kendi bloklar\u{0131}ndan)", "ROBOT MAKER (from your blocks)", "CREAR ROBOT (con tus bloques)"), Color3.fromRGB(140, 85, 30), function() if GENV.SPRB_NEED("Robot") and GENV.SPRB_ROBOT then GENV.SPRB_ROBOT.ac() end end)
     bt(row(sBox, 6, 30), 0, 1, L("KURDUKLARIMI S\u{0130}L", "DELETE MY DRIVE BUILDS", "BORRAR MIS CONSTRUCCIONES"), RED, function() K.del(ofTip("surus")) end)
     SR.yuklendi = function() SR.yuklendi = nil; SR.embed(sBox, 7); K.state() end   -- surus parcasi inince
     local cards = {}
@@ -8296,16 +8298,16 @@ end)()
             task.wait(0.07); t = t + 0.07
             if not page4.Visible then if SR.leave then SR.leave() end
             elseif frame.Visible and not SR.go and not K.sq then K.sq = true; task.spawn(GENV.SPRB_NEED, "Surus") end   -- sekme acilinca iner
-            do   -- YAZI sekmesi acilinca parcasi iner
-                local p5 = frame:FindFirstChild("Page5")
-                if p5 and p5.Visible and frame.Visible and not K.yzA then
-                    K.yzA = true
+            for _, pc in ipairs({{"Page5", "Yazi", "SPRB_YAZI"}, {"Page6", "Robot", "SPRB_ROBOT"}}) do   -- sekme acilinca parcasi iner
+                local p5 = frame:FindFirstChild(pc[1])
+                if p5 and p5.Visible and frame.Visible and not K["ac" .. pc[1]] then
+                    K["ac" .. pc[1]] = true
                     local tl = Instance.new("TextLabel", p5); tl.Size = UDim2.new(1, -20, 0, 60); tl.Position = UDim2.new(0, 10, 0, 40); tl.BackgroundTransparency = 1; tl.Font = Enum.Font.GothamBold; tl.TextSize = 13; tl.TextWrapped = true; tl.TextColor3 = Color3.fromRGB(240, 210, 120)
                     tl.Text = L("Y\u{00FC}kleniyor...", "Loading...", "Cargando...")
                     task.spawn(function()
-                        local ok = GENV.SPRB_NEED("Yazi") and GENV.SPRB_YAZI
-                        if ok then tl:Destroy(); local k, e = pcall(GENV.SPRB_YAZI.embed, p5); if not k then log("YAZI HATASI (sekme): " .. tostring(e)) end
-                        else tl.Text = L("\u{0130}ndirilemedi. Ba\u{015F}ka sekmeye ge\u{00E7}ip tekrar gel", "Could not download. Open another tab and come back", "No se pudo descargar. Cambia de pesta\u{00F1}a y vuelve"); while p5.Visible do task.wait(0.3) end; tl:Destroy(); K.yzA = nil end
+                        local ok = GENV.SPRB_NEED(pc[2]) and GENV[pc[3]]
+                        if ok then tl:Destroy(); local k, e = pcall(GENV[pc[3]].embed, p5); if not k then log("YAZI HATASI (sekme): " .. tostring(e)) end
+                        else tl.Text = L("\u{0130}ndirilemedi. Ba\u{015F}ka sekmeye ge\u{00E7}ip tekrar gel", "Could not download. Open another tab and come back", "No se pudo descargar. Cambia de pesta\u{00F1}a y vuelve"); while p5.Visible do task.wait(0.3) end; tl:Destroy(); K["ac" .. pc[1]] = nil end
                     end)
                 end
             end
@@ -9514,6 +9516,7 @@ end]], tostring(game.GameId)))
     O.sira(); if not O.var then log("OTO AC | bu executor'da queue_on_teleport yok") end
     local AD = {{{"BLOK KOY", "BLOKLAR sayfas\u{0131}ndan bir blok se\u{00E7}. SPRB_Placer aletini eline al, istedi\u{011F}in yere t\u{0131}kla.\nR: d\u{00F6}nd\u{00FC}r   T: yat\u{0131}r   Q / E: al\u{00E7}alt / y\u{00FC}kselt"}, {"PLACE BLOCKS", "Pick a block on the BLOCKS page. Hold the SPRB_Placer tool and click where you want it.\nR: rotate   T: tilt   Q / E: down / up"}, {"PONER BLOQUES", "Elige un bloque en BLOQUES. Toma la herramienta SPRB_Placer y haz clic donde quieras.\nR: girar   T: inclinar   Q / E: bajar / subir"}}, {{"HIZLI KOY", "SIRA: tek t\u{0131}kla yan yana blok koyar.\nKUTU: yazd\u{0131}\u{011F}\u{0131}n boyda alan\u{0131} doldurur.\nYanl\u{0131}\u{015F} m\u{0131} oldu? GER\u{0130} AL'a bas."}, {"BUILD FAST", "ROW: one click places blocks side by side.\nBOX: fills an area of the size you type.\nMistake? Press UNDO."}, {"R\u{00C1}PIDO", "FILA: un clic pone bloques en l\u{00ED}nea.\nCAJA: llena un \u{00E1}rea del tama\u{00F1}o que escribas.\n\u{00BF}Error? Pulsa DESHACER."}}, {{"HAZIR HAR\u{0130}TA KUR", "MAP sayfas\u{0131}ndan harita se\u{00E7}, varsa boyunu se\u{00E7}. YER SE\u{00C7}'e bas, yerini ayarla, KUR'a bas.\nEksik blok kald\u{0131}ysa YAPIYI DENETLE tamamlar."}, {"BUILD A MAP", "Pick a map on the MAP page, and its size if it has one. Press CHOOSE SPOT, aim, then press BUILD.\nCHECK BUILD fixes missing blocks."}, {"CONSTRUIR UN MAPA", "Elige un mapa en MAPA y su tama\u{00F1}o si tiene. Pulsa ELEGIR LUGAR, apunta y pulsa PONER.\nREVISAR completa los bloques que falten."}}, {{"LAB\u{0130}RENT", "3 bulmacay\u{0131} \u{00E7}\u{00F6}z, 3 k\u{00FC}reyi al. K\u{00FC}reler seni takip eder, \u{00F6}lsen de b\u{0131}rakmaz. Hepsini sand\u{0131}\u{011F}a g\u{00F6}t\u{00FC}r.\nTuza\u{011F}a basarsan Azrail seni ba\u{015F}a g\u{00F6}t\u{00FC}r\u{00FC}r."}, {"THE MAZE", "Solve 3 puzzles and take the 3 orbs. They follow you, even if you die. Bring them to the chest.\nStep on a trap and the Reaper takes you back."}, {"EL LABERINTO", "Resuelve 3 puzles y toma los 3 orbes. Te siguen aunque mueras. Ll\u{00E9}valos al cofre.\nSi pisas una trampa, la Muerte te devuelve."}}, {{"YAPINI S\u{00DC}R", "S\u{00DC}R\u{00DC}\u{015E} sayfas\u{0131}nda yap\u{0131}n\u{0131} se\u{00E7} ve s\u{00FC}r.\nBEN\u{0130} TAK\u{0130}P ET: yap\u{0131} arkandan gelir."}, {"DRIVE IT", "Select your build on the DRIVE page and drive it.\nFOLLOW ME: the build comes after you."}, {"CONDUCIR", "Elige tu obra en la p\u{00E1}gina CONDUCIR y man\u{00E9}jala.\nS\u{00CD}GUEME: la obra te sigue."}}, {{"B\u{0130}LMEN GEREKENLER", "\u{25A0} DURDUR her i\u{015F}i durdurur.\nSa\u{011F} \u{00FC}stte dil ve telefon / PC d\u{00FC}\u{011F}mesi var.\nBu anlat\u{0131}m\u{0131} ? d\u{00FC}\u{011F}mesinden yine a\u{00E7}abilirsin."}, {"GOOD TO KNOW", "\u{25A0} STOP stops any job.\nLanguage and phone / PC buttons are at the top right.\nOpen this guide again with the ? button."}, {"BUENO SABER", "\u{25A0} DETENER para cualquier tarea.\nArriba a la derecha: idioma y m\u{00F3}vil / PC.\nAbre esta gu\u{00ED}a otra vez con el bot\u{00F3}n ?."}}}
     table.insert(AD, #AD, {{"YAZI", "YAZI sayfas\u{0131}na yaz\u{0131}n\u{0131} yaz, YAP'a bas. Bloktan yaz\u{0131} kafan\u{0131}n \u{00FC}st\u{00FC}ne gelir ve seni takip eder.\nYaz\u{0131} tipi, renk ge\u{00E7}i\u{015F}i ve boy ayn\u{0131} sayfada."}, {"TEXT", "Type on the TEXT page and press BUILD. The block text comes above your head and follows you.\nFont, colour blend and size are on the same page."}, {"TEXTO", "Escribe en TEXTO y pulsa CREAR. El texto de bloques va sobre tu cabeza y te sigue.\nFuente, color y tama\u{00F1}o est\u{00E1}n en la misma p\u{00E1}gina."}})
+    table.insert(AD, #AD, {{"ROBOT", "13 tane ayn\u{0131} boy blok koy, ROBOT sayfas\u{0131}nda ARSAMDAK\u{0130} HEPS\u{0130} ve KUR'a bas.\nRobot sen ne yaparsan onu yapar: y\u{00FC}r\u{00FC}r, z\u{0131}plar, dans eder."}, {"ROBOT", "Place 13 blocks of the same size, open the ROBOT page, press ALL ON MY PLOT and BUILD.\nThe robot copies you: it walks, jumps and dances."}, {"ROBOT", "Pon 13 bloques iguales, abre ROBOT y pulsa TODO MI TERRENO y CREAR.\nEl robot te imita: camina, salta y baila."}})
     for _, e in ipairs(AD) do for j = 1, 2 do L(e[1][j], e[2][j], e[3][j]) end end   -- dil degisince acik kart da cevrilir
     local ac
     local function kart()

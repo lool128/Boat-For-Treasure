@@ -1,4 +1,4 @@
--- SPRB_Yazi surum=3 api=1
+-- SPRB_Yazi surum=4 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -324,15 +324,84 @@ local FN = {
         if ok then for _, u in ipairs(up) do u[1].c = u[2] end end
         return #pk
     end
+    -- anahtar: sekil|x|y|sira. ayni sekildeki harf baska yere kaydiysa yeniden kurulmaz, tasinir
+    local function ayir(k) local a, x, y, q = k:match("^(.*)|(%-?%d+%.%d+)|(%-?%d+%.%d+)|(%d+)$"); return a, x, y, q end
+    local function harfEsle(add, P)   -- donus: {{v = eski kayit, k = eski anahtar, e = yeni parca}}
+        local want = {}; for _, e in ipairs(P.it) do want[e.k] = true end
+        local es, sr = {}, {}
+        for k, v in pairs(Y.p) do if not want[k] then
+            local a, x, y, q = ayir(k)
+            if a then local g = a .. "|" .. x .. "|" .. y; local h = es[g]; if not h then h = {a = a, x = tonumber(x), y = tonumber(y), q = {}, n = 0}; es[g] = h; sr[#sr + 1] = h end; h.q[q] = {v = v, k = k}; h.n = h.n + 1 end
+        end end
+        if #sr == 0 then return {} end
+        local yn, ys = {}, {}
+        for _, e in ipairs(add) do
+            local a, x, y, q = ayir(e.k)
+            if a then local g = a .. "|" .. x .. "|" .. y; local h = yn[g]; if not h then h = {a = a, x = tonumber(x), y = tonumber(y), q = {}, n = 0}; yn[g] = h; ys[#ys + 1] = h end; h.q[q] = e; h.n = h.n + 1 end
+        end
+        local out = {}
+        for _, h in ipairs(ys) do
+            local b, bd
+            for _, o in ipairs(sr) do if not o.al and o.a == h.a and o.n == h.n then local d = math.abs(o.x - h.x) + math.abs(o.y - h.y) * 3; if not bd or d < bd then b, bd = o, d end end end
+            if b then
+                local ok = true; for q in pairs(h.q) do if not b.q[q] then ok = false end end
+                if ok then b.al = true; for q, e in pairs(h.q) do out[#out + 1] = {v = b.q[q].v, k = b.q[q].k, e = e, dx = h.x - b.x, dy = h.y - b.y} end end
+            end
+        end
+        return out
+    end
+    local function harfTasi(l, B)   -- ayni miktar kayanlar tek istekte. donus: yerine gelmeyen sayisi
+        local rf = A.rfOf("TrowelTool", "OperationRF"); if not rf then return #l end
+        A.ensure("TrowelTool")
+        local function yerde(t) local pp = t.v.m.Parent and t.v.m:FindFirstChild("PPart"); return pp and (pp.Position - (B * t.e.cf).Position).Magnitude < 0.15 end
+        for tur = 1, 3 do
+            local g, s = {}, {}
+            for _, t in ipairs(l) do if t.v.m.Parent and not yerde(t) then local k = string.format("%.2f %.2f", t.dx, t.dy); if not g[k] then g[k] = {}; s[#s + 1] = g[k] end table.insert(g[k], t) end end
+            if #s == 0 then break end
+            for _, q in ipairs(s) do for i = 1, #q, 100 do
+                local ms = {}; for j = i, math.min(#q, i + 99) do ms[#ms + 1] = q[j].v.m end
+                local cf = q[i].v.m.PPart.CFrame; local sh = (B * q[i].e.cf).Position - cf.Position
+                local fin; task.spawn(function() pcall(function() rf:InvokeServer(ms, cf, cf + sh, "Move") end); fin = true end)
+                A.waitFor(function() return fin and yerde(q[i]) end, 1.2)
+            end end
+        end
+        local n = 0
+        for _, t in ipairs(l) do Y.p[t.k] = nil end
+        for _, t in ipairs(l) do if yerde(t) then t.v.e = t.e; Y.p[t.e.k] = t.v; pcall(function() t.v.m:SetAttribute("SPRBYazi", t.e.k) end) else n = n + 1; t.kotu = true end end
+        return n
+    end
+    local function sahiplen(P)   -- script yeniden acildi: duran yazinin parcalari tekrar kullanilir. donus: silinecek artiklar
+        local l = kendi(); if #l == 0 then return {} end
+        local want = {}; for _, e in ipairs(P.it) do want[e.k] = e end
+        local B, art, n = nil, {}, 0
+        for _, m in ipairs(l) do
+            local pp, k = m:FindFirstChild("PPart"), m:GetAttribute("SPRBYazi"); local e = want[k]
+            if pp and e and not Y.p[k] then
+                local b = pp.CFrame * e.cf:Inverse()
+                if not B then B = b end
+                if (B.Position - b.Position).Magnitude < 0.4 and B.LookVector:Dot(b.LookVector) > 0.99 and B.UpVector:Dot(b.UpVector) > 0.99 then Y.p[k] = {m = m, e = e, c = pp.Color}; n = n + 1 else art[#art + 1] = m end
+            else art[#art + 1] = m end
+        end
+        if n > 0 and n < 3 then for k, v in pairs(Y.p) do art[#art + 1] = v.m; Y.p[k] = nil end n = 0 end
+        log(string.format("YAZI | duran yazi bulundu: %d parca tekrar kullaniliyor, %d artik", n, #art))
+        return art
+    end
     local function uygula(P)   -- istenen yazi ile duran yaziyi karsilastir, sadece farki yap
         local t0 = os.clock()
         local n0 = sayac()
+        local art = {}
+        if n0 == 0 then art = sahiplen(P); n0 = sayac(); if n0 > 0 then Y.P = P end end
         local want, add, rem = {}, {}, {}
         for _, e in ipairs(P.it) do want[e.k] = e; if not Y.p[e.k] then add[#add + 1] = e end end
-        for k, v in pairs(Y.p) do if want[k] then v.e = want[k] else rem[#rem + 1] = v.m end end
-        if #add == 0 and #rem == 0 then Y.P = P; boya(); return true end
+        local kay = harfEsle(add, P); local kayE, kayV = {}, {}
+        for _, t in ipairs(kay) do kayE[t.e] = true; kayV[t.v] = true end
+        if #kay > 0 then local a2 = {}; for _, e in ipairs(add) do if not kayE[e] then a2[#a2 + 1] = e end end add = a2 end
+        for k, v in pairs(Y.p) do if want[k] then v.e = want[k] elseif not kayV[v] then rem[#rem + 1] = v.m end end
+        local kalir = n0 - #rem   -- tekrar kullanilan parca
+        for _, m in ipairs(art) do rem[#rem + 1] = m end
+        if #add == 0 and #rem == 0 and #kay == 0 then Y.P = P; boya(); return true end
         local c = A.v2Ctx(); if not c then return nil, L("Arsa yok", "No plot", "Sin parcela") end
-        local yeni = #rem >= n0   -- eskiden kalan yok: bastan
+        local yeni = kalir <= 0   -- eskiden kalan yok: bastan
         local eskiB = n0 > 0 and not Y.tk and simdi() or nil
         local ePx = Y.P
         local got, B, eks
@@ -347,14 +416,17 @@ local FN = {
             local ok, e = pcall(function()
                 local R = bizim and CFrame.Angles(0, Y.cy or 0, 0) or (function() local s = simdi(); return CFrame.new(s.Position):Inverse() * s end)()
                 local z = c.zone.CFrame
+                if #add == 0 then got, B, eks = {}, CFrame.new(), 0 return end
                 got, B, eks = arsada(add, (CFrame.new(z.Position):Inverse() * z):Inverse() * R, P)
             end)
             if not ok then log("YAZI HATASI: " .. tostring(e)) got, B = nil, "?" end
             if bizim and not dur() then Y.kilit = nil return nil, L("Durdurulamad\u{0131}", "Could not stop", "No se pudo parar") end
             Y.kilit = nil
             if not got then return nil, B end
-            local kal, kl = gotur(got, B, simdi())
+            local B1 = simdi()
+            local kal, kl = 0, nil; if #add > 0 then kal, kl = gotur(got, B, B1) end
             if kal > 0 then local l, no = {}, {}; for _, q in ipairs(kl) do l[#l + 1] = q.m; no[q.m] = true end; A.busy = true; sil(l); A.busy = false; for e2, m in pairs(got) do if no[m] then got[e2] = nil end end; eks = eks + kal end
+            if #kay > 0 then local k2 = harfTasi(kay, B1); eks = eks + k2; for _, t in ipairs(kay) do if t.kotu then rem[#rem + 1] = t.v.m end end end
             if #rem > 0 then A.busy = true; sil(rem); A.busy = false end
         end
         for e, m in pairs(got) do Y.p[e.k] = {m = m, e = e, c = renk(e, P)} end
@@ -362,7 +434,7 @@ local FN = {
         ozellik(got)
         if not yeni then boya() end
         K.yazi.birak(Y.el)
-        log(string.format("YAZI | %s | +%d -%d blok, eksik %d, toplam %d | %.1f sn", yeni and "bastan" or "guncelleme", #add - eks, #rem, eks, (sayac()), os.clock() - t0))
+        log(string.format("YAZI | %s | ayni kalan %d, kayan %d, +%d -%d blok, eksik %d, toplam %d | %.1f sn", yeni and "bastan" or "guncelleme", math.max(0, kalir - #kay), #kay, #add - eks, #rem, eks, (sayac()), os.clock() - t0))
         if eks > 0 then A.notify(eks .. L(" par\u{00E7}a konamad\u{0131}, tekrar YAP'a bas", " pieces missing, press BUILD again", " piezas faltan, pulsa CREAR")) end
         if yeni and not O.takip then   -- takip kapali: bir kere yerine goturulur, orada kalir
             local p, y = hedef()
