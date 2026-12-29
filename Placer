@@ -7,13 +7,22 @@ local LP = Players.LocalPlayer
 local GENV = (getgenv and getgenv()) or _G
 -- ===== TEK PLACER: aciksa ya da su an aciliyorsa ikincisi acilmaz =====
 if GENV.SPRB_PlacerStop and not (GENV.SPRB_PGUI and GENV.SPRB_PGUI.Parent) then pcall(GENV.SPRB_PlacerStop); GENV.SPRB_PlacerStop = nil; GENV.SPRB_PLACERT = nil end   -- penceresi silinmis eski kopya kalintisi
+if GENV.SPRB_PLACERT and not GENV.SPRB_PlacerStop and GENV.SPRB_PLTH and coroutine.status(GENV.SPRB_PLTH) == "dead" then   -- onceki acilis hata verip yarim kalmis
+    pcall(function() GENV.SPRB_PGUI:Destroy() end); GENV.SPRB_PLACERT = nil
+end
 if GENV.SPRB_PlacerStop or (GENV.SPRB_PLACERT and os.clock() - GENV.SPRB_PLACERT < 90) then
     local dl = GENV.SPRB_LANG or "tr"
     pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB Placer", Duration = 6, Text = ({
         tr = "Placer zaten a\u{00E7}\u{0131}k. Yeniden a\u{00E7}mak i\u{00E7}in \u{00F6}nce DURDUR + TEM\u{0130}ZLE'ye bas.", en = "Placer is already open. Press STOP + CLEAN first to reopen it.", es = "El Placer ya est\u{00E1} abierto. Pulsa DETENER + LIMPIAR para reabrirlo."})[dl]}) end)
+    pcall(function() GENV.SPRB_PGUI.Enabled = true; GENV.SPRB_PFRM.Visible = true end)   -- gizlenmisse penceresini geri getir
     return
 end
-GENV.SPRB_PLACERT = os.clock()
+GENV.SPRB_PLACERT = os.clock(); GENV.SPRB_PLTH = coroutine.running()
+do   -- eski kopya hala temizlik yapiyorsa bitmesini bekle (en cok 8 sn)
+    local t0 = os.clock()
+    while GENV.SPRB_KAPT and os.clock() - GENV.SPRB_KAPT < 8 and os.clock() - t0 < 8 do task.wait(0.1) end
+    GENV.SPRB_KAPT = nil; GENV.SPRB_PLACERT = os.clock()
+end
 
 -- ===== DIL SECIMI (TR / EN / ES) + "bir daha sorma" =====
 -- Kayit dosyasi: SPRB_Placer_lang.txt (icinde sadece tr / en / es). "Bir daha sorma" isaretliyse yazilir, sonraki acilista soru sorulmaz.
@@ -4457,7 +4466,7 @@ if not _p then pcall(function() gui.Parent = CoreGui; _p = gui.Parent ~= nil end
 if not _p then pcall(function() gui.Parent = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 5) end) end
 
 GENV.SPRB_PGUI = gui
-local frame = Instance.new("Frame", gui)
+local frame = Instance.new("Frame", gui); GENV.SPRB_PFRM = frame
 frame.Size = UDim2.new(0, 300, 0, 408); frame.Position = UDim2.new(0, 12, 0, 12)
 frame.BackgroundColor3 = Color3.fromRGB(18, 18, 22); frame.BackgroundTransparency = 0.08; frame.Active = true
 -- SEKMELER: Ana / Yakinda (+ dil sifirlama dugmesi). Ana sayfa (frame.Page1) eski icerigin hepsini tasir.
@@ -9423,8 +9432,14 @@ end
 function GENV.SPRB_PlacerStop()
     if gui:GetAttribute("SPRBKapan") then return end
     pcall(function() gui:SetAttribute("SPRBKapan", true); gui.Enabled = false end)
-    pcall(function() GENV.SPRB_PKT.stop() end)
-    pcall(GENV.SPRB_AllStop, "script kapandi")
+    local kt = os.clock()
+    GENV.SPRB_KAPT = kt; GENV.SPRB_PlacerStop = nil; GENV.SPRB_PLACERT = nil   -- bundan sonra yeniden acilabilir
+    local ok1 = false
+    task.spawn(function()
+        pcall(function() GENV.SPRB_PKT.stop() end)
+        pcall(GENV.SPRB_AllStop, "script kapandi"); ok1 = true
+    end)
+    while not ok1 and os.clock() - kt < 4 do task.wait(0.05) end   -- oyun cevap vermezse kapanis burada takilmasin
     pcall(function() if GENV.SPRB_TPPLAT then GENV.SPRB_TPPLAT:Destroy() end end)
     infStop = true
     pcall(function() tMove:Destroy() tScale:Destroy() end)
@@ -9436,8 +9451,8 @@ function GENV.SPRB_PlacerStop()
     pcall(function() ghostFolder:Destroy() end)
     pcall(function() gui:Destroy() end)
     pcall(function() tool:Destroy() end)
-    GENV.SPRB_PlacerStop = nil; GENV.SPRB_PLACERT = nil
     pcall(function() GENV.SPRB_OTO.kapandi() end)
+    if GENV.SPRB_KAPT == kt then GENV.SPRB_KAPT = nil end
 end
 GENV.SPRB_PLACERT = nil   -- yukleme bitti: artik SPRB_PlacerStop var
 
