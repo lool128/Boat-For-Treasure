@@ -3747,10 +3747,32 @@ end
     V.delete = function(c, list)
         local drf = c.deleteRF()
         if not drf then return end
-        for i, m in ipairs(list) do
-            if m.Parent then task.spawn(function() pcall(function() drf:InvokeServer(m) end) end) end
-            if i % 10 == 0 then task.wait() end
+        -- 300'erli dalga: dalgadaki bloklar ayni anda istenir, silinince hemen sonraki dalga gider
+        local paket, t0, dal, tek, bos = 300, os.clock(), 0, 0, 0
+        local function gonder(l)
+            local i = 1
+            while i <= #l and bos < 2 do   -- iki dalga ust uste hic silinmediyse birak
+                local w = {}
+                while i <= #l and #w < paket do local m = l[i]; if m.Parent then w[#w + 1] = m end i = i + 1 end
+                if #w == 0 then break end
+                dal = dal + 1
+                local cev, son = 0, nil
+                for _, m in ipairs(w) do task.spawn(function() pcall(function() drf:InvokeServer(m) end); cev = cev + 1; son = os.clock() end) end
+                local t = os.clock()
+                local function kalan() local n = 0; for _, m in ipairs(w) do if m.Parent then n = n + 1 end end return n end
+                local n = kalan()
+                while n > 0 and os.clock() - t < 1.5 and not (cev >= #w and os.clock() - son > 0.25) do task.wait(); n = kalan() end
+                bos = n == #w and bos + 1 or 0
+                if n > #w * 0.3 then paket = math.max(50, math.floor(paket / 2)) end   -- oyun yetisemiyor: dalgayi kucult
+            end
         end
+        gonder(list)
+        for _ = 1, 4 do   -- silinmeyen kaldiysa tekrar iste
+            local k = {}; for _, m in ipairs(list) do if m.Parent then k[#k + 1] = m end end
+            if #k == 0 or bos >= 2 then break end
+            tek = tek + #k; gonder(k)
+        end
+        if #list >= 50 then log(string.format("SILME | %d blok, %d dalga, tekrar %d, son dalga boyu %d | %.2f sn", #list, dal, tek, paket, os.clock() - t0)) end
     end
     V.outNew = function(c, nm, pre)
         local t = {}
@@ -9418,7 +9440,7 @@ GENV.SPRB_AllStop = function(why)
     end
     if drf and #del > 0 then
         ensure("DeleteTool")
-        for _, m in ipairs(del) do task.spawn(function() pcall(function() drf:InvokeServer(m) end) end); task.wait(0.005) end
+        GENV.SPRB_V2.delete({deleteRF = function() return drf end}, del)
     end
     pcall(function()
         local ch, bp = LP.Character, LP:FindFirstChild("Backpack")
