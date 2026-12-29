@@ -1,4 +1,4 @@
--- SPRB_Robot surum=1 api=1
+-- SPRB_Robot surum=2 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -6,11 +6,12 @@ local GENV, LP, WS, log, notify = A.GENV, A.LP, A.WS, A.log, A.notify
 local K, SR, L, UIS = GENV.SPRB_PKT, GENV.SPRB_SUR, GENV.SPRB_L, game:GetService("UserInputService")
 if not (K and K.yazi and K.yazi.isle) then log("ROBOT | placer eski, guncelle") return end
 do
-    local Y = {l = {}, tohum = 1, duz = true, boy = 2, yapi = true}   -- l: secili bloklar
+    local Y = {l = {}, tohum = 1, duz = true, boy = 4, yapi = true}   -- l: secili bloklar
     GENV.SPRB_ROBOT = Y
     local V, C = Vector3.new, Color3.fromRGB
     local ENC, BOS = 60, 0.3   -- en fazla parca, uzuvlar arasi bosluk (degerse yapisir, oynamaz)
-    local BOY = {1, 1.6, 2.6}
+    local BOY = {1, 1.6, 2.6}   -- 4 = otomatik: en buyuk blok govde olur ve boyu degismez, digerleri ona gore
+    local kat = 1
     local draw
     -- ===== PARCA: olculer (esyada butun modelin kutusu) =====
     local function parca(m)
@@ -41,7 +42,7 @@ do
         butce[p.m.Name] = math.max(1, k - n) return s   -- az kaldiysa INF tamamlar
     end
     local function cevir(p, yer)
-        if Y.duz and p.reg then local s = yeter(p, OLC[yer] * BOY[Y.boy]); s = V(math.max(0.2, s.X), math.max(0.2, s.Y), math.max(0.2, s.Z)); return {p = p, R = CFrame.new(), s = s, ns = (s - p.s).Magnitude > 0.05 and s or nil, yer = yer} end
+        if Y.duz and p.reg and not (Y.boy == 4 and yer == "govde") then local s = yeter(p, OLC[yer] * kat); s = V(math.max(0.2, s.X), math.max(0.2, s.Y), math.max(0.2, s.Z)); return {p = p, R = CFrame.new(), s = s, ns = (s - p.s).Magnitude > 0.05 and s or nil, yer = yer} end
         if not p.reg then return {p = p, R = CFrame.new(), s = p.s, yer = yer} end   -- esya: dik durur, donmez
         local ek = {{"X", p.s.X, 1}, {"Y", p.s.Y, 2}, {"Z", p.s.Z, 3}}
         table.sort(ek, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[3] < b[3] end)
@@ -83,7 +84,7 @@ do
             if b then dolu[b[1]] = true; dolu[b[2]] = true; G[yer] = b end
         end
         local reg = function(p, a) return p.reg and a or 0 end
-        tek("govde", function(p) return lv[p] + reg(p, 3) end)
+        tek("govde", function(p) return (lv[p] + reg(p, 3)) * (Y.duz and Y.boy == 4 and 50 or 1) end)
         tek("govde2", function(p) return lv[p] + reg(p, 3) end)
         tek("kafa", function(p) return p.kup * 4 + lv[p] * 0.5 + reg(p, 1) end)
         cift("goz", function(p) return (p.neon and 3 or 0) - lv[p] + reg(p, 1) end)
@@ -114,6 +115,7 @@ do
         local fazla = 0
         while #P > ENC do table.remove(P); fazla = fazla + 1 end
         local G = dagit(P)
+        local o = OLC.govde; kat = BOY[Y.boy] or math.clamp((G.govde[1].v / (o.X * o.Y * o.Z)) ^ (1 / 3), 0.25, 12)
         local it, D = {}, 0.04   -- D: ayni uzvun parcalari bu kadar ic ice (yapissin)
         local function koy(e, x, y, z, k) it[#it + 1] = {p = e.p, s = e.s, ns = e.ns, k = k, yer = e.yer, x = x, y = y, z = z, cf = CFrame.new(x, y, z) * e.R * CFrame.new(e.p.o * -1)} end
         local function al(yer, i) local p = G[yer] and G[yer][i or 1]; return p and cevir(p, yer) or nil end
@@ -353,7 +355,7 @@ do
                 for i, m in ipairs(Y.l) do Y.l[i] = ye[m] or m end
                 local n = 0; for _, j in ipairs(js) do if yerinde(j) then j._q.tam = true; n = n + 1; pcall(function() j._m:SetAttribute("SPRBRobot", true) end) end end
                 Y.R = P
-                log(string.format("ROBOT | %d/%d parca yerinde | %s, boy %d, karisim %d | alinmayan %d, dev %d | %.1f sn", n, #js, Y.duz and "duzgun" or "oldugu gibi", Y.boy, Y.tohum, P.art, P.buyuk, os.clock() - t0))
+                log(string.format("ROBOT | %d/%d parca yerinde | %s, boy %d (kat %.2f), karisim %d | alinmayan %d, dev %d | %.1f sn", n, #js, Y.duz and "duzgun" or "oldugu gibi", Y.boy, kat, Y.tohum, P.art, P.buyuk, os.clock() - t0))
                 if n < #js then local t = {}; for _, j in ipairs(js) do if not j._q.tam and #t < 8 then t[#t + 1] = j.name .. ":" .. j._q.yer end end log("ROBOT | yerine gelmeyen: " .. table.concat(t, ", ")); notify((#js - n) .. L(" par\u{00E7}a yerine gelmedi", " pieces did not move", " piezas no se movieron")) end
                 if not GENV.SPRB_HALT and n >= 6 then Y.is = nil; takip() end
             end)
@@ -399,7 +401,7 @@ do
     local bT = bt(8, 90, 108, 24, DRK, function() Y.yapi = not Y.yapi; draw() end)
     local bX = bt(120, 90, 108, 24, DRK, function() if not Y.is then Y.l = {}; onKapat(); kutuCiz(); draw() end end)
     local bM = bt(8, 118, 108, 28, DRK, function() Y.duz = not Y.duz; if PV then Y.on() end draw() end)
-    local bB = bt(120, 118, 108, 28, DRK, function() Y.boy = Y.boy % 3 + 1; if PV then Y.on() end draw() end)
+    local bB = bt(120, 118, 108, 28, DRK, function() Y.boy = Y.boy % 4 + 1; if PV then Y.on() end draw() end)
     local bO = bt(8, 150, 108, 28, BLU, function() if not Y.is then Y.on(true) end end)
     local bK = bt(120, 150, 108, 28, PUR, function() if not Y.is then Y.tohum = Y.tohum + 1; Y.on() end end)
     local bG = bt(8, 182, 220, 34, GRN, function() Y.kur() end); bG.TextSize = 14
@@ -425,7 +427,7 @@ do
         bT.Text = Y.yapi and L("T\u{0131}kla: biti\u{015F}ik yap\u{0131}", "Click: joined build", "Clic: todo unido") or L("T\u{0131}kla: tek blok", "Click: one block", "Clic: un bloque")
         bX.Text = L("SE\u{00C7}\u{0130}M\u{0130} S\u{0130}L", "CLEAR", "QUITAR")
         bM.Text = Y.duz and L("Mod: D\u{00DC}ZG\u{00DC}N ROBOT", "Mode: NEAT ROBOT", "Modo: ORDENADO") or L("Mod: OLDU\u{011E}U G\u{0130}B\u{0130}", "Mode: AS IT IS", "Modo: TAL CUAL")
-        bB.Text = Y.duz and L("Boy: ", "Size: ", "Tama\u{00F1}o: ") .. (Y.boy == 1 and L("K\u{00DC}\u{00C7}\u{00DC}K", "SMALL", "PEQUE\u{00D1}O") or Y.boy == 2 and L("NORMAL", "NORMAL", "NORMAL") or L("DEV", "GIANT", "GIGANTE")) or L("Boy: bloklar\u{0131}n kendi boyu", "Size: blocks' own", "Tama\u{00F1}o: el propio")
+        bB.Text = Y.duz and L("Boy: ", "Size: ", "Tama\u{00F1}o: ") .. (Y.boy == 1 and L("K\u{00DC}\u{00C7}\u{00DC}K", "SMALL", "PEQUE\u{00D1}O") or Y.boy == 2 and L("NORMAL", "NORMAL", "NORMAL") or Y.boy == 3 and L("DEV", "GIANT", "GIGANTE") or L("EN B\u{00DC}Y\u{00DC}K BLO\u{011E}A G\u{00D6}RE", "BY BIGGEST BLOCK", "SEG\u{00DA}N EL MAYOR")) or L("Boy: bloklar\u{0131}n kendi boyu", "Size: blocks' own", "Tama\u{00F1}o: el propio")
         bO.Text = L("\u{00D6}N\u{0130}ZLEME", "PREVIEW", "VISTA PREVIA"); bO.BackgroundColor3 = PV and GRN or BLU
         bK.Text = L("KARI\u{015E}TIR", "SHUFFLE", "MEZCLAR") .. (Y.tohum > 1 and " " .. Y.tohum or "")
         bG.Text = Y.is and "..." or L("KUR", "BUILD", "CREAR")
