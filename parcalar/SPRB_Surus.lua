@@ -1,4 +1,4 @@
--- SPRB_Surus surum=12 api=1
+-- SPRB_Surus surum=13 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -296,7 +296,7 @@ do
         for _, p in ipairs(P) do local q = p.pp.Position; a = Vector3.new(math.min(a.X, q.X), math.min(a.Y, q.Y), math.min(a.Z, q.Z)); b = Vector3.new(math.max(b.X, q.X), math.max(b.Y, q.Y), math.max(b.Z, q.Z)) end
         local d = b - a
         local k = (d.X >= d.Y and d.X >= d.Z) and "X" or d.Y >= d.Z and "Y" or "Z"
-        local l = {unpack(P)}; table.sort(l, function(x, y) return x.pp.Position[k] < y.pp.Position[k] end)
+        local l = table.clone(P); table.sort(l, function(x, y) return x.pp.Position[k] < y.pp.Position[k] end)
         local r = {}
         for i = 1, n do local t = {}; for j = math.floor(#l * (i - 1) / n) + 1, math.floor(#l * i / n) do t[#t + 1] = l[j] end if #t > 0 then r[#r + 1] = t end end
         return r
@@ -573,7 +573,7 @@ do
             S.chk = gs
             izle(S, gs)
             if D.den >= 3 then   -- AYRI: kucukten buyuge, her parcaya kendi istegi; govde en son
-                local o = {unpack(gs)}; table.sort(o, function(a, b) return #a.P < #b.P end)
+                local o = table.clone(gs); table.sort(o, function(a, b) return #a.P < #b.P end)
                 for _, g in ipairs(o) do send({g}); task.wait(0.25) end
             else send(gs) end
             if own(S.P[1].pp) == nil then task.wait(1.2) else settled(1.8) end

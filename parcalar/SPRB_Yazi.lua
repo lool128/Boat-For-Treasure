@@ -1,4 +1,4 @@
--- SPRB_Yazi surum=5 api=1
+-- SPRB_Yazi surum=6 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -54,7 +54,6 @@ local FN = {
     O.tip = math.floor(sinir(O.tip, 1, 5, 1)); O.boy = sinir(O.boy, 1, 12, 3); O.kal = sinir(O.kal, 0.2, 1.5, 0.25); O.gec = math.floor(sinir(O.gec, 0, 8, 1)); O.yuk = sinir(O.yuk, -5, 100, 2); O.don = math.floor(sinir(O.don, -180, 180, 0))
     O.yon = O.yon == 2 and 2 or 1; O.bak = O.bak == 2 and 2 or 1; O.yer = math.floor(sinir(O.yer, 1, 3, 1)); O.akan = false; O.canli = false
     for _, k in ipairs({"c1", "c2", "tek"}) do O[k] = math.floor(sinir(O[k], 1, #PAL, 1)) end
-    local ENC = 60   -- en fazla harf
     -- ayri gelen isaretler (g + kisa cizgi gibi) tek harfe cevrilir; klavyenin kivrik tirnaklari duz olur
     local BIR = {[0x306] = {g = "\u{011F}", G = "\u{011E}"}, [0x307] = {I = "\u{0130}", i = "i"}, [0x308] = {o = "\u{00F6}", O = "\u{00D6}", u = "\u{00FC}", U = "\u{00DC}"},
         [0x327] = {s = "\u{015F}", S = "\u{015E}", c = "\u{00E7}", C = "\u{00C7}"}, [0x302] = {a = "\u{00E2}", A = "\u{00C2}", i = "\u{00EE}", I = "\u{00CE}", u = "\u{00FB}", U = "\u{00DB}"}}
@@ -75,7 +74,6 @@ local FN = {
         end end)
         return l
     end
-    do local l = harfler(O.txt); if #l > ENC then O.txt = table.concat(l, "", 1, ENC) end end
     local kay = 0
     local function kaydet() kay = kay + 1; local n = kay; task.delay(1, function() if n == kay then pcall(function() writefile(FA, HS:JSONEncode(O)) end) end end) end
     local Y = {p = {}, faz = 0}   -- p: anahtar -> {m = model, e = parca, c = renk}
@@ -88,10 +86,21 @@ local FN = {
         local u = O.boy / 21
         local t = math.max(0.2, f == "kalin" and O.kal * 2.2 or f == "cift" and O.kal * 0.75 or O.kal)
         local ara = f == "kalin" and O.kal * 1.4 or 0
-        local yl = {}; local mw, yok = math.min(genis(), O.boy * 24), 0   -- satir en fazla ~25 harf
+        local yl = {}; local mw, yok = O.boy * 24, 0   -- satir ~25 harf; uzun yazida genisler ki kule gibi olmasin
+        do
+            local tw = 0; for _, ch in ipairs(harfler(txt)) do local g = ch ~= " " and glif(ff, ch); tw = tw + (g and g.w * u + ara or 11 * u) end
+            local h = math.sqrt(tw * O.boy * 1.75 * 2)   -- en = 2 x boy olacak genislik
+            while mw < h do mw = mw * 1.5 end
+            mw = math.min(mw, genis())
+        end
         local sat, cur, x = {}, {}, 0
         local function yeni() sat[#sat + 1] = {l = cur, w = x}; cur = {}; x = 0 end
-        for _, ch in ipairs(harfler(txt)) do
+        local hl = harfler(txt)
+        local function kelime(i)   -- i. harfin oldugu kelimenin eni
+            local a, b = i, i; while hl[a - 1] and hl[a - 1] ~= " " and hl[a - 1] ~= "\n" do a = a - 1 end; while hl[b + 1] and hl[b + 1] ~= " " and hl[b + 1] ~= "\n" do b = b + 1 end
+            local t2 = 0; for q = a, b do local g = glif(ff, hl[q]); if g then t2 = t2 + g.w * u + ara end end return t2
+        end
+        for hi, ch in ipairs(hl) do
             if ch == "\n" then yeni()
             elseif ch == " " then cur[#cur + 1] = {x = x, w = 11 * u, bos = true}; x = x + 11 * u
             elseif ch ~= "\r" then
@@ -100,6 +109,7 @@ local FN = {
                     local w = g.w * u + ara
                     if x + w > mw and #cur > 0 then   -- satir doldu: son bosluktan, yoksa harften bol
                         local k; for i = #cur, 1, -1 do if cur[i].bos then k = i break end end
+                        if k and kelime(hi) > mw then k = nil end   -- satirdan uzun kelime (link): bosluktan degil, harften bolunur
                         local kal = {}
                         if k then for i = k + 1, #cur do kal[#kal + 1] = cur[i] end; for i = #cur, k, -1 do cur[i] = nil end; x = #cur > 0 and cur[#cur].x + cur[#cur].w or 0 end
                         yeni()
@@ -262,10 +272,24 @@ local FN = {
         end
         local box = b - a
         if box.X > c.zone.Size.X - 6 or box.Z > c.zone.Size.Z - 6 then return nil, L("Yaz\u{0131} arsaya s\u{0131}\u{011F}m\u{0131}yor, boyu k\u{00FC}\u{00E7}\u{00FC}lt", "Text does not fit the plot, make it smaller", "No cabe en la parcela, hazlo m\u{00E1}s peque\u{00F1}o") end
-        local l = K.yazi.yer({box = box}, c.zone, 1000)   -- cok yukarda kurulur: kimsenin yapisina degmez
+        local l = K.yazi.yer({box = box}, c.zone, math.clamp(1170 - box.Y, 300, 1000))   -- cok yukarda kurulur: kimsenin yapisina degmez
         local zl = CFrame.new(l.Position - Vector3.new((a.X + b.X) / 2, a.Y, (a.Z + b.Z) / 2)) * R
+        do   -- blok yetmiyorsa eksigi bastan tek seferde INF uretir
+            local ih = {}
+            for _, e in ipairs(add) do if not e.lev then ih[e.n] = (ih[e.n] or 0) + math.max(1, math.ceil(e.s.X * e.s.Y * e.s.Z / 8 - 0.001)) end end
+            for nm, k in pairs(ih) do local av = math.max(0, GENV.SPRB_Avail(nm))
+                if av < k and GENV.SPRB_RunInf then
+                    log(string.format("YAZI | %s: %d gerekli, elde %d -> INF", nm, k, av))
+                    A.notify(string.format(L("%d blok eksik, INF ile \u{00FC}retiliyor", "%d blocks missing, making them with INF", "Faltan %d bloques, INF"), k - av))
+                    A.busy = true; local ok, er = pcall(GENV.SPRB_RunInf, nm, k - av, "YAZI INF"); A.busy = false
+                    if not ok then log("YAZI HATASI (INF): " .. tostring(er)) end
+                    A.waitFor(function() return GENV.SPRB_Avail(nm) >= k or GENV.SPRB_HALT end, 4)
+                end
+            end
+        end
         local got, eks = {}, 0
         for s0 = 1, #add, 200 do
+            Y.ilr = #add > 200 and math.floor((s0 - 1) / #add * 100) or nil
             if GENV.SPRB_HALT and s0 > 1 then eks = eks + #add - s0 + 1 break end
             local y = {ad = "yazi_g", baslik = "YAZI", tip = "surus", blocks = {}, rel = {}, box = box, org = Vector3.new(0, 0, 0)}
             local g = {}
@@ -278,6 +302,7 @@ local FN = {
             local r = K.yazi.kur(y, zl) or {}
             for j, e in ipairs(g) do local m = r[j]; if m and m.Parent and m:FindFirstChild("PPart") then got[e] = m; pcall(function() m:SetAttribute("SPRBYazi", e.k) end) else eks = eks + 1 end end
         end
+        Y.ilr = nil
         return got, c.zone.CFrame * zl, eks
     end
     local function ozellik(got)   -- carpisma kapali, kapali levha gorunmez
@@ -320,7 +345,7 @@ local FN = {
         for _, v in pairs(Y.p) do if v.m.Parent then local c = renk(v.e, Y.P); if fark(c, v.c) then pk[#pk + 1] = {v.m, c}; up[#up + 1] = {v, c} end end end
         if #pk == 0 then return 0 end
         A.ensure("PaintingTool"); local rf = A.rfOf("PaintingTool"); if not rf then return 0 end
-        local ok = pcall(function() rf:InvokeServer(pk) end)
+        local ok = pcall(function() for i = 1, #pk, 500 do rf:InvokeServer(#pk <= 500 and pk or table.move(pk, i, math.min(#pk, i + 499), 1, {})) end end)
         if ok then for _, u in ipairs(up) do u[1].c = u[2] end end
         return #pk
     end
@@ -334,6 +359,7 @@ local FN = {
             if a then local g = a .. "|" .. x .. "|" .. y; local h = es[g]; if not h then h = {a = a, x = tonumber(x), y = tonumber(y), q = {}, n = 0}; es[g] = h; sr[#sr + 1] = h end; h.q[q] = {v = v, k = k}; h.n = h.n + 1 end
         end end
         if #sr == 0 then return {} end
+        local kv = {}; for _, o in ipairs(sr) do kv[o.a] = kv[o.a] or {}; table.insert(kv[o.a], o) end
         local yn, ys = {}, {}
         for _, e in ipairs(add) do
             local a, x, y, q = ayir(e.k)
@@ -342,7 +368,7 @@ local FN = {
         local out = {}
         for _, h in ipairs(ys) do
             local b, bd
-            for _, o in ipairs(sr) do if not o.al and o.a == h.a and o.n == h.n then local d = math.abs(o.x - h.x) + math.abs(o.y - h.y) * 3; if not bd or d < bd then b, bd = o, d end end end
+            for _, o in ipairs(kv[h.a] or {}) do if not o.al and o.n == h.n then local d = math.abs(o.x - h.x) + math.abs(o.y - h.y) * 3; if not bd or d < bd then b, bd = o, d end end end
             if b then
                 local ok = true; for q in pairs(h.q) do if not b.q[q] then ok = false end end
                 if ok then b.al = true; for q, e in pairs(h.q) do out[#out + 1] = {v = b.q[q].v, k = b.q[q].k, e = e, dx = h.x - b.x, dy = h.y - b.y} end end
@@ -394,6 +420,11 @@ local FN = {
         local want, add, rem = {}, {}, {}
         for _, e in ipairs(P.it) do want[e.k] = e; if not Y.p[e.k] then add[#add + 1] = e end end
         local kay = harfEsle(add, P); local kayE, kayV = {}, {}
+        do   -- cok farkli yone kayma: tek tek tasimak yeniden kurmaktan uzun surerse azlar yeniden kurulur
+            local g, n = {}, 0
+            for _, t in ipairs(kay) do local k = string.format("%.2f %.2f", t.dx, t.dy); if not g[k] then g[k] = 0; n = n + 1 end g[k] = g[k] + 1; t.gk = k end
+            if n > 40 then local k2 = {}; for _, t in ipairs(kay) do if g[t.gk] >= 40 then k2[#k2 + 1] = t end end kay = k2 end
+        end
         for _, t in ipairs(kay) do kayE[t.e] = true; kayV[t.v] = true end
         if #kay > 0 then local a2 = {}; for _, e in ipairs(add) do if not kayE[e] then a2[#a2 + 1] = e end end add = a2 end
         for k, v in pairs(Y.p) do if want[k] then v.e = want[k] elseif not kayV[v] then rem[#rem + 1] = v.m end end
@@ -696,7 +727,7 @@ local FN = {
             if not pcall(function() WS:BulkMoveTo(pr, t, Enum.BulkMoveMode.FireCFrameChanged) end) then for i, g in ipairs(pr) do g.CFrame = t[i] end end
         end
         yaz()
-        PV = {f = f, c = A.RunS.Heartbeat:Connect(function() pcall(yaz) end), n = #pr}
+        PV = {f = f, c = A.RunS.Heartbeat:Connect(function() local n = os.clock(); if #pr > 1500 and n - (PV and PV.t or 0) < 0.2 then return end if PV then PV.t = n end pcall(yaz) end), n = #pr}
         table.insert(A.conns, PV.c)
     end
     Y.on = function() if PV then onKapat() else onKur() end if draw then draw() end return PV end
@@ -803,8 +834,8 @@ local FN = {
             if im ~= son then son = im; sonP = plan(O.txt) end
             local n = sayac()
             local nh = #harfler(O.txt)
-            st.Text = Y.is and L("Yap\u{0131}l\u{0131}yor...", "Building...", "Creando...")
-                or nh .. " / " .. ENC .. L(" harf", " letters", " letras") .. "   " .. L("Gereken blok: ", "Blocks needed: ", "Bloques: ") .. #sonP.it .. "   " .. L("Sende: ", "You have: ", "Tienes: ") .. math.max(0, GENV.SPRB_Avail(O.blok .. "Block"))
+            st.Text = Y.is and L("Yap\u{0131}l\u{0131}yor...", "Building...", "Creando...") .. (Y.ilr and " %" .. Y.ilr or "")
+                or nh .. L(" harf", " letters", " letras") .. "   " .. L("Gereken blok: ", "Blocks needed: ", "Bloques: ") .. #sonP.it .. "   " .. L("Sende: ", "You have: ", "Tienes: ") .. math.max(0, GENV.SPRB_Avail(O.blok .. "Block"))
                     .. (sonP.yok > 0 and "\n" .. sonP.yok .. L(" harf yaz\u{0131}lam\u{0131}yor: ", " characters not supported: ", " letras no disponibles: ") .. table.concat(sonP.yl, " ") or #sonP.it > 700 and "\n" .. L("\u{00C7}ok blok: kurmak uzun s\u{00FC}rer", "Many blocks: takes longer", "Muchos bloques: tarda m\u{00E1}s") or Y.tk and "\n" .. L("Seni takip ediyor", "Following you", "Te sigue") or n > 0 and "\n" .. L("Yerinde duruyor", "Standing still", "Est\u{00E1} quieto") or "")
             bY.Text = Y.is and "..." or n > 0 and L("G\u{00DC}NCELLE", "UPDATE", "ACTUALIZAR") or L("YAP", "BUILD", "CREAR")
             tb.PlaceholderText = L("Yaz\u{0131}n\u{0131} buraya yaz...", "Type your text here...", "Escribe tu texto aqu\u{00ED}...")
@@ -832,7 +863,6 @@ local FN = {
         Y.draw = draw
         tb:GetPropertyChangedSignal("Text"):Connect(function()
             local l = harfler(tb.Text)
-            if #l > ENC then tb.Text = table.concat(l, "", 1, ENC) return end
             if tb.Text == O.txt then return end
             O.txt = tb.Text; kaydet(); draw()
             Y.degT = os.clock(); Y.deg = true
