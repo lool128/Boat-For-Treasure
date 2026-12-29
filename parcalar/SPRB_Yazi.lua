@@ -1,4 +1,4 @@
--- SPRB_Yazi surum=7 api=1
+-- SPRB_Yazi surum=8 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -445,28 +445,21 @@ local FN = {
         local n0 = sayac()
         local art = {}
         if n0 == 0 then art = sahiplen(P); n0 = sayac(); if n0 > 0 then Y.P = P end end
-        local want, add, rem = {}, {}, {}
-        for _, e in ipairs(P.it) do want[e.k] = e; if not Y.p[e.k] then add[#add + 1] = e end end
-        local kay = harfEsle(add, P); local kayE, kayV = {}, {}
-        do   -- cok farkli yone kayma: tek tek tasimak yeniden kurmaktan uzun surerse azlar yeniden kurulur
-            local g, n = {}, 0
-            for _, t in ipairs(kay) do local k = string.format("%.2f %.2f", t.dx, t.dy); if not g[k] then g[k] = 0; n = n + 1 end g[k] = g[k] + 1; t.gk = k end
-            if n > 40 then local k2 = {}; for _, t in ipairs(kay) do if g[t.gk] >= 40 then k2[#k2 + 1] = t end end kay = k2 end
-        end
-        for _, t in ipairs(kay) do kayE[t.e] = true; kayV[t.v] = true end
-        if #kay > 0 then local a2 = {}; for _, e in ipairs(add) do if not kayE[e] then a2[#a2 + 1] = e end end add = a2 end
-        for k, v in pairs(Y.p) do if want[k] then v.e = want[k] elseif not kayV[v] then rem[#rem + 1] = v.m end end
-        local kalir = n0 - #rem   -- tekrar kullanilan parca
+        local eskiB = n0 > 0 and not Y.tk and simdi() or nil
+        local add, rem, kay, kalir = {}, {}, {}, n0
+        local ayni = n0 == #P.it; if ayni then for _, e in ipairs(P.it) do if not Y.p[e.k] then ayni = false break end end end
+        if ayni then for _, e in ipairs(P.it) do Y.p[e.k].e = e end   -- sekil ayni: sadece renk degismis olabilir
+        else for _, v in pairs(Y.p) do rem[#rem + 1] = v.m end; add = P.it; kalir = 0 end   -- degisti: hepsi silinir, bastan kurulur
         for _, m in ipairs(art) do rem[#rem + 1] = m end
         if #add == 0 and #rem == 0 and #kay == 0 then Y.P = P; boya(); return true end
         local c = A.v2Ctx(); if not c then return nil, L("Arsa yok", "No plot", "Sin parcela") end
         local yeni = kalir <= 0   -- eskiden kalan yok: bastan
-        local eskiB = n0 > 0 and not Y.tk and simdi() or nil
         local ePx = Y.P
         local got, B, eks
         if yeni then
+            if #rem > 0 and Y.tk then sil(rem) end   -- zaten silinecek: once sabitlemekle vakit gecmez
             if not dur() then return nil, L("Durdurulamad\u{0131}", "Could not stop", "No se pudo parar") end
-            if #rem > 0 then A.busy = true; sil(rem); A.busy = false end
+            do local k = {}; for _, m in ipairs(rem) do if m.Parent then k[#k + 1] = m end end; if #k > 0 then A.busy = true; sil(k); A.busy = false end end; Y.p = {}
             got, B, eks = arsada(add, CFrame.new(), P)
             if not got then return nil, B end
         else

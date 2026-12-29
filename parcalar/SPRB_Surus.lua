@@ -1,4 +1,4 @@
--- SPRB_Surus surum=14 api=1
+-- SPRB_Surus surum=15 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -257,6 +257,8 @@ do
     end
     local function fix(S)
         S.auto = nil; S.drive = false; S.follow = nil; S.tk = nil; S.fixing = true
+        do local n = 0; for _, p in ipairs(S.P) do if p.m.Parent and p.pp.Parent then n = 1 break end end
+            if n == 0 then S.free = false; if S.fz then pcall(GENV.SPRB_FIZ.stop, S.fz, "mod " .. D.denAd()); S.fz = nil end; drop(S); delCars(S); D.P = nil; S.bos = true return 0 end end   -- yapi silinmis: sabitlenecek bir sey yok
         if S.fz then pcall(GENV.SPRB_FIZ.stop, S.fz, "mod " .. D.denAd()); S.fz = nil end
         task.wait(0.35)
         local t0 = os.clock()
@@ -733,7 +735,7 @@ do
         if S.fhs then D.setFH(D.fh) end
         if not opt.to then D.U[#D.U + 1] = {to = {S.P[1].m, S.P[1].cf}, l = models}; if #D.U > 30 then table.remove(D.U, 1) end end
         if D.P then D.P.on = nil; D.P.fol = S.follow0 end
-        notify(L("Sabitlendi: ", "Locked: ", "Fijada: ") .. tostring(ok3 and n or "?") .. " / " .. #S.P)
+        if not S.bos then notify(L("Sabitlendi: ", "Locked: ", "Fijada: ") .. tostring(ok3 and n or "?") .. " / " .. #S.P) end
         if opt.name then D.list = {} end   -- kartla acilan yapinin secim kutusu kalmasin
         park(h0); finish()
     end
