@@ -1,4 +1,4 @@
--- SPRB_Labirent surum=12 api=1
+-- SPRB_Labirent surum=13 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -1374,6 +1374,7 @@ do
             while h < mx and j + h < N do local ok = true; for a = 0, w - 1 do local k = id(i + a, j + h); if not free[k] or zon(k) ~= zon(c) then ok = false break end end if not ok then break end h = h + 1 end
             for a = 0, w - 1 do for b = 0, h - 1 do free[id(i + a, j + b)] = nil end end
             Y.add(o + (i + w / 2) * C, -FT / 2, o + (j + h / 2) * C, w * C, FT, h * C, zc(c), nil, {n = zmal(c)})
+            Y.add(o + (i + w / 2) * C, -FT - 0.3, o + (j + h / 2) * C, w * C, 0.4, h * C, zc(c), nil, {n = zmal(c) == "PlasticBlock" and "TitaniumBlock" or "PlasticBlock"})
         end end
         for _, c in ipairs(sus) do T(c); Y.add(0, -FT / 2 - 0.1, 0, C - 0.2, FT, C - 0.2, zc(c)) end
         -- ---- bolge desenleri
@@ -1459,7 +1460,7 @@ do
         local C, H, WT, topY = 25, Hr / SC, WTr / SC, topR / SC
         local kirmizi = nil
         -- ---- cukurlar. kapak: hucrenin zemini, ayni renk
-        local LT, AZG = 0.35, 0.8   -- AZG: Azrail yetissin diye zemin bu kadar gec acilir
+        local LT, AZG = 0.35, 0.45   -- AZG: basinca zemin bu kadar sonra acilir
         local function kanat(c, r, dur, g)   -- tek kanat: butun zemin menteseden asagi acilir
             T(c, r)
             local k = Y.har(-(C / 2 - 0.7), -0.3, 0, {a = {0, 0, 1}, k = yr({{0}, {0.2 + (g or 0)}, {0.75 + (g or 0), 0, 0, 0, -36}, {0.75 + dur + (g or 0), 0, 0, 0, -36}, {1.5 + dur + (g or 0)}}), z = Z(C - 12), q = 0.8, r = 90, hs = 3})
@@ -2263,6 +2264,16 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             end end
             G.yk[q.p] = now + 0.6
         end
+        G.dokun = function(it, pos, pay, C)   -- C: parcanin yeni yeri (yoksa su anki)
+            for _, p in ipairs(it and it.P or {}) do local pp = p.pp; if pp.Parent then
+                local I, h = (C and it.rel[pp] and C * it.rel[pp] or pp.CFrame):Inverse(), pp.Size * 0.5
+                if (I * pos).Magnitude < h.Magnitude + pay + 3 then for _, y in ipairs({0, 2, -2}) do
+                    local l = I * (pos + Vector3.new(0, y, 0)); local x, u, z = math.max(0, math.abs(l.X) - h.X), math.max(0, math.abs(l.Y) - h.Y), math.max(0, math.abs(l.Z) - h.Z)
+                    if x * x + u * u + z * z < pay * pay then return true end
+                end end
+            end end
+            return false
+        end
         -- ---- temas: sadece kendi karakterine kesin etki
         G.temas = function(it, e, v, w, C)
             local me, now = M.me, os.clock()
@@ -2381,10 +2392,11 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             if P.hrt and now - (G.ht or 0) > 0.4 then G.ht = now; for _, h in ipairs(P.hrt) do local n = 1; local l = {}; for _, q in ipairs(M.pp) do local i, j = (q.l.X - h.o) / h.C, (q.l.Z - h.o) / h.C; if i > 0 and j > 0 and i < h.N and j < h.N and q.l.Y > h.F0 - 50 and q.l.Y < h.F0 + 56 then if q == me then l[1] = {i, j} elseif n < 4 then n = n + 1; l[n] = {i, j} end end end
                 for q = 1, 4 do local e = l[q]; if e then G.to(h.k[q], h.a * (e[1] - h.N / 2) * h.g, (e[2] - h.N / 2) * h.g, 2.2, 0, 0.35, nil, true) elseif h[q] then G.to(h.k[q], 0, 0, 0, 0, 0.3) end; h[q] = e and true or nil end end end
             for _, e in ipairs(P.cuk) do for _, q in ipairs(M.pp) do local x, y, z = q.l.X - e.m.X, q.l.Y - e.m.Y, q.l.Z - e.m.Z
-                if abs(x) < e.h - (y > 0 and 2 or 0) and abs(z) < e.h - (y > 0 and 2 or 0) and y > -60 and y < (e.ust and 9 or -3) and not M.pau then G.yakala(q) end end end
+                if abs(x) < e.h - (y > 0 and 2 or 0) and abs(z) < e.h - (y > 0 and 2 or 0) and y > -60 and y < -3 and not M.pau then G.yakala(q) end end end
             local HI = (W * P.hF):Inverse()
             for _, q in ipairs(M.pp) do local l = q.l   -- labirentin altindaki taban + donus odasinin alti
-                if l.Y < -4 and l.Y > -60 and icerde(l, 22) then local ko = false; for _, R in ipairs(P.kac) do local v = (W * R.F):Inverse() * q.pos * (1 / R.S); if math.abs(v.X) < R.C / 2 and v.Z > -R.C / 2 and v.Z < R.L + R.C / 2 and v.Y < 0 and v.Y > -R.dp - 2 then ko = true end end; if not ko then G.yakala(q) end
+                G.ustu = G.ustu or {}; if l.Y > -2 and icerde(l, 2) then G.ustu[q.p] = now end
+                if l.Y < -4 and l.Y > -60 and icerde(l, 22) and now - (G.ustu[q.p] or -99) < 30 then local ko = false; for _, R in ipairs(P.kac) do local v = (W * R.F):Inverse() * q.pos * (1 / R.S); if math.abs(v.X) < R.C / 2 and v.Z > -R.C / 2 and v.Z < R.L + R.C / 2 and v.Y < 0 and v.Y > -R.dp - 2 then ko = true end end; if not ko then G.yakala(q) end
                 else local h = HI * q.pos; if h.Y > P.aktY - 12 and h.Y < 25 and math.abs(h.X) < P.hG and math.abs(h.Z) < P.hG then local r = Vector3.new(h.X, 0, h.Z).Magnitude; if r > 8 and h.Y < P.aktY + r - 6.4 - 3 then G.yakala(q) end end end
             end
             -- odalar
@@ -2593,6 +2605,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                 end
             end
         end
+        local function deg(m, q, pay) return G.dokun(G.by[m.g], q.r.Position, pay) or G.dokun(G.by[m[1]], q.r.Position, pay) or G.dokun(G.by[m[2]], q.r.Position, pay) end
         local function yakala(m, q, now)
             m.st = "ye"; m.yt = now; m.yk = {p = q.p, r = q.r, h = q.h, ilk = q.r.Position, ben = q.p == Players.LocalPlayer}; G.yk[q.p] = now + 3.5; m.vt = nil
             if m.yk.ben then G.dus = G.dus + 1; yaz(L(unpack(m.ct.ad)) .. L(" seni yakalad\u{0131}!", " got you!", " te atrap\u{00F3}!"), 4) end
@@ -2610,12 +2623,12 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                         sp = m.ct.hz; hdy = 0
                         if t == "buzdevi" then   -- kol kalkar, yere vurur
                             if m.vt then sp = 0; local a = now - m.vt; ac = a < 0.75 and 1.5 * math.min(1, a / 0.5) or a < 0.95 and 1.5 - (a - 0.75) / 0.2 * 2.1 or -0.6
-                                if a > 0.9 and not m.vb then m.vb = true; if uz < 13.5 and lq.Y < m.K.F0 + 9 then yakala(m, q, now) end end
+                                if a > 0.9 and not m.vb then m.vb = true; if uz < 13.5 and lq.Y < m.K.F0 + 9 and deg(m, q, 4) then yakala(m, q, now) end end
                                 if a > 1.7 then m.vt = nil; m.vb = nil; m.vc = now + 0.6 end
                             elseif uz < 12 and now > (m.vc or 0) then m.vt = now end
                         elseif t == "orumcek" then if m.dy > 3 then sp = now - (m.kt or now) < 0.5 and 0 or 4; if sp == 0 then hdy = m.ust - 3 end end
                         elseif t == "solucan" then   -- yer altindan gelir, altina gelince bekler ve firlar
-                            if m.vt then local a = now - m.vt; sp = 0; hdy = a < 0.85 and -23 or a < 2.4 and 0 or m.ust; if a > 0.85 and a < 1.5 and uz < 9 and lq.Y < m.K.F0 + 14 then yakala(m, q, now) end; if a > 3.4 then m.vt = nil end
+                            if m.vt then local a = now - m.vt; sp = 0; hdy = a < 0.85 and -23 or a < 2.4 and 0 or m.ust; if a > 0.85 and a < 1.5 and uz < 9 and lq.Y < m.K.F0 + 14 and deg(m, q, 2.5) then yakala(m, q, now) end; if a > 3.4 then m.vt = nil end
                             else hdy = m.ust; if uz < 5 then m.vt = now end end
                         elseif t == "golem" then local bk = false; for _, o in ipairs(M.pp) do if o.r.Parent and (o.r.Position - q.r.Position).Magnitude < 120 and bakiyor(o, m) then bk = true end end; if bk then sp = 0 end; m.dnk = bk
                         elseif t == "fener" then local f = (now - (m.kt or now)) % 3.4; sp = f > 0.45 and f < 1.6 and 30 or f <= 0.45 and 0 or 5
@@ -2651,7 +2664,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                         if t == "kostebek" or t == "orumcek" or t == "solucan" then ac = math.sin(a * 2) * 0.12 end
                         if t == "golem" and not m.dnk then m.ac0 = ac end
                     end
-                    if kov and m.st == "kov" and not M.pau and t ~= "buzdevi" and t ~= "solucan" and uz < m.ct.yk and math.abs(m.dy) < 6 and not (t == "golem" and m.dnk) and lq.Y > m.K.F0 and lq.Y < m.K.F0 + 13 then yakala(m, q, now) end
+                    if kov and m.st == "kov" and not M.pau and t ~= "buzdevi" and t ~= "solucan" and uz < m.ct.yk and math.abs(m.dy) < 6 and not (t == "golem" and m.dnk) and lq.Y > m.K.F0 and lq.Y < m.K.F0 + 13 and deg(m, q, 2) then yakala(m, q, now) end
                     local B = W * CFrame.new(m.p + Vector3.new(0, m.dy + y, 0)) * CFrame.Angles(0, math.atan2(-m.yon.X, -m.yon.Z), 0) * CFrame.Angles(egim, 0, 0)
                     g.wc = B
                     for j, s in ipairs({-1, 1}) do local it = G.by[m[j]]; if it and it.go then local o_ = m.o[j]; it.wc = B * CFrame.new(o_[1], o_[2], o_[3]) * CFrame.Angles(ac + kol * s, yaw * -s, 0) end end
@@ -2806,7 +2819,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                     local I = e.R:Inverse() * C:Inverse()
                     for _, q in ipairs(M.pp) do if b[1] == "x" or q == M.me then   -- firlatma sadece kendime; yakalama portali herkese
                         local l = q.r.Parent and I * q.r.Position
-                        if l and math.abs(l.X - b[5]) < b[2] + 1 and math.abs(l.Y - b[6]) < b[3] + 2 and math.abs(l.Z - b[7]) < b[4] + 1 then if b[1] == "x" then pcall(G.yakala, q) else pcall(G.temas, it, e, v, w, C) end end
+                        if l and math.abs(l.X - b[5]) < b[2] + 1 and math.abs(l.Y - b[6]) < b[3] + 2 and math.abs(l.Z - b[7]) < b[4] + 1 and (not G.dokun or G.dokun(it, q.r.Position, (b[1] == "x" and 1.3 or 1.8) + math.min(2.5, v.Magnitude * dt), C)) then if b[1] == "x" then pcall(G.yakala, q) else pcall(G.temas, it, e, v, w, C) end end
                     end end
                 end
             end

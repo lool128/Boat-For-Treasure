@@ -7437,6 +7437,21 @@ end)()
         end
         if y.har and (v.S or v.its2) and n < #y.blocks and not GENV.SPRB_HALT then K.mk = y.ad; pcall(K.sahne, y, v.base, true); K.mk = nil; _, n = aliveOf(y) end   -- portalli parcalar
         do local a, b = 0, 0; for i, e in ipairs(y.blocks) do if e.n == "Portal" then b = b + 1; local m = K.live[y.ad] and K.live[y.ad].c[i]; if m and m.Parent then a = a + 1 end end end; if b > 0 then log(string.format("HAZIR YAPI | %s | portal %d/%d", y.baslik, a, b)) end end
+        if n > 0 and n < #y.blocks and y.tip == "disari" and not GENV.SPRB_HALT then   -- eksik kalanlari kendisi tamamlar (en cok 3 tur)
+            v = K.live[y.ad] or v
+            local o, k, tur = {}, 0, {}
+            for i, b in ipairs(y.blocks) do if b.n ~= "Portal" and not (v.c[i] and v.c[i].Parent) then o[i] = true; k = k + 1; tur[b.n] = (tur[b.n] or 0) + 1 end end
+            local e = {}; for a, c in pairs(tur) do e[#e + 1] = a .. " " .. c end
+            local tm = v.tm or {n = 0}
+            if k > 0 and tm.n < 3 then
+                v.tm = {n = tm.n + 1}; v.st = nil
+                log(string.format("HAZIR YAPI | %s | %d blok eksik kaldi, kendisi tamamliyor (tur %d) | %s", y.baslik, k, v.tm.n, table.concat(e, ", ")))
+                notify(k .. L(" blok eksik kald\u{0131}, tamaml\u{0131}yorum", " blocks missing, finishing them", " bloques faltan, complet\u{00E1}ndolos"))
+                K.kuyruk(y, v.base, o, nil, true) return
+            end
+            if k > 0 then log(string.format("HAZIR YAPI | %s | %d blok %d turda da tamamlanamadi | %s", y.baslik, k, tm.n, table.concat(e, ", "))); notify(k .. L(" blok hi\u{00E7} gelmedi. AYNI YERE KUR ile tekrar dene", " blocks never came. Press BUILD AT SAME SPOT", " bloques no llegaron. Pulsa MISMO LUGAR")) end
+        end
+        v = K.live[y.ad] or v; v.tm = nil
         if n < #y.blocks then log(string.format("HAZIR YAPI | %s | %d blok eksik", y.baslik, #y.blocks - n)) end
         if GENV.SPRB_ENV then pcall(GENV.SPRB_ENV.denet, y) end
         if n == 0 then return end
