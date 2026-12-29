@@ -1,4 +1,4 @@
--- SPRB_Robot surum=6 api=1
+-- SPRB_Robot surum=7 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot; ben ne yaparsam onu yapar (yuru, zipla, dans)
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -6,7 +6,7 @@ local GENV, LP, WS, log, notify = A.GENV, A.LP, A.WS, A.log, A.notify
 local K, SR, L, UIS = GENV.SPRB_PKT, GENV.SPRB_SUR, GENV.SPRB_L, game:GetService("UserInputService")
 if not (K and K.yazi and K.yazi.isle) then log("ROBOT | placer eski, guncelle") return end
 do
-    local Y = {l = {}, tohum = 1, yer = 1, yapi = true}   -- l: secili bloklar
+    local Y = {l = {}, kat = 0, yer = 1, yapi = true}   -- l: secili bloklar
     GENV.SPRB_ROBOT = Y
     local V, C = Vector3.new, Color3.fromRGB
     local BOS = 0.2   -- uzuvlar arasi bosluk (degerse yapisir, oynamaz)
@@ -24,7 +24,7 @@ do
         end end end
         local s = b - a
         local d = {s.X, s.Y, s.Z}; table.sort(d)
-        return {m = m, reg = reg, s = s, o = (a + b) * 0.5, d = d, v = s.X * s.Y * s.Z, uz = d[3] / math.max(0.05, d[2]), kup = d[1] / math.max(0.05, d[3]), neon = m.Name:find("Neon") and true}
+        return {m = m, reg = reg, s = s, o = (a + b) * 0.5, d = d, v = s.X * s.Y * s.Z, uz = d[3] / math.max(0.05, d[2]), kup = d[1] / math.max(0.05, d[3]), rk = m.Name .. string.format("%.1f%.1f%.1f", pp.Color.R, pp.Color.G, pp.Color.B)}
     end
     -- ===== KARE SEKIL: kafa 1x1, govde 2x2, kol ve bacak 1x2 (birim u). Blogun boyu hic degismez, sadece yatar / dikilir =====
     local PER = {{1, 2, 3}, {1, 3, 2}, {2, 1, 3}, {2, 3, 1}, {3, 1, 2}, {3, 2, 1}}   -- dunya X/Y/Z icin hangi boy (1 kisa, 2 orta, 3 uzun)
@@ -113,7 +113,7 @@ do
             end
             if not tam then for i, c in ipairs(C2) do c.n = n0[i] end break end   -- yarim kalan kat hic konmaz
             for _, e in ipairs(K2.it) do R.it[#R.it + 1] = e end
-            z = z + K2.d - D
+            z = z + K2.d - D; R.w = math.max(R.w, K2.w); R.h = math.max(R.h, K2.h)
         end
         for _, e in ipairs(R.it) do e.z = e.z - z / 2 end
         R.d = z
@@ -143,6 +143,162 @@ do
         end
         return G, pu / 7
     end
+    -- ===== HESAP: kac blok varsa hepsi orantili dagitilir. Hucre = blogun kendi boyu; hicbir blok boyutlanmaz =====
+    local NEF = 0
+    local function nefes(n) NEF = NEF + (n or 1); if NEF > 150000 then NEF = 0; if coroutine.isyieldable() then task.wait() end end end
+    -- bloklari hucreye gore tanit: her halinin kac hucre tuttugu. hucreye uymayan blok bu denemede kullanilmaz
+    local function tipler(C2, hc)
+        local T2, top = {}, 0
+        for _, c in ipairs(C2) do
+            local uy = false
+            for _, y in ipairs(c.yn) do
+                local i, j, k = math.floor(y[1] / hc.X + 0.5), math.floor(y[2] / hc.Y + 0.5), math.floor(y[3] / hc.Z + 0.5)
+                if i >= 1 and j >= 1 and k >= 1 and math.abs(i * hc.X - y[1]) < 0.03 + 0.01 * y[1] and math.abs(j * hc.Y - y[2]) < 0.03 + 0.01 * y[2] and math.abs(k * hc.Z - y[3]) < 0.03 + 0.01 * y[3] then
+                    T2[#T2 + 1] = {c = c, y = y, i = i, j = j, k = k, v = i * j * k}; if not uy then uy = i * j * k end
+                end
+            end
+            c.hv = uy; if uy then top = top + uy * #c.p end
+        end
+        table.sort(T2, function(a, b) if a.v ~= b.v then return a.v > b.v end if a.j ~= b.j then return a.j < b.j end return a.i > b.i end)
+        return T2, top
+    end
+    -- nx x ny x nz hucrelik kutuyu bloklarla doldur (buyukten kucuge). donus: parcalar, bos kalan hucre
+    local function kutuDol(T2, nx, ny, nz, hc)
+        local dolu, it, bos = {}, {}, 0
+        local xy = nx * nz
+        for y = 0, ny - 1 do for z = 0, nz - 1 do for x = 0, nx - 1 do
+            local id = y * xy + z * nx + x
+            if not dolu[id] then
+                local b
+                for _, t in ipairs(T2) do if t.c.n > 0 and x + t.i <= nx and y + t.j <= ny and z + t.k <= nz then
+                    local ok = true
+                    if t.v > 1 then
+                        for yy = y, y + t.j - 1 do for zz = z, z + t.k - 1 do local o = yy * xy + zz * nx; for xx = x, x + t.i - 1 do if dolu[o + xx] then ok = false break end end if not ok then break end end if not ok then break end end
+                        nefes(t.v)
+                    end
+                    if ok then b = t break end
+                end end
+                nefes(#T2 > 40 and 40 or 1)
+                if b then
+                    for yy = y, y + b.j - 1 do for zz = z, z + b.k - 1 do local o = yy * xy + zz * nx; for xx = x, x + b.i - 1 do dolu[o + xx] = true end end end
+                    it[#it + 1] = {p = cek(b.c), c = b.c, y = b.y, x = (x + b.i / 2 - nx / 2) * hc.X, yy = (y + b.j / 2) * hc.Y, z = (z + b.k / 2 - nz / 2) * hc.Z}
+                else bos = bos + 1; dolu[id] = true end
+            end
+        end end end
+        return it, bos
+    end
+    -- olculeri sec: n hucre var. kesin = tam oran istenen buyukluk (u). donus: iyiden kotuye olcu listesi
+    local function olculer(n, hc, kesin)
+        local L2, gor = {}, {}
+        local u0 = (n * hc.X * hc.Y * hc.Z / 13) ^ (1 / 3)
+        local function dene2(u)
+            local function r2(v, h) local f = v / h; local a, b = math.max(1, math.floor(f)), math.max(1, math.ceil(f - 1e-6)); if a == b then return {a} end return {a, b} end
+            local ds, dg = {}, {}; for _, f in ipairs({1, 0.7, 0.5}) do for _, d in ipairs(r2(u * f, hc.Z)) do if not dg[d] then dg[d] = true; ds[#ds + 1] = d end end end   -- kalinlik esnek: az blokta ince olabilir
+            for _, lw in ipairs(r2(u, hc.X)) do for _, lh in ipairs(r2(2 * u, hc.Y)) do for _, d in ipairs(ds) do for _, tw in ipairs(r2(2 * u, hc.X)) do
+                for _, th in ipairs(r2(2 * u, hc.Y)) do for _, hw in ipairs(r2(1.05 * u, hc.X)) do for _, hh in ipairs(r2(1.05 * u, hc.Y)) do for _, hd in ipairs(r2(math.min(1.05 * u, d * hc.Z * 1.3), hc.Z)) do
+                    local top = 4 * lw * lh * d + tw * th * d + hw * hh * hd
+                    local k = lw .. "," .. lh .. "," .. d .. "," .. tw .. "," .. th .. "," .. hw .. "," .. hh .. "," .. hd
+                    if top <= n and top >= n * 0.5 and not gor[k] then
+                        gor[k] = true
+                        local uu = (lw * hc.X + lh * hc.Y / 2 + tw * hc.X / 2 + th * hc.Y / 2) / 4
+                        local function s(v) return math.abs(v / uu - 1) end
+                        local function ks(v) v = v / uu; return v < 0.95 and 0.95 - v or v > 1.25 and v - 1.25 or 0 end
+                        local en = (s(lw * hc.X) + s(lh * hc.Y / 2) + s(tw * hc.X / 2) + s(th * hc.Y / 2)) / 4 + (ks(hw * hc.X) + ks(hh * hc.Y) + math.abs(hw * hc.X - hh * hc.Y) / uu * 0.5) / 2
+                        local de = d * hc.Z / uu
+                        local sap = en * 1.3 + (de < 1 and (1 - de) * 0.12 or (de - 1) * 0.25) + (tw ~= 2 * lw and 0.015 or 0) + (hw % 2 ~= tw % 2 and 0.01 or 0) + math.abs(hd - d) * hc.Z / uu * 0.05
+                        L2[#L2 + 1] = {lw = lw, lh = lh, d = d, tw = tw, th = th, hw = hw, hh = hh, hd = hd, top = top, sap = sap, u = uu, pu = top / n - sap}
+                    end
+                end end end end
+            end end end end
+        end
+        if kesin then
+            local a, b, c = math.floor(kesin / hc.X + 0.5), math.floor(kesin / hc.Y + 0.5), math.floor(kesin / hc.Z + 0.5)
+            return {{lw = a, lh = 2 * b, d = c, tw = 2 * a, th = 2 * b, hw = a, hh = b, hd = c, top = 13 * a * b * c, sap = 0, u = kesin, pu = 1}}
+        end
+        for i = 0, 40 do dene2(u0 * (0.75 + i * 0.015)); nefes(3000) end
+        table.sort(L2, function(a, b) if math.abs(a.pu - b.pu) > 1e-6 then return a.pu > b.pu end return a.top > b.top end)
+        return L2
+    end
+    local function kusur(P, C2)   -- cogunluktaki blok ve tam oranli buyukluklerin birimi: 1 kat = U1 stud
+        local b, bv = nil, 0
+        for _, c in ipairs(C2) do local v = c.p[1].v * #c.p; if c.p[1].reg and v > bv then b, bv = c, v end end
+        if not b then return nil end
+        local d = b.p[1].d
+        for m = 1, 12 do local u = d[3] * m; local ok = true
+            for i = 1, 2 do local f = u / d[i]; if math.abs(f - math.floor(f + 0.5)) > 0.02 then ok = false end end
+            if ok then return b, u, math.floor(13 * u ^ 3 / b.p[1].v + 0.5) end   -- 1 katin blok sayisi; K kat = bu x K^3
+        end
+        return b
+    end
+    local function vokselPlan(P, C2, tv, kat2)
+        local b, U1 = kusur(P, C2)
+        local hc = {}
+        if b then   -- hucre adaylari: cogunluktaki blogun halleri + ortak bolenler
+            for _, y in ipairs(b.yn) do hc[#hc + 1] = V(y[1], y[2], y[3]) end
+            local e = b.p[1].d
+            for _, g in ipairs({e[1], 2, 1, 0.5}) do if not (e[3] - e[1] < 0.02 and (g == e[1] or b.p[1].v * #b.p > tv * 0.95)) and tv / g ^ 3 < 60000 then hc[#hc + 1] = V(g, g, g) end end
+        end
+        local iyi
+        local t0 = os.clock()
+        for _, h in ipairs(hc) do
+            for _, c in ipairs(C2) do c.n = #c.p end
+            local T2, n = tipler(C2, h)
+            if n * h.X * h.Y * h.Z >= tv * 0.3 and n >= 13 and #T2 > 0 then
+                local ol = olculer(n, h, kat2 and U1 and kat2 * U1)
+                if kat2 and ol[1].top > n then ol = {} end
+                if not kat2 and ol[1] and ol[1].hw >= 5 and ol[1].hh >= 5 then   -- yuz ve ayakkabi icin blok ayir
+                    local o = ol[1]
+                    local rz = 2 * math.max(1, math.floor(o.hw / 7)) * math.max(1, math.floor(o.hh / 5)) + (o.hw - 2 * math.floor(o.hw * 0.22) + 2) * math.max(1, math.floor(o.hh / 10)) + 2 * o.lw * math.max(1, math.floor(o.lh / 8))
+                    if rz < n * 0.12 then local o2 = olculer(n - rz, h); if o2[1] then ol = o2 end end
+                end
+                for i = 1, math.min(#ol, #C2 > 1 and 14 or 1) do
+                    local o = ol[i]
+                    if iyi and iyi.pu >= o.pu * math.min(1, n * h.X * h.Y * h.Z / tv) or iyi and os.clock() - t0 > 6 then break end
+                    for _, c in ipairs(C2) do c.n = #c.p end
+                    local G, bos = {}, 0
+                    for _, z in ipairs({{"govde", o.tw, o.th, o.d}, {"bacakR", o.lw, o.lh, o.d}, {"bacakL", o.lw, o.lh, o.d}, {"kolR", o.lw, o.lh, o.d}, {"kolL", o.lw, o.lh, o.d}, {"kafa", o.hw, o.hh, o.hd}}) do
+                        local it, bs = kutuDol(T2, z[2], z[3], z[4], h); bos = bos + bs
+                        G[z[1]] = {it = it, w = z[2] * h.X, h = z[3] * h.Y, d = z[4] * h.Z}
+                    end
+                    local ok = true; for _, R in pairs(G) do if #R.it == 0 then ok = false end end
+                    local hv = h.X * h.Y * h.Z
+                    local pu = (o.top - bos) * hv / tv - o.sap - 2 * bos / o.top
+                    if ok and (not iyi or pu > iyi.pu) then
+                        -- AYRINTI: artan bloklarla yuz ve ayakkabi. Yarim kalacaksa hic konmaz
+                        local ay = 0
+                        local function ek(R, l3, on)   -- l3: {{x0, y0, nx, ny}}, hepsi olursa konur
+                            local n0 = {}; for q, c in ipairs(C2) do n0[q] = c.n end
+                            local yeni = {}
+                            for _, q in ipairs(l3) do
+                                local it, bs = kutuDol(T2, q[3], q[4], 1, h)
+                                if bs > 0 then for q2, c in ipairs(C2) do c.n = n0[q2] end return false end
+                                for _, e in ipairs(it) do e.x = e.x + (q[1] + q[3] / 2 - on / 2) * h.X; e.yy = e.yy + q[2] * h.Y; e.z = e.z - (R.d + h.Z) / 2; e.yz = R == G.kafa; yeni[#yeni + 1] = e end
+                            end
+                            for _, e in ipairs(yeni) do R.it[#R.it + 1] = e; ay = ay + 1 end
+                            return true
+                        end
+                        if not kat2 then
+                            if o.hw >= 5 and o.hh >= 5 then
+                                local ew, eh = math.max(1, math.floor(o.hw / 7)), math.max(1, math.floor(o.hh / 5))
+                                local ex, ey = math.floor(o.hw * 0.27 - ew / 2 + 0.5), math.floor(o.hh * 0.58)
+                                local ax = math.floor(o.hw * 0.22); local ay2 = math.max(1, math.floor(o.hh * 0.2)); local t = math.max(1, math.floor(o.hh / 10))
+                                local ag = {{ex, ey, ew, eh}, {o.hw - ex - ew, ey, ew, eh}, {ax, ay2, o.hw - 2 * ax, t}}
+                                if o.hh >= 7 and ay2 + 2 * t < ey then ag[4] = {ax - 1, ay2 + t, 1, t}; ag[5] = {o.hw - ax, ay2 + t, 1, t} end
+                                ek(G.kafa, ag, o.hw)
+                            end
+                            if o.lw >= 2 then   -- iki ayakkabi birden
+                                local hh2 = math.max(1, math.floor(o.lh / 8))
+                                local k0 = 0; for _, c in ipairs(C2) do if c.hv then k0 = k0 + c.n * c.hv end end
+                                if k0 >= 2 * o.lw * hh2 and ek(G.bacakR, {{0, 0, o.lw, hh2}}, o.lw) then ek(G.bacakL, {{0, 0, o.lw, hh2}}, o.lw) end
+                            end
+                        end
+                        iyi = {G = G, pu = pu, u = o.u, bos = bos, ay = ay, o = o}
+                    end
+                end
+            end
+        end
+        return iyi
+    end
     local function yap(l)
         local P, say = {}, {}
         for _, m in ipairs(l) do local p = parca(m); if p then P[#P + 1] = p end end
@@ -154,28 +310,52 @@ do
         local buyuk = 0
         for i = #P, 1, -1 do if P[i].d[3] > 20 and P[i].d[3] > orta * 4 then table.remove(P, i); buyuk = buyuk + 1 end end   -- zemin gibi dev parca robota alinmaz
         if #P < 6 then return nil, L("En az 6 blok gerekir", "At least 6 blocks needed", "Se necesitan 6 bloques") end
-        table.sort(P, function(a, b) if a.v ~= b.v then return a.v > b.v end return a.m.Name < b.m.Name end)
-        -- birim: bloklarin kendi olculerinden denenir, en kare cikan secilir
-        local us, gor = {}, {}
-        local kl = {1, 0.5, 2}; for k = 3, math.min(10, math.floor((#P / 13) ^ (1 / 3) + 0.01)) do kl[#kl + 1] = k end   -- cok blok: daha buyuk robot
-        for _, p in ipairs(P) do for _, d in ipairs(p.d) do for _, k in ipairs(kl) do
-            local u = d * k; local s = math.floor(u * 10 + 0.5)
-            if u >= 0.5 and u <= 40 and not gor[s] then gor[s] = true; us[#us + 1] = u end
-        end end end
-        table.sort(us)
+        table.sort(P, function(a, b) if math.abs(a.v - b.v) > 0.01 then return a.v > b.v end return a.rk < b.rk end)   -- ayni renkler yan yana
         local C2 = siniflar(P)
-        while #us > (#C2 > 150 and 10 or 24) do for i = #us - 1, 2, -2 do table.remove(us, i) end end
-        local A2 = {}
-        for i, u in ipairs(us) do local G, pu = dene(C2, u); if G then local n = 0; for _, R in pairs(G) do n = n + #R.it end A2[#A2 + 1] = {G = G, pu = pu, u = u, n = n} end if #C2 > 60 and i % 3 == 0 and Y.is then task.wait() end end
-        if #A2 == 0 then return nil, L("Bu bloklardan robot \u{00E7}\u{0131}kmad\u{0131}", "No robot from these blocks", "No sale un robot") end
-        table.sort(A2, function(a, b) if math.abs(a.pu - b.pu) > 0.02 then return a.pu > b.pu end return a.u > b.u end)
-        local iyi = 0; for i, e in ipairs(A2) do if e.pu >= A2[1].pu * 0.6 then iyi = i end end
-        local S = A2[(Y.tohum - 1) % math.max(1, iyi) + 1]   -- KARISTIR: sonraki en iyi
+        local tv = 0; for _, p in ipairs(P) do tv = tv + p.v end
+        local bs, U1, bir = kusur(P, C2)
+        local bilgi = {bir = bir, U1 = U1, n = #P, tur = #C2}
+        if Y.kat > 0 then
+            if not bir then return nil, L("Bu blok boyunda tam oran yok, OTOMAT\u{0130}K se\u{00E7}", "No perfect size for this block, use AUTO", "No hay tama\u{00F1}o exacto, usa AUTO"), bilgi end
+            local ger = bir * Y.kat ^ 3
+            if tv < ger * bs.p[1].v * 0.999 then return nil, L("Tam oran i\u{00E7}in " .. math.ceil(ger - tv / bs.p[1].v) .. " blok daha koy", math.ceil(ger - tv / bs.p[1].v) .. " more blocks needed", "Faltan " .. math.ceil(ger - tv / bs.p[1].v) .. " bloques"), bilgi end
+        end
+        local S = vokselPlan(P, C2, tv, Y.kat > 0 and Y.kat or nil)
+        if Y.kat > 0 and not S then return nil, L("Bu bloklar tam oturmuyor, OTOMAT\u{0130}K se\u{00E7}", "These blocks do not fit exactly, use AUTO", "No encajan, usa AUTO"), bilgi end
+        if Y.kat == 0 and (not S or S.pu < 0.8) then   -- cok karisik boylar ya da az blok: sira sira dizerek de dene
+            local us, gor = {}, {}
+            local function uk(u) local q = math.floor(u * 10 + 0.5); if u >= 0.4 and u <= 120 and not gor[q] then gor[q] = true; us[#us + 1] = u end end
+            local u0 = (tv / 13) ^ (1 / 3)
+            for i = 0, 9 do uk(u0 * (1.12 - i * 0.05)) end
+            if #P <= 60 then for _, p in ipairs(P) do for _, d in ipairs(p.d) do uk(d); uk(d / 2); uk(d * 2) end end end
+            while #us > 30 do table.remove(us, math.floor(#us * 0.7)) end
+            for _, u in ipairs(us) do
+                local G, pu = dene(C2, u)
+                if G then
+                    local v = 0; for _, R in pairs(G) do for _, e in ipairs(R.it) do v = v + e.p.v end end
+                    local p2 = 0.4 * pu + 0.6 * math.min(1, v / tv)   -- kare durus + kullanilan blok
+                    if not S or p2 > S.pu then S = {G = G, pu = p2, u = u, bos = 0, ay = 0} end
+                end
+                nefes(#C2 * 200)
+            end
+        end
+        if not S then return nil, L("Bu bloklardan robot \u{00E7}\u{0131}kmad\u{0131}", "No robot from these blocks", "No sale un robot"), bilgi end
         local G, it = S.G, {}
+        do   -- yuz belli olsun: gozler ve agiz kafadan en farkli renkteki (ayni boy) bloklarla yer degistirir
+            local yr, kf0 = {}, nil
+            for _, R in pairs(G) do for _, e in ipairs(R.it) do yr[e.p] = e end end
+            for _, e in ipairs(G.kafa.it) do if not e.yz then kf0 = e.p.m.PPart.Color break end end
+            local function uz(p) local c = p.m.PPart.Color; return math.abs(c.R - kf0.R) + math.abs(c.G - kf0.G) + math.abs(c.B - kf0.B) end
+            for _, e in ipairs(G.kafa.it) do if e.yz and kf0 and e.c then
+                local b, bd = nil, uz(e.p) + 0.25
+                for _, p in ipairs(e.c.p) do local o = yr[p]; if not (o and (o.yz or o.p ~= p)) then local d = uz(p); if d > bd then b, bd = p, d end end end
+                if b then local o = yr[b]; if o then o.p = e.p; yr[e.p] = o else yr[e.p] = nil end e.p = b; yr[b] = e end
+            end end
+        end
         local function koy(R, x, y0, k)   -- uzvu yerine koy: alt orta (x, y0)
             for _, e in ipairs(R.it) do
                 local s = V(e.y[1], e.y[2], e.y[3])
-                it[#it + 1] = {p = e.p, s = s, k = k, yer = k == 1 and "kafa" or k and (k < 4 and "kol" or "bacak") or "govde", x = x + e.x, y = y0 + e.yy, z = e.z, cf = CFrame.new(x + e.x, y0 + e.yy, e.z) * cevir(e.p, e.y) * CFrame.new(e.p.o * -1)}
+                it[#it + 1] = {p = e.p, yz = e.yz, s = s, k = k, yer = k == 1 and "kafa" or k and (k < 4 and "kol" or "bacak") or "govde", x = x + e.x, y = y0 + e.yy, z = e.z, cf = CFrame.new(x + e.x, y0 + e.yy, e.z) * cevir(e.p, e.y) * CFrame.new(e.p.o * -1)}
             end
         end
         local gv, bR, bL, kR, kL, kf = G.govde, G.bacakR, G.bacakL, G.kolR, G.kolL, G.kafa
@@ -196,10 +376,10 @@ do
             {p = {0, top + BOS, 0}, a = {0, 1, 0}, g = 16, s = 0.5},
             {p = {kx, om(kR), 0}, a = {1, 0, 0}, g = 30, s = 1.3, f = 0}, {p = {-ky2, om(kL), 0}, a = {1, 0, 0}, g = 30, s = 1.3, f = 0.5},
             {p = {xR, bh, 0}, a = {1, 0, 0}, g = 26, s = 1.3, f = 0.5}, {p = {-xL, bh, 0}, a = {1, 0, 0}, g = 26, s = 1.3, f = 0}}
-        return {it = it, har = har, bh = bh, a = a, b = b, box = b - a, art = #P - #it, buyuk = buyuk, n = #it, puan = S.pu, u = S.u}
+        return {it = it, har = har, bh = bh, a = a, b = b, box = b - a, art = #P - #it, buyuk = buyuk, n = #it, puan = S.pu, u = S.u, ay = S.ay, bos = S.bos, bilgi = bilgi}
     end
     Y.plan = yap
-    local TAM, AZ = 13, 6   -- ayni boy kup bloklarla tam kare robot: kafa 1, govde 4, kollar 4, bacaklar 4
+    local AZ = 6
     -- ===== SECIM =====
     local kutu = {}
     local function kutuSil() for _, q in pairs(kutu) do pcall(function() q:Destroy() end) end kutu = {} end
@@ -255,7 +435,13 @@ do
         local P, w = yap(temizle()); if not P then notify(w) return end
         local B, w2 = yerBul(P); if not B then notify(w2) return end
         PV = Instance.new("Folder"); PV.Name = "SPRB_RobotOn"; PV.Parent = WS:FindFirstChild("SPRB_Ghosts") or WS
-        for _, e in ipairs(P.it) do
+        local gl = P.it
+        if #gl > 1500 then   -- cok blok: her uzuv tek kutu
+            local m = {}
+            for _, e in ipairs(P.it) do local k = e.k or 0; local a, b = V(e.x, e.y, e.z) - e.s * 0.5, V(e.x, e.y, e.z) + e.s * 0.5; local q = m[k]; if not q then m[k] = {a = a, b = b, p = e.p} else q.a = V(math.min(q.a.X, a.X), math.min(q.a.Y, a.Y), math.min(q.a.Z, a.Z)); q.b = V(math.max(q.b.X, b.X), math.max(q.b.Y, b.Y), math.max(q.b.Z, b.Z)) end end
+            gl = {}; for _, q in pairs(m) do local c = (q.a + q.b) * 0.5; gl[#gl + 1] = {s = q.b - q.a, x = c.X, y = c.Y, z = c.Z, p = q.p} end
+        end
+        for _, e in ipairs(gl) do
             local g = Instance.new("Part"); g.Anchored = true; g.CanCollide = false; g.CanQuery = false; g.CanTouch = false; g.CastShadow = false
             g.Size = e.s; g.CFrame = B * CFrame.new(e.x, e.y, e.z); g.Color = e.p.m.PPart.Color; g.Transparency = 0.3; g.Parent = PV
         end
@@ -406,7 +592,7 @@ do
         Y.nk = nil
         A.waitFor(function() return not A.busy end, 20)
     end
-    local function yerinde(j) local m = j._m; local pp = m.Parent and m:FindFirstChild("PPart"); return pp and (pp.Position - j.worldCF.Position).Magnitude < 0.3 and pp.CFrame.UpVector:Dot(j.worldCF.UpVector) > 0.99 and pp.CFrame.LookVector:Dot(j.worldCF.LookVector) > 0.99 and (not j.hs or (pp.Size - j.hs).Magnitude < 0.1) end
+    local function yerinde(j) local m = j._m; local pp = m.Parent and m:FindFirstChild("PPart"); return pp and (pp.Position - j.worldCF.Position).Magnitude < 0.3 and pp.CFrame.UpVector:Dot(j.worldCF.UpVector) > 0.99 and pp.CFrame.LookVector:Dot(j.worldCF.LookVector) > 0.99 end
     local function yerde(j) local pp = j._m.Parent and j._m:FindFirstChild("PPart"); return pp and (pp.Position - j.worldCF.Position).Magnitude < 0.3 and pp.CFrame.UpVector:Dot(j.worldCF.UpVector) > 0.99 and pp.CFrame.LookVector:Dot(j.worldCF.LookVector) > 0.99 end
     -- blogu tasi (Trowel), sonra yerinde boyutla. Olmayanlar normal kuyruga gider
     local function gotur(js)
@@ -418,34 +604,84 @@ do
             for _, j in ipairs(js) do local te = A.trackedBy[j._m]; if te then te.paused = true; te.target = j.worldCF.Position end end
             local function kalan(f) local l = {}; for _, j in ipairs(js) do if j._m.Parent and not f(j) then l[#l + 1] = j end end return l end
             local function ic(j) local p, z = c.zone.CFrame:PointToObjectSpace(j.worldCF.Position), c.zone.Size * 0.5; return math.abs(p.X) <= z.X and math.abs(p.Z) <= z.Z end
-            for tur = 1, 3 do
+            for tur = 1, 4 do
                 local l = {}; for _, j in ipairs(kalan(yerde)) do if ic(j) then l[#l + 1] = j end end
                 if #l == 0 or GENV.SPRB_HALT then break end
                 A.ensure("TrowelTool"); local rf = A.rfOf("TrowelTool", "OperationRF"); if not rf then break end
-                for i, j in ipairs(l) do
-                    local fin; task.spawn(function() pcall(function() rf:InvokeServer({j._m}, j._m.PPart.CFrame, j.worldCF, "Move") end); fin = true end)
-                    if tur == 1 then task.wait(0.06) else A.waitFor(function() return fin and yerde(j) end, 0.8) end
-                    Y.nk = i
+                -- ayni miktar kayanlar tek istekte (en cok 100), istekler ust uste gider
+                local g, s = {}, {}
+                for _, j in ipairs(l) do
+                    local a = j._m.PPart.CFrame; local d = j.worldCF.Position - a.Position
+                    local k = tur < 3 and a.UpVector:Dot(j.worldCF.UpVector) > 0.9999 and a.LookVector:Dot(j.worldCF.LookVector) > 0.9999 and string.format("%.2f %.2f %.2f", d.X, d.Y, d.Z) or j
+                    local q = g[k]; if not q or #q >= 100 then q = {}; g[k] = q; s[#s + 1] = q end
+                    q[#q + 1] = j
                 end
-                A.waitFor(function() return #kalan(yerde) == 0 end, 1.5)
-            end
-            for _ = 1, 2 do
-                local l = {}; for _, j in ipairs(kalan(yerinde)) do if j.hs and yerde(j) then l[#l + 1] = j end end
-                if #l == 0 or GENV.SPRB_HALT then break end
-                A.ensure("ScalingTool"); local rf = A.rfOf("ScalingTool"); if not rf then break end
-                for i, j in ipairs(l) do task.spawn(function() pcall(function() rf:InvokeServer(j._m, j.hs, j.worldCF) end) end); if i % 10 == 0 then task.wait(0.05) end end
-                A.waitFor(function() for _, j in ipairs(l) do if not yerinde(j) then return false end end return true end, 1.5)
+                table.sort(s, function(a, b) return #a > #b end)   -- kalabaliklar once ve cevabi beklenerek
+                local uc, n, sin = 0, 0, tur == 1 and 24 or tur == 2 and 8 or 1
+                for _, q in ipairs(s) do
+                    if GENV.SPRB_HALT then break end
+                    A.waitFor(function() return uc < sin end, 1.5)
+                    uc = uc + 1
+                    task.spawn(function()
+                        local ms = {}; for i, j in ipairs(q) do ms[i] = j._m end
+                        local a = q[1]._m.Parent and q[1]._m:FindFirstChild("PPart")
+                        if a then pcall(function() rf:InvokeServer(ms, a.CFrame, q[1].worldCF, "Move") end) end
+                        uc = uc - 1
+                    end)
+                    n = n + #q; Y.nk = n .. " / " .. #js
+                    if #q >= 4 then A.waitFor(function() return uc == 0 end, 1.5) elseif tur == 1 and #s < 60 then task.wait(0.04) elseif sin == 1 then A.waitFor(function() return uc == 0 and yerde(q[1]) end, 0.8) end
+                end
+                A.waitFor(function() return uc <= 0 end, 3)
+                local t1, kl = os.clock(), #kalan(yerde)
+                while kl > 0 and os.clock() - t1 < 1.5 do task.wait(0.15); kl = #kalan(yerde) end
             end
         end)
         A.busy = false; Y.nk = nil
         local l = {}; for _, j in ipairs(js) do local te = A.trackedBy[j._m]; if te then te.paused = false end; if j._m.Parent and not yerinde(j) then l[#l + 1] = j end end
         if #l > 0 and not GENV.SPRB_HALT then   -- kuyruk: arsa disindaki, Trowel'in almadigi, INF isteyen
             log("ROBOT | normal yolla gidecek " .. #l)
-            for _, j in ipairs(l) do local pp = j._m.PPart; j.existing = j._m; if j.hs and (pp.Size - j.hs).Magnitude > 0.05 then j.newSize = j.hs end end
+            for _, j in ipairs(l) do local pp = j._m.PPart; j.existing = j._m end
             K.yazi.isle(l)
             bekle(l, function(j) if not j.existing then local m = j.carrier or j._mdl; if m and m ~= j._m and m.Parent and m:FindFirstChild("PPart") then j._m = m end end return yerinde(j) end)   -- yenisi konduysa artik o
         end
         K.yazi.birak(h)
+    end
+    -- ayni cins bloklar arasinda es degistir: cok blok AYNI miktar kaysin (tek istekte 100 blok tasinir)
+    K.esle = function(l2, B)
+        local W = B - B.Position
+        local src, dst = {}, {}   -- src: {p, dn, konum}; dst: {q, konum}
+        local function yv(v) return math.floor(v * 20 + 0.5) end
+        for i, q in ipairs(l2) do src[i] = {p = q.p, dn = q.cf - q.cf.Position, v = q.p.m.PPart.Position}; dst[i] = {q = q, v = (B * q.cf).Position} end
+        local ofs = l2[1].p.o
+        local ks, ns, nd = {}, #src, #dst
+        local function ak(x, y, z) return x .. "," .. y .. "," .. z end
+        for i, a in ipairs(src) do a.x, a.y, a.z = yv(a.v.X), yv(a.v.Y), yv(a.v.Z); ks[ak(a.x, a.y, a.z)] = a end
+        for _, a in ipairs(dst) do a.x, a.y, a.z = yv(a.v.X), yv(a.v.Y), yv(a.v.Z) end
+        local function ver(d, a) a.q0 = true; d.al = true; d.q.p = a.p; d.q.cf = CFrame.new(d.q.x, d.q.y, d.q.z) * a.dn * CFrame.new(ofs * -1) end
+        local t0 = os.clock()
+        while nd > 0 and os.clock() - t0 < 8 do
+            -- oylama: birkac hedef x butun kaynaklar -> en cok tekrarlanan kayma
+            local kd, kk = {}, {}
+            for _, d in ipairs(dst) do if not d.al then kd[#kd + 1] = d end end
+            for _, a in ipairs(src) do if not a.q0 then kk[#kk + 1] = a end end
+            nd = #kd; if nd == 0 then break end
+            local oy, en = {}, {}
+            for i = 1, math.min(12, nd) do local d = kd[math.floor((i - 0.5) * nd / math.min(12, nd)) + 1]
+                for _, a in ipairs(kk) do local k = ak(d.x - a.x, d.y - a.y, d.z - a.z); local o = oy[k]; if not o then o = {n = 0, x = d.x - a.x, y = d.y - a.y, z = d.z - a.z}; oy[k] = o end o.n = o.n + 1; if o.n > 1 or #en < 3 then en[#en + 1] = o end end
+                nefes(#kk * 3)
+            end
+            table.sort(en, function(a, b) return a.n > b.n end)
+            local b, bn, gor, say = nil, 0, {}, 0
+            for _, o in ipairs(en) do if not gor[o] then gor[o] = true; say = say + 1; if say > 6 then break end
+                local n = 0; for _, d in ipairs(kd) do local a = ks[ak(d.x - o.x, d.y - o.y, d.z - o.z)]; if a and not a.q0 then n = n + 1 end end
+                nefes(nd * 2); if n > bn then b, bn = o, n end
+            end end
+            if not b or bn < 2 then break end
+            for _, d in ipairs(kd) do local a = ks[ak(d.x - b.x, d.y - b.y, d.z - b.z)]; if a and not a.q0 then ver(d, a) end end
+            dst = kd; src = kk
+        end
+        local bos = {}; for _, a in ipairs(src) do if not a.q0 then bos[#bos + 1] = a end end
+        local i = 0; for _, d in ipairs(dst) do if not d.al then i = i + 1; ver(d, bos[i]) end end
     end
     Y.kur = function()
         if Y.is then return end
@@ -463,6 +699,17 @@ do
                 Y.eski = eski
                 kutuSil(); GENV.SPRB_HALT = nil
                 local js, t0 = {}, os.clock()
+                for _, q in ipairs(P.it) do if q.p.reg then   -- blok zaten dogru yone bakiyorsa hic donmez
+                    local r = (B - B.Position):Inverse() * (q.p.m.PPart.CFrame - q.p.m.PPart.CFrame.Position)
+                    local s0, a, b2, c2 = q.p.s, r.RightVector, r.UpVector, r.LookVector
+                    local h = V(math.abs(a.X) * s0.X + math.abs(b2.X) * s0.Y + math.abs(c2.X) * s0.Z, math.abs(a.Y) * s0.X + math.abs(b2.Y) * s0.Y + math.abs(c2.Y) * s0.Z, math.abs(a.Z) * s0.X + math.abs(b2.Z) * s0.Y + math.abs(c2.Z) * s0.Z)
+                    if (h - q.s).Magnitude < 0.02 then q.cf = CFrame.new(q.x, q.y, q.z) * r end
+                end end
+                do   -- ayni cins bloklar: sahnedeki sirayla robottaki sira eslesir, cogu tek istekte gider
+                    local g = {}
+                    for _, q in ipairs(P.it) do if q.p.reg then local r = B * q.cf; local k = q.p.rk .. string.format("%.2f %.2f %.2f|%.2f %.2f %.2f|%.2f %.2f %.2f", q.s.X, q.s.Y, q.s.Z, r.UpVector.X, r.UpVector.Y, r.UpVector.Z, r.LookVector.X, r.LookVector.Y, r.LookVector.Z); g[k] = g[k] or {}; table.insert(g[k], q) end end
+                    for _, l2 in pairs(g) do if #l2 > 1 then K.esle(l2, B) end end
+                end
                 for _, q in ipairs(P.it) do js[#js + 1] = {name = q.p.m.Name, worldCF = B * q.cf, zone = zone, keepServo = false, _m = q.p.m, _q = q} end
                 gotur(js)
                 local ye = {}
@@ -470,7 +717,7 @@ do
                 for i, m in ipairs(Y.l) do Y.l[i] = ye[m] or m end
                 local n = 0; for _, j in ipairs(js) do if yerinde(j) then j._q.tam = true; n = n + 1; pcall(function() j._m:SetAttribute("SPRBRobot", true) end) end end
                 Y.R = P
-                log(string.format("ROBOT | %d/%d parca yerinde | kare %.2f, birim %.1f, karisim %d | alinmayan %d, dev %d | %.1f sn", n, #js, P.puan, P.u, Y.tohum, P.art, P.buyuk, os.clock() - t0))
+                log(string.format("ROBOT | %d/%d parca yerinde | puan %.2f, birim %.1f, ayrinti %d, bos %d | secili %d, artan %d, dev %d | %.1f sn", n, #js, P.puan, P.u, P.ay, P.bos, P.bilgi.n, P.art, P.buyuk, os.clock() - t0))
                 if n < #js then local t = {}; for _, j in ipairs(js) do if not j._q.tam and #t < 8 then t[#t + 1] = j.name .. ":" .. j._q.yer end end log("ROBOT | yerine gelmeyen: " .. table.concat(t, ", ")); notify((#js - n) .. L(" par\u{00E7}a yerine gelmedi", " pieces did not move", " piezas no se movieron")) end
                 if not GENV.SPRB_HALT and n >= 6 then Y.is = nil; takip() end
             end)
@@ -487,7 +734,7 @@ do
                 if A.busy or #A.queue > 0 then notify(L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER")) return end
                 local c = A.v2Ctx(); if not c then return end
                 local js = {}
-                for m, q in pairs(Y.eski or {}) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp then local b = (pp.Size - q.s).Magnitude > 0.05; js[#js + 1] = {name = m.Name, worldCF = q.cf, zone = c.zone, keepServo = false, _m = m, hs = b and q.s or nil} end end
+                for m, q in pairs(Y.eski or {}) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp then local b = (pp.Size - q.s).Magnitude > 0.05; js[#js + 1] = {name = m.Name, worldCF = q.cf, zone = c.zone, keepServo = false, _m = m} end end
                 if #js == 0 then notify(L("Geri al\u{0131}nacak robot yok", "No robot to undo", "No hay robot")) return end
                 GENV.SPRB_HALT = nil; gotur(js)
                 local n = 0; for _, j in ipairs(js) do if yerinde(j) then n = n + 1; Y.eski[j._m] = nil; pcall(function() j._m:SetAttribute("SPRBRobot", nil) end) end end
@@ -508,7 +755,7 @@ do
         return e
     end
     local function bt(x, y, wd, h, c, fn) local b = el("TextButton", x, y, wd, h, "", 12, c); b.MouseButton1Click:Connect(function() task.spawn(fn) end) return b end
-    local st = el("TextLabel", 8, 21, 222, 34, "", 11); st.TextColor3 = C(190, 200, 215)
+    local st = el("TextLabel", 8, 18, 222, 40, "", 11); st.TextColor3 = C(190, 200, 215)
     local nt = el("TextLabel", 8, 260, 222, 60, "", 11); nt.TextColor3 = C(150, 155, 170); nt.TextYAlignment = Enum.TextYAlignment.Top
     local function acik() return w.Visible and w.Parent.Visible end
     local bS = bt(8, 58, 108, 28, BLU, function() if not Y.is then secMod(not Y.pick) end end)
@@ -517,7 +764,10 @@ do
     local bX = bt(120, 90, 108, 24, DRK, function() if not Y.is then Y.l = {}; onKapat(); kutuCiz(); draw() end end)
     local bM = bt(8, 118, 220, 28, DRK, function() Y.yer = Y.yer % 3 + 1; draw() end)
     local bO = bt(8, 150, 108, 28, BLU, function() if not Y.is then Y.on(true) end end)
-    local bK = bt(120, 150, 108, 28, PUR, function() if not Y.is then Y.tohum = Y.tohum + 1; Y.on() end end)
+    local function katGit(d) if Y.is then return end Y.kat = math.clamp(Y.kat + d, 0, 60); Y.hes = nil; if PV then Y.on() end draw() end
+    local bQ = bt(120, 150, 24, 28, PUR, function() katGit(-1) end); bQ.Text = "-"
+    local tK = el("TextLabel", 145, 150, 58, 28, "", 10); tK.TextXAlignment = Enum.TextXAlignment.Center
+    local bW = bt(204, 150, 24, 28, PUR, function() katGit(1) end); bW.Text = "+"
     local bG = bt(8, 182, 220, 34, GRN, function() if not Y.is then Y.kur() end end); bG.TextSize = 14
     local bF = bt(8, 220, 72, 34, GRN, function()
         if Y.is then return end
@@ -531,19 +781,40 @@ do
     draw = function()
         if not acik() then return end
         local n = #temizle()
-        nt.Text = L("Bloklar\u{0131}n boyu ve rengi de\u{011F}i\u{015F}mez. \u{0130}stedi\u{011F}in kadar blok se\u{00E7}ebilirsin: en kare duran\u{0131} kullan\u{0131}l\u{0131}r, artan yerinde kal\u{0131}r.\nSen ne yaparsan robot da onu yapar.", "Block size and colour stay the same. Select as many blocks as you like: the best square fit is used, the rest stays.\nThe robot copies what you do.", "El tama\u{00F1}o y color no cambian. Elige los bloques que quieras: usa los que mejor encajan, el resto se queda.\nEl robot te imita.")
+        local im = n .. "|" .. Y.kat .. "|" .. tostring(Y.l[1]) .. tostring(Y.l[n])
+        if Y.hes ~= im and n >= AZ and not Y.is and not Y.hesap then   -- hesap arkada, secim degisince
+            Y.hesap = true
+            task.spawn(function()
+                task.wait(0.3)
+                local ok, P, w2, bg = pcall(yap, Y.l)
+                Y.hes = im; Y.hesap = nil
+                Y.son = ok and {n = P and P.n, bilgi = P and P.bilgi or bg, w = not P and w2 or nil} or nil
+                if not ok then log("ROBOT HATASI (hesap): " .. tostring(P)) end
+                draw()
+            end)
+        end
+        local hb = n >= AZ and Y.son and Y.son.bilgi
+        nt.Text = L("Bloklar\u{0131}n boyuna hi\u{00E7} dokunulmaz. Script hepsini orant\u{0131}l\u{0131} da\u{011F}\u{0131}t\u{0131}r: blok artt\u{0131}k\u{00E7}a robot b\u{00FC}y\u{00FC}r ve y\u{00FC}z\u{00FC} belli olur.\n+ / - ile b\u{00FC}y\u{00FC}kl\u{00FC}k se\u{00E7}, tam ka\u{00E7} blok gerekti\u{011F}i yazar.", "Block sizes are never changed. All blocks are shared out in proportion: more blocks, bigger robot with a face.\nUse + / - to choose a size and see the exact block count.", "El tama\u{00F1}o de los bloques nunca cambia. Todos se reparten en proporci\u{00F3}n: m\u{00E1}s bloques, robot m\u{00E1}s grande.\nCon + / - eliges tama\u{00F1}o y ves cu\u{00E1}ntos hacen falta.")
         st.Text = Y.is and L("Yap\u{0131}l\u{0131}yor...", "Building...", "Creando...") .. (Y.nk and " " .. Y.nk or "")
             or Y.tk and ((SR.S and SR.S.drive) and L("Robotu s\u{00FC}r\u{00FC}yorsun", "You drive the robot", "Conduces el robot") or L("Robot seni taklit ediyor", "Robot copies you", "El robot te imita"))
             or Y.pick and L("Bloklar\u{0131}na t\u{0131}kla, tekrar t\u{0131}klarsan \u{00E7}\u{0131}kar", "Click your blocks, click again to remove", "Haz clic en tus bloques") .. " (" .. n .. ")"
-            or L("Se\u{00E7}ili: ", "Selected: ", "Elegidos: ") .. n .. L(" blok", " blocks", " bloques") .. (n < AZ and L(" (en az 6)", " (min 6)", " (m\u{00ED}n. 6)") or "") .. L(". Tam kare: ayn\u{0131} boy ", ". Perfect: ", ". Perfecto: ") .. math.max(1, math.floor((n / 13) ^ (1 / 3) + 0.01)) ^ 3 * TAM .. L(" blok", " same-size blocks", " bloques iguales")
-                .. "\n" .. (function() local g, v = 6, GENV.SPRB_SERVOVAR(); return "Servo: " .. g .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < g and (GENV.SPRB_CARN("Servo")) < 1 and L(" (en az 1 servon olmal\u{0131})", " (you need at least 1)", " (necesitas 1)") or v < g and L(" (INF v2 tamamlar)", " (INF v2 fills)", " (INF v2)") or "") end)()
+            or n < AZ and L("Se\u{00E7}ili: ", "Selected: ", "Elegidos: ") .. n .. L(" blok (en az 6)", " blocks (min 6)", " bloques (m\u{00ED}n. 6)")
+            or (Y.hesap or not Y.son) and L("Hesaplan\u{0131}yor... ", "Calculating... ", "Calculando... ") .. n
+            or Y.son.w and n .. L(" blok. ", " blocks. ", " bloques. ") .. Y.son.w
+            or L("Se\u{00E7}ili ", "Selected ", "Elegidos ") .. n .. L(", robotta ", ", in robot ", ", en robot ") .. Y.son.n .. (function()
+                if not (hb and hb.bir) then return "" end
+                local k = 1; while hb.bir * k ^ 3 <= hb.n do k = k + 1 end
+                local t = ""; if k > 1 then t = hb.bir * (k - 1) ^ 3 .. " (" .. k - 1 .. "x), " end
+                return "\n" .. L("Tam kusursuz: ", "Perfect: ", "Perfecto: ") .. t .. hb.bir * k ^ 3 .. " (" .. k .. "x), " .. hb.bir * (k + 1) ^ 3 .. " (" .. k + 1 .. "x)"
+            end)()
+                .. "\n" .. (function() local g, v = 6, GENV.SPRB_SERVOVAR(); return n < AZ and "" or "Servo: " .. g .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < g and (GENV.SPRB_CARN("Servo")) < 1 and L(" (en az 1 servon olmal\u{0131})", " (you need at least 1)", " (necesitas 1)") or v < g and L(" (INF v2 tamamlar)", " (INF v2 fills)", " (INF v2)") or "") end)()
         bS.Text = Y.pick and L("SE\u{00C7}\u{0130}M: A\u{00C7}IK", "SELECTING: ON", "ELIGIENDO: SI") or L("BLOK SE\u{00C7}", "SELECT BLOCKS", "ELEGIR BLOQUES"); bS.BackgroundColor3 = Y.pick and GRN or BLU
         bH.Text = L("ARSAMDAK\u{0130} HEPS\u{0130}", "ALL ON MY PLOT", "TODO MI TERRENO")
         bT.Text = Y.yapi and L("T\u{0131}kla: biti\u{015F}ik yap\u{0131}", "Click: joined build", "Clic: todo unido") or L("T\u{0131}kla: tek blok", "Click: one block", "Clic: un bloque")
         bX.Text = L("SE\u{00C7}\u{0130}M\u{0130} S\u{0130}L", "CLEAR", "QUITAR")
         bM.Text = L("Yer: ", "Place: ", "Lugar: ") .. (Y.yer == 1 and L("YANIMDA", "NEXT TO ME", "A MI LADO") or Y.yer == 2 and L("ARKAMDA", "BEHIND ME", "DETR\u{00C1}S DE M\u{00CD}") or L("ROBOTUN \u{0130}\u{00C7}\u{0130}NDEY\u{0130}M", "I AM INSIDE IT", "ESTOY DENTRO"))
         bO.Text = L("\u{00D6}N\u{0130}ZLEME", "PREVIEW", "VISTA PREVIA"); bO.BackgroundColor3 = PV and GRN or BLU
-        bK.Text = L("KARI\u{015E}TIR", "SHUFFLE", "MEZCLAR") .. (Y.tohum > 1 and " " .. Y.tohum or "")
+        tK.Text = Y.kat == 0 and L("B\u{00DC}Y\u{00DC}KL\u{00DC}K\nOTOMAT\u{0130}K", "SIZE\nAUTO", "TAMA\u{00D1}O\nAUTO") or Y.kat .. L(" KAT", "x", "x") .. (hb and hb.bir and "\n" .. hb.bir * Y.kat ^ 3 .. L(" blok", " blocks", " bloq.") or "")
         bG.Text = Y.is and "..." or L("KUR", "BUILD", "CREAR")
         bF.Text = L("TAKL\u{0130}T ET", "COPY ME", "IM\u{00CD}TAME"); bF.BackgroundColor3 = Y.tk and SR.S and SR.S.follow and C(170, 100, 30) or GRN
         bD.Text = L("S\u{00DC}R", "DRIVE", "MANEJAR"); bD.BackgroundColor3 = Y.tk and SR.S and SR.S.drive and C(170, 100, 30) or BLU
