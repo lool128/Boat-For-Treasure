@@ -1,4 +1,4 @@
--- SPRB_Robot surum=7 api=1
+-- SPRB_Robot surum=8 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot; ben ne yaparsam onu yapar (yuru, zipla, dans)
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -788,7 +788,7 @@ do
                 task.wait(0.3)
                 local ok, P, w2, bg = pcall(yap, Y.l)
                 Y.hes = im; Y.hesap = nil
-                Y.son = ok and {n = P and P.n, bilgi = P and P.bilgi or bg, w = not P and w2 or nil} or nil
+                Y.son = ok and {n = P and P.n, bilgi = P and P.bilgi or bg, w = not P and w2 or nil} or {w = L("Hesap hatas\u{0131}: ", "Error: ", "Error: ") .. tostring(P)}
                 if not ok then log("ROBOT HATASI (hesap): " .. tostring(P)) end
                 draw()
             end)
@@ -798,11 +798,11 @@ do
         st.Text = Y.is and L("Yap\u{0131}l\u{0131}yor...", "Building...", "Creando...") .. (Y.nk and " " .. Y.nk or "")
             or Y.tk and ((SR.S and SR.S.drive) and L("Robotu s\u{00FC}r\u{00FC}yorsun", "You drive the robot", "Conduces el robot") or L("Robot seni taklit ediyor", "Robot copies you", "El robot te imita"))
             or Y.pick and L("Bloklar\u{0131}na t\u{0131}kla, tekrar t\u{0131}klarsan \u{00E7}\u{0131}kar", "Click your blocks, click again to remove", "Haz clic en tus bloques") .. " (" .. n .. ")"
-            or n < AZ and L("Se\u{00E7}ili: ", "Selected: ", "Elegidos: ") .. n .. L(" blok (en az 6)", " blocks (min 6)", " bloques (m\u{00ED}n. 6)")
+            or n < AZ and L("Se\u{00E7}ili: ", "Selected: ", "Elegidos: ") .. n .. L(" blok (en az 6)", " blocks (min 6)", " bloques (m\u{00ED}n. 6)") .. "\n" .. L("Tam kusursuz: ayn\u{0131} boy 13, 104, 351, 832 ya da 1625 blok", "Perfect: 13, 104, 351, 832 or 1625 same-size blocks", "Perfecto: 13, 104, 351, 832 o 1625 bloques iguales")
             or (Y.hesap or not Y.son) and L("Hesaplan\u{0131}yor... ", "Calculating... ", "Calculando... ") .. n
             or Y.son.w and n .. L(" blok. ", " blocks. ", " bloques. ") .. Y.son.w
             or L("Se\u{00E7}ili ", "Selected ", "Elegidos ") .. n .. L(", robotta ", ", in robot ", ", en robot ") .. Y.son.n .. (function()
-                if not (hb and hb.bir) then return "" end
+                if not (hb and hb.bir) then return "\n" .. L("Boylar kar\u{0131}\u{015F}\u{0131}k: tam kusursuz i\u{00E7}in ayn\u{0131} boy blok koy", "Mixed sizes: use same-size blocks for a perfect robot", "Tama\u{00F1}os mezclados: usa bloques iguales") end
                 local k = 1; while hb.bir * k ^ 3 <= hb.n do k = k + 1 end
                 local t = ""; if k > 1 then t = hb.bir * (k - 1) ^ 3 .. " (" .. k - 1 .. "x), " end
                 return "\n" .. L("Tam kusursuz: ", "Perfect: ", "Perfecto: ") .. t .. hb.bir * k ^ 3 .. " (" .. k .. "x), " .. hb.bir * (k + 1) ^ 3 .. " (" .. k + 1 .. "x)"
