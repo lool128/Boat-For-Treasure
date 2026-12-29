@@ -1,4 +1,4 @@
--- SPRB_Surus surum=8 api=1
+-- SPRB_Surus surum=9 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -73,7 +73,7 @@ do
             pcall(function() if v[5] then v[5].Anchored = false end v[1].WalkSpeed = v[2]; v[1].JumpPower = v[3]; v[1].JumpHeight = v[4] end)
         end
     end
-    -- ===== ARABA MODU: ucmaz, yerden gider. W/S gaz, A/D direksiyon, Space fren, Q/E on tarafi ayarlar =====
+    -- ===== ARABA MODU: ucmaz, yerden gider. W/S gaz, A/D direksiyon, Q/E de dondurur =====
     do
         local FC = "SPRB_Surus_araba.txt"
         pcall(function() D.arb = isfile(FC) and readfile(FC) == "1" or nil end)
@@ -109,6 +109,7 @@ do
                 a = {yur = nb >= 4 or nil, v = 0, vy = 0, h = S.fy and not S.tl and S.yaw + S.fy or yawOf(camF()), t = 0}
                 local up = S.av and S.av.UpVector or (e and S.cp) and e.av.UpVector or Y1
                 a.g = S.pos - up * S.half
+                if e and S.yaw == 0 and S.byM[e.m] and (S.byM[e.m].cf.Position - e.cf.Position).Magnitude < 0.3 and S.byM[e.m].cf.LookVector:Dot(e.cf.LookVector) > 0.999 then a.h = e.h end   -- DEVAM: on taraf ayni kalir
                 S.ar = a
             end
             local now = os.clock()
@@ -116,15 +117,15 @@ do
             -- gaz / fren / direksiyon
             local gaz = (k("W") and 1 or 0) - (k("S") and 1 or 0)
             local mx = a.yur and (D.boost and 90 or 38) or D.boost and 200 or 90
-            if k("Space") then a.v = yaklas(a.v, 0, 220 * dt)
-            elseif gaz > 0 then a.v = yaklas(a.v, mx, (a.v < 0 and 180 or a.v > mx and 80 or 70) * dt)
+            if gaz > 0 then a.v = yaklas(a.v, mx, (a.v < 0 and 180 or a.v > mx and 80 or 70) * dt)
             elseif gaz < 0 then a.v = yaklas(a.v, a.yur and -20 or -40, (a.v > 0 and 180 or 50) * dt)
             else a.v = yaklas(a.v, 0, 45 * dt) end
-            local dir = (k("A") and 1 or 0) - (k("D") and 1 or 0)
+            local dir = math.clamp(((k("A") and 1 or 0) - (k("D") and 1 or 0)) * (a.v < -1 and -1 or 1) + (k("Q") and 1 or 0) - (k("E") and 1 or 0), -1, 1)   -- A / D direksiyon, Q / E de dondurur
             a.d = yaklas(a.d or 0, dir, 6 * dt)   -- direksiyon yumusak doner
-            local dy = a.d * 1.9 * (a.yur and (a.v < -1 and -1 or 1) or math.clamp(a.v / 25, -1, 1)) * dt   -- yuruyen yapi durdugu yerde de doner
+            local dy = a.d * 1.9 * (a.yur and 1 or math.min(1, 0.6 + math.abs(a.v) / 60)) * dt   -- durdugu yerde de doner
             a.adim = a.v ~= 0 and a.v / 16 or a.d ~= 0 and 1.2 or 0
-            a.h = a.h + dy; S.yaw = S.yaw + dy + ((k("Q") and 1 or 0) - (k("E") and 1 or 0)) * 1.6 * dt
+            a.h = a.h + dy; S.yaw = S.yaw + dy
+            if a.on then local m = math.min(a.on, 5 * dt); S.yaw = S.yaw + m; a.on = a.on - m; if a.on <= 0 then a.on = nil end end   -- ONU CEVIR
             if dy ~= 0 then pcall(function()   -- kamera da arabayla doner
                 local c = WS.CurrentCamera; local P = CFrame.new(c.Focus.Position); c.CFrame = P * CFrame.Angles(0, dy, 0) * P:Inverse() * c.CFrame
             end) end
@@ -155,9 +156,10 @@ do
             S.av = CFrame.Angles(0, a.h, 0) * CFrame.Angles(S.cp or 0, 0, S.cq or 0) * CFrame.Angles(0, -a.h, 0)
             S.pos = a.g + S.av.UpVector * S.half
         end
+        D.arCevir = function() local a = D.S and D.S.ar; if a then a.on = (a.on or 0) + math.pi / 2 end end
         D.arBit = function(S)   -- sabitlenince: egimi sakla
             local p = S.ar and S.av and S.P[1]
-            D.arS = p and p.pp.Parent and {m = p.m, cf = p.pp.CFrame, av = S.av, half = S.half, sz = S.sz, p = S.cp, q = S.cq} or nil
+            D.arS = p and p.pp.Parent and {m = p.m, cf = p.pp.CFrame, av = S.av, half = S.half, sz = S.sz, p = S.cp, q = S.cq, h = S.ar.h} or nil
         end
     end
     local function units(S)   -- her kati govdeden tek parca yazilir
@@ -797,6 +799,7 @@ do
             b.InputBegan:Connect(function(i) if press(i) then D.pad[e[1]] = true end end)
             b.InputEnded:Connect(function(i) if press(i) then D.pad[e[1]] = nil end end)
             b.MouseLeave:Connect(function() D.pad[e[1]] = nil end)
+            if e[1] == "Space" then b.MouseButton1Click:Connect(function() if D.arb then D.arCevir() end end) end   -- arabada: on tarafi 90 derece cevir
             K[#K + 1] = {n = e[1], b = b, c = e[5]}
         end
         el("TextButton", 6, 84, 24, 22, "R", 10, PUR).MouseButton1Click:Connect(function() D.tilt("R") end)
@@ -826,7 +829,7 @@ do
             local ar = D.arb and not fo
             bA.Text = L("ARABA MODU: ", "CAR MODE: ", "MODO COCHE: ") .. (D.arb and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO")); bA.BackgroundColor3 = D.arb and GRN or KEY
             for _, e in ipairs(K) do
-                if e.n == "Space" then e.b.Text = ar and L("FREN", "BRAKE", "FRENO") or L("YUKARI", "UP", "SUBIR") elseif e.n == "LeftControl" then e.b.Visible = not ar
+                if e.n == "Space" then e.b.Text = ar and L("\u{00D6}N\u{00DC}\n\u{00C7}EV\u{0130}R", "TURN\nFRONT", "GIRAR\nFRENTE") or L("YUKARI", "UP", "SUBIR") elseif e.n == "LeftControl" then e.b.Visible = not ar
                 elseif e.n == "W" then e.b.Text = ar and L("GAZ", "GAS", "GAS") or L("\u{0130}LER\u{0130}", "FORWARD", "ADELANTE") end
             end
             bB.BackgroundColor3 = D.boost and ORG or KEY
