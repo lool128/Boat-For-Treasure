@@ -1,4 +1,4 @@
--- SPRB_Surus surum=6 api=1
+-- SPRB_Surus surum=7 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -30,7 +30,7 @@ do
         local l = {}; for _, m in ipairs(S.cc or {}) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp and not pp.CanCollide then l[#l + 1] = m end end
         S.cc = nil; if #l > 0 then coll(S, l) end
     end
-    local function target(S) local T = CFrame.new(S.pos) * CFrame.Angles(0, S.yaw, 0); return S.tl and T * S.tl or T end
+    local function target(S) local T = CFrame.new(S.pos) * CFrame.Angles(0, S.yaw, 0); if S.av then T = CFrame.new(S.pos) * S.av * CFrame.Angles(0, S.yaw, 0) end return S.tl and T * S.tl or T end
     local function rotOnly(c) return CFrame.new(c.Position):Inverse() * c end
     -- yatirma hedefi: yarim saniyede yumusak doner
     local function tiltTo(S, g) S.tf = S.tl or CFrame.new(); S.tg = g; S.tt = 0; S.tl = S.tf end
@@ -73,6 +73,91 @@ do
             pcall(function() if v[5] then v[5].Anchored = false end v[1].WalkSpeed = v[2]; v[1].JumpPower = v[3]; v[1].JumpHeight = v[4] end)
         end
     end
+    -- ===== ARABA MODU: ucmaz, yerden gider. W/S gaz, A/D direksiyon, Space fren, Q/E on tarafi ayarlar =====
+    do
+        local FC = "SPRB_Surus_araba.txt"
+        pcall(function() D.arb = isfile(FC) and readfile(FC) == "1" or nil end)
+        D.arbAc = function() D.arb = not D.arb or nil; pcall(function() writefile(FC, D.arb and "1" or "0") end); if D.S then D.S.ar = nil end draw() end
+        local prm = RaycastParams.new(); pcall(function() prm.FilterType = Enum.RaycastFilterType.Exclude; prm.IgnoreWater = false end)
+        local function haric(S)   -- kendi bloklari, tasiyicilar, oyuncular yer sayilmaz
+            local l = {}
+            for _, p in ipairs(S.P) do l[#l + 1] = p.m end
+            for _, m in ipairs(S.cars) do l[#l + 1] = m end
+            for _, pl in ipairs(game:GetService("Players"):GetPlayers()) do if pl.Character then l[#l + 1] = pl.Character end end
+            local g = WS:FindFirstChild("SPRB_Ghosts"); if g then l[#l + 1] = g end
+            return l
+        end
+        local function isin(A2, p, y0, boy)   -- p'nin altindaki yer; icinden gecilen parcalar atlanir, su yer sayilir
+            for _ = 1, 6 do
+                prm.FilterDescendantsInstances = A2.no
+                local h = WS:Raycast(Vector3.new(p.X, y0, p.Z), Vector3.new(0, -boy, 0), prm)
+                if not h then return nil end
+                local q = h.Instance
+                if not q or q.CanCollide or q.Name:lower():find("water") then return h.Position.Y end
+                A2.no[#A2.no + 1] = q
+            end
+        end
+        local function yaklas(a, b, m) return a < b and math.min(b, a + m) or math.max(b, a - m) end
+        D.arAdim = function(S, dt, k)
+            local a = S.ar
+            if not a then
+                local e = D.arS   -- yokusta durmus arabaya devam: egim iki kere eklenmesin
+                if e and not S.tl and S.byM[e.m] and S.yaw == 0 and (S.byM[e.m].cf.Position - e.cf.Position).Magnitude < 0.3 and S.byM[e.m].cf.UpVector:Dot(e.cf.UpVector) > 0.999 then
+                    S.tl = e.av:Inverse(); S.half = e.half; S.sz = e.sz; S.cp = e.p; S.cq = e.q
+                end
+                a = {v = 0, vy = 0, h = S.fy and not S.tl and S.yaw + S.fy or yawOf(camF()), t = 0}
+                local up = S.av and S.av.UpVector or (e and S.cp) and e.av.UpVector or Y1
+                a.g = S.pos - up * S.half
+                S.ar = a
+            end
+            local now = os.clock()
+            if not a.no or now - a.t > 1 then a.t = now; a.no = haric(S) end
+            -- gaz / fren / direksiyon
+            local gaz = (k("W") and 1 or 0) - (k("S") and 1 or 0)
+            local mx = D.boost and 200 or 90
+            if k("Space") then a.v = yaklas(a.v, 0, 220 * dt)
+            elseif gaz > 0 then a.v = yaklas(a.v, mx, (a.v < 0 and 180 or a.v > mx and 80 or 70) * dt)
+            elseif gaz < 0 then a.v = yaklas(a.v, -40, (a.v > 0 and 180 or 50) * dt)
+            else a.v = yaklas(a.v, 0, 45 * dt) end
+            local dir = (k("A") and 1 or 0) - (k("D") and 1 or 0)
+            a.d = yaklas(a.d or 0, dir, 6 * dt)   -- direksiyon yumusak doner
+            local dy = a.d * 1.9 * math.clamp(a.v / 25, -1, 1) * dt
+            a.h = a.h + dy; S.yaw = S.yaw + dy + ((k("Q") and 1 or 0) - (k("E") and 1 or 0)) * 1.6 * dt
+            if dy ~= 0 then pcall(function()   -- kamera da arabayla doner
+                local c = WS.CurrentCamera; local P = CFrame.new(c.Focus.Position); c.CFrame = P * CFrame.Angles(0, dy, 0) * P:Inverse() * c.CFrame
+            end) end
+            local f = Vector3.new(-math.sin(a.h), 0, -math.cos(a.h)); local r = Vector3.new(-f.Z, 0, f.X)
+            a.g = a.g + f * (a.v * dt)
+            -- yer: orta + on, arka, sag, sol
+            local q = a.h - S.yaw; local s, c = math.abs(math.sin(q)), math.abs(math.cos(q))
+            local ha, hb = math.max(1, (s * S.sz.X + c * S.sz.Z) * 0.4), math.max(1, (c * S.sz.X + s * S.sz.Z) * 0.4)
+            local ust = a.g.Y + 5 + ha * 0.8   -- bundan yuksek seyler (duvar, cati) yer sayilmaz
+            local o = isin(a, a.g, ust, 3000)
+            if not o then o = isin(a, a.g, a.g.Y + 300, 300) end
+            if o then
+                local function al(v, m) local y = isin(a, a.g + v, ust, 3000); return y and math.abs(y - o) <= m * 0.9 + 1.5 and y or o end
+                local F, B, R, Q = al(f * ha, ha), al(f * -ha, ha), al(r * hb, hb), al(r * -hb, hb)
+                local y = math.max(o, (F + B) / 2)
+                local fark = a.g.Y - y
+                local yeni
+                if fark <= 1.5 + math.abs(a.v) * dt * 1.2 and a.vy > -20 then yeni = a.g.Y - fark * math.min(1, 18 * dt); a.vy = 0; a.hv = nil
+                else   -- bosluk: dusuyor
+                    a.vy = math.max(a.vy - 196 * dt, -400); yeni = a.g.Y + a.vy * dt; a.hv = true
+                    if yeni <= y then yeni = y; a.vy = 0; a.hv = nil end
+                end
+                a.g = Vector3.new(a.g.X, yeni, a.g.Z)
+                local e = math.min(1, (a.hv and 2 or 9) * dt)
+                local tp, tq = a.hv and 0 or math.clamp(math.atan2(F - B, 2 * ha), -0.75, 0.75), a.hv and 0 or math.clamp(math.atan2(R - Q, 2 * hb), -0.75, 0.75)
+                S.cp = (S.cp or 0) + (tp - (S.cp or 0)) * e; S.cq = (S.cq or 0) + (tq - (S.cq or 0)) * e
+            end   -- altinda hic yer yok: oldugu yukseklikte kalir
+            S.av = CFrame.Angles(0, a.h, 0) * CFrame.Angles(S.cp or 0, 0, S.cq or 0) * CFrame.Angles(0, -a.h, 0)
+            S.pos = a.g + S.av.UpVector * S.half
+        end
+        D.arBit = function(S)   -- sabitlenince: egimi sakla
+            local p = S.ar and S.av and S.P[1]
+            D.arS = p and p.pp.Parent and {m = p.m, cf = p.pp.CFrame, av = S.av, half = S.half, sz = S.sz, p = S.cp, q = S.cq} or nil
+        end
+    end
     local function units(S)   -- her kati govdeden tek parca yazilir
         local u, seen = {}, {}
         for q, rel in pairs(S.rel) do if q.Parent then
@@ -110,6 +195,7 @@ do
                 if S.fy and not S.tl and Vector3.new(d.X, 0, d.Z).Magnitude > 3 then S.yaw = S.yaw + wrap(yawOf(d) - S.fy - S.yaw) * math.min(1, 6 * dt) end
                 if m > 0.01 then S.pos = S.pos + d.Unit * math.min(m, math.min(m * 8, 2000) * dt) end   -- uzakta 2000, yaklasinca yavaslar
             end
+        elseif S.drive and D.arb then D.arAdim(S, dt, k)
         elseif S.drive then
             local f = camF()
             local r, v = Vector3.new(-f.Z, 0, f.X), V0
@@ -126,6 +212,10 @@ do
                     S.yaw = S.yaw + wrap(cy + S.yo - S.yaw) * math.min(1, 8 * dt)
                 else S.yo = nil end
             end
+        end
+        if S.av and (S.auto or S.follow or S.tk or S.drive and not D.arb) then   -- ucus modunda egim yavasca duzelir
+            S.ar = nil; local e = 1 - math.min(1, 6 * dt); S.cp = (S.cp or 0) * e; S.cq = (S.cq or 0) * e
+            if math.abs(S.cp) + math.abs(S.cq) < 0.002 then S.av = nil; S.cp = nil; S.cq = nil else S.av = CFrame.new():Lerp(S.av, e) end
         end
         if S.tg then
             S.tt = math.min(1, S.tt + dt / 0.5)
@@ -162,6 +252,7 @@ do
         task.wait(0.3)
         S.free = false; drop(S); delCars(S)
         task.wait(0.4)
+        D.arBit(S)
         local T, bad, worst, n = target(S), {}, 0, 0
         for _, p in ipairs(S.P) do if p.pp.Parent then
             n = n + 1
@@ -683,7 +774,7 @@ do
     -- ===== SURUS PENCERESI: sadece surerken gorunur =====
     do
         local PUR, BL2, KEY, LIT, ORG = Color3.fromRGB(83, 74, 183), Color3.fromRGB(24, 95, 165), Color3.fromRGB(43, 47, 60), Color3.fromRGB(80, 200, 120), Color3.fromRGB(215, 120, 25)
-        local w = Instance.new("Frame", gui); w.Name = "SPRB_Surus"; w.Size = UDim2.new(0, 192, 0, 136); w.Position = UDim2.new(1, -210, 1, -174); w.BackgroundColor3 = Color3.fromRGB(22, 24, 31); w.BackgroundTransparency = 0.05; w.BorderSizePixel = 0; w.Active = true; w.Visible = false; corner(w, UDim.new(0, 8))
+        local w = Instance.new("Frame", gui); w.Name = "SPRB_Surus"; w.Size = UDim2.new(0, 192, 0, 162); w.Position = UDim2.new(1, -210, 1, -200); w.BackgroundColor3 = Color3.fromRGB(22, 24, 31); w.BackgroundTransparency = 0.05; w.BorderSizePixel = 0; w.Active = true; w.Visible = false; corner(w, UDim.new(0, 8))
         local sk = Instance.new("UIStroke", w); sk.Color = Color3.fromRGB(55, 138, 221); sk.Thickness = 1; sk.Transparency = 0.4
         if GENV.SPRB_MOB then pcall(function() local u = Instance.new("UIScale", w); u.Scale = math.clamp(WS.CurrentCamera.ViewportSize.Y / 380, 0.85, 1.25) end) end
         local function el(cls, x, y, wd, h, txt, size, c)
@@ -711,6 +802,7 @@ do
         local hl = el("TextLabel", 8, 40, 130, 22, "", 10)
         local bM = el("TextButton", 6, 110, 92, 20, "", 8, KEY); bM.MouseButton1Click:Connect(function() denSec(D.den % #DEN + 1); draw() end)
         local fz = el("TextLabel", 102, 110, 84, 20, "", 8); fz.TextWrapped = true
+        local bA = el("TextButton", 6, 134, 180, 22, "", 9, KEY); bA.MouseButton1Click:Connect(function() D.arbAc() end)
         D.hud = function()
             local S = D.S
             local P = D.P
@@ -726,6 +818,12 @@ do
             ss.Text = fo and L("Takip ediyor", "Following", "Siguiendo") or go and L("S\u{00FC}r\u{00FC}l\u{00FC}yor", "Driving", "Conduciendo") or D.run and L("Bekle...", "Wait...", "Espera...") or L("Durdu, sabit", "Stopped", "Parada")
             for _, e in ipairs(K) do if e.c == KEY then e.b.Visible = not fo end end
             bB.Visible = not fo; hl.Visible = fo
+            local ar = D.arb and not fo
+            bA.Text = L("ARABA MODU: ", "CAR MODE: ", "MODO COCHE: ") .. (D.arb and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO")); bA.BackgroundColor3 = D.arb and GRN or KEY
+            for _, e in ipairs(K) do
+                if e.n == "Space" then e.b.Text = ar and L("FREN", "BRAKE", "FRENO") or L("YUKARI", "UP", "SUBIR") elseif e.n == "LeftControl" then e.b.Visible = not ar
+                elseif e.n == "W" then e.b.Text = ar and L("GAZ", "GAS", "GAS") or L("\u{0130}LER\u{0130}", "FORWARD", "ADELANTE") end
+            end
             bB.BackgroundColor3 = D.boost and ORG or KEY
             bD.Text = go and L("DUR", "STOP", "PARAR") or D.run and "..." or L("DEVAM", "RESUME", "SEGUIR"); bD.BackgroundColor3 = go and RED or GRN
         end
