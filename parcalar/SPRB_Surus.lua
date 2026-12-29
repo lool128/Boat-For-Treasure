@@ -1,4 +1,4 @@
--- SPRB_Surus surum=7 api=1
+-- SPRB_Surus surum=8 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -105,7 +105,8 @@ do
                 if e and not S.tl and S.byM[e.m] and S.yaw == 0 and (S.byM[e.m].cf.Position - e.cf.Position).Magnitude < 0.3 and S.byM[e.m].cf.UpVector:Dot(e.cf.UpVector) > 0.999 then
                     S.tl = e.av:Inverse(); S.half = e.half; S.sz = e.sz; S.cp = e.p; S.cq = e.q
                 end
-                a = {v = 0, vy = 0, h = S.fy and not S.tl and S.yaw + S.fy or yawOf(camF()), t = 0}
+                local nb = 0; for _, w in pairs(S.fl or {}) do if w.e.f and w.e.g then nb = nb + 1 end end   -- bacakli yapi (orumcek, robot, ahtapot): yurur
+                a = {yur = nb >= 4 or nil, v = 0, vy = 0, h = S.fy and not S.tl and S.yaw + S.fy or yawOf(camF()), t = 0}
                 local up = S.av and S.av.UpVector or (e and S.cp) and e.av.UpVector or Y1
                 a.g = S.pos - up * S.half
                 S.ar = a
@@ -114,14 +115,15 @@ do
             if not a.no or now - a.t > 1 then a.t = now; a.no = haric(S) end
             -- gaz / fren / direksiyon
             local gaz = (k("W") and 1 or 0) - (k("S") and 1 or 0)
-            local mx = D.boost and 200 or 90
+            local mx = a.yur and (D.boost and 90 or 38) or D.boost and 200 or 90
             if k("Space") then a.v = yaklas(a.v, 0, 220 * dt)
             elseif gaz > 0 then a.v = yaklas(a.v, mx, (a.v < 0 and 180 or a.v > mx and 80 or 70) * dt)
-            elseif gaz < 0 then a.v = yaklas(a.v, -40, (a.v > 0 and 180 or 50) * dt)
+            elseif gaz < 0 then a.v = yaklas(a.v, a.yur and -20 or -40, (a.v > 0 and 180 or 50) * dt)
             else a.v = yaklas(a.v, 0, 45 * dt) end
             local dir = (k("A") and 1 or 0) - (k("D") and 1 or 0)
             a.d = yaklas(a.d or 0, dir, 6 * dt)   -- direksiyon yumusak doner
-            local dy = a.d * 1.9 * math.clamp(a.v / 25, -1, 1) * dt
+            local dy = a.d * 1.9 * (a.yur and (a.v < -1 and -1 or 1) or math.clamp(a.v / 25, -1, 1)) * dt   -- yuruyen yapi durdugu yerde de doner
+            a.adim = a.v ~= 0 and a.v / 16 or a.d ~= 0 and 1.2 or 0
             a.h = a.h + dy; S.yaw = S.yaw + dy + ((k("Q") and 1 or 0) - (k("E") and 1 or 0)) * 1.6 * dt
             if dy ~= 0 then pcall(function()   -- kamera da arabayla doner
                 local c = WS.CurrentCamera; local P = CFrame.new(c.Focus.Position); c.CFrame = P * CFrame.Angles(0, dy, 0) * P:Inverse() * c.CFrame
@@ -227,7 +229,10 @@ do
             local mv = not S.last or (S.pos - S.last).Magnitude > 5 * dt; S.last = S.pos
             local on = (S.drive or S.follow) and not S.fixing
             S.am = math.clamp((S.am or 0) + (on and 2 or -5) * dt, 0, 1)
-            if on then S.ph = (S.ph or 0) + (mv and (D.boost and 1.6 or 1) or 0.55) * dt end
+            if on and S.ar and S.ar.yur and S.drive then   -- yuruyus: adim hiza uyar, durunca bacaklar yere basar
+                local h = S.ar.adim or 0
+                S.ph = (S.ph or 0) + math.clamp(h, -4, 4) * dt; if h == 0 then S.am = math.max(0, S.am - 6 * dt) end
+            elseif on then S.ph = (S.ph or 0) + (mv and (D.boost and 1.6 or 1) or 0.55) * dt end
             for _, f in pairs(S.fl) do f.M = f.H * GENV.SPRB_MOT(f.e, S.ph or 0, S.am) * f.Hi end
         end
         if S.pos.Y < S.minY then S.pos = Vector3.new(S.pos.X, S.minY, S.pos.Z) end   -- cok asagida oyun parcalari siler
