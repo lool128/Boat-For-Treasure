@@ -1,4 +1,4 @@
--- SPRB_Yazi surum=4 api=1
+-- SPRB_Yazi surum=5 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -262,7 +262,7 @@ local FN = {
         end
         local box = b - a
         if box.X > c.zone.Size.X - 6 or box.Z > c.zone.Size.Z - 6 then return nil, L("Yaz\u{0131} arsaya s\u{0131}\u{011F}m\u{0131}yor, boyu k\u{00FC}\u{00E7}\u{00FC}lt", "Text does not fit the plot, make it smaller", "No cabe en la parcela, hazlo m\u{00E1}s peque\u{00F1}o") end
-        local l = K.yazi.yer({box = box}, c.zone, 600)   -- cok yukarda kurulur: kimsenin yapisina degmez
+        local l = K.yazi.yer({box = box}, c.zone, 1000)   -- cok yukarda kurulur: kimsenin yapisina degmez
         local zl = CFrame.new(l.Position - Vector3.new((a.X + b.X) / 2, a.Y, (a.Z + b.Z) / 2)) * R
         local got, eks = {}, 0
         for s0 = 1, #add, 200 do
@@ -466,6 +466,150 @@ local FN = {
     end
     local function dondur(d) donEkle(d); kaydet(); if draw then draw() end if not Y.tk then sabitDon(d) end end
     Y.dondur = dondur
+    -- ===== YAZI TAKIP: her asama kac sn surdu, nerede cok beklendi, hangi harfin hangi parcasi yanlis =====
+    local IZ = {kay = {}}   -- son 10 kayit (metin)
+    Y.IZ = IZ
+    local iz   -- suren kayit
+    local FR = "SPRB_Yazi_rapor.txt"
+    local function saat() local ok, s = pcall(os.date, "%H:%M:%S"); return ok and tostring(s) or string.format("%.0f", os.clock()) end
+    local function izOlay(s) if iz and #iz.ol < 40 then iz.ol[#iz.ol + 1] = string.format("%.1f sn: %s", os.clock() - iz.t0, s) end end
+    local function harfAd(k) if k:match("^L|.*|%a+$") then return L("arka levha", "back plate", "placa") end local a, _, _, q = ayir(k); if not a then return k end local c = a:match("^(.[\128-\191]*)|") or "?"; return "\"" .. c .. "\" " .. L("par\u{00E7}a ", "piece ", "pieza ") .. q end
+    -- duran / takip eden yaziyi olc. donus: hata listesi, sayilar
+    local function denetle()
+        local P = Y.P; if not P then return {}, {} end
+        local v0 = {}; for k, v in pairs(Y.p) do local pp = v.m.Parent and v.m:FindFirstChild("PPart"); if pp then v0[#v0 + 1] = {k = k, v = v, pp = pp, cf = pp.CFrame} end end
+        local n = {konan = #v0, istenen = #P.it, yok = 0, kayik = 0, boy = 0, renk = 0, carp = 0, enk = 0}
+        local l = {}
+        for _, e in ipairs(P.it) do local v = Y.p[e.k]; if not (v and v.m.Parent) then n.yok = n.yok + 1; if #l < 12 then l[#l + 1] = harfAd(e.k) .. ": " .. L("YOK", "MISSING", "FALTA") end end end
+        if #v0 == 0 then return l, n end
+        -- en cok parcanin uydugu taban dogru sayilir
+        local B, bn = nil, -1
+        for i = 1, math.min(7, #v0) do
+            local q = v0[math.floor((i - 0.5) * #v0 / math.min(7, #v0)) + 1]; local b, c = q.cf * q.v.e.cf:Inverse(), 0
+            for _, w in ipairs(v0) do if (w.cf.Position - (b * w.v.e.cf).Position).Magnitude < 0.15 then c = c + 1 end end
+            if c > bn then B, bn = b, c end
+        end
+        for _, w in ipairs(v0) do
+            local h, e = B * w.v.e.cf, w.v.e
+            local d = (w.cf.Position - h.Position).Magnitude
+            local don = math.deg(math.acos(math.clamp(w.cf.RightVector:Dot(h.RightVector), -1, 1)))
+            n.enk = math.max(n.enk, d)
+            local s = {}
+            if d > 0.15 then n.kayik = n.kayik + 1; s[#s + 1] = string.format("%.1f stud ", d) .. L("kaym\u{0131}\u{015F}", "off", "movida") elseif don > 3 then n.kayik = n.kayik + 1; s[#s + 1] = string.format("%.0f\u{00B0} ", don) .. L("d\u{00F6}nm\u{00FC}\u{015F}", "turned", "girada") end
+            local bf = w.pp.Size - e.s
+            if math.max(math.abs(bf.X), math.abs(bf.Y), math.abs(bf.Z)) > 0.06 then n.boy = n.boy + 1; s[#s + 1] = L("boyu yanl\u{0131}\u{015F} ", "wrong size ", "tama\u{00F1}o mal ") .. string.format("(%.1f %.1f %.1f)", w.pp.Size.X, w.pp.Size.Y, w.pp.Size.Z) end
+            local c = w.pp.Color; if not e.giz and math.abs(c.R - w.v.c.R) + math.abs(c.G - w.v.c.G) + math.abs(c.B - w.v.c.B) > 0.08 then n.renk = n.renk + 1; s[#s + 1] = L("rengi yanl\u{0131}\u{015F}", "wrong colour", "color mal") end
+            if w.pp.CanCollide and not Y.tk then n.carp = n.carp + 1 end
+            if #s > 0 and #l < 12 then l[#l + 1] = harfAd(w.k) .. ": " .. table.concat(s, ", ") end
+        end
+        return l, n
+    end
+    Y.denetle = denetle
+    local function izMetin(z)
+        local t = {string.format("== %s | \"%s\" | %s", z.saat, (z.txt:gsub("\n", " / ")), z.son or L("s\u{00FC}r\u{00FC}yor", "running", "en curso"))}
+        if #z.as > 0 then
+            t[#t + 1] = L("A\u{015F}amalar:", "Steps:", "Pasos:")
+            for _, a in ipairs(z.as) do if a.sn >= 0.05 or a.ek then t[#t + 1] = string.format("  %s: %.1f sn%s%s", a.ad, a.sn, a.ek or "", a.sn > a.lim and "   <<< " .. L("\u{00C7}OK BEKLED\u{0130}", "WAITED TOO LONG", "ESPER\u{00D3} MUCHO") or "") end end
+        end
+        if z.n and z.n.istenen then
+            local n = z.n
+            t[#t + 1] = string.format(L("Kontrol: %d / %d par\u{00E7}a yerinde, eksik %d, kaym\u{0131}\u{015F} %d, boyu yanl\u{0131}\u{015F} %d, rengi yanl\u{0131}\u{015F} %d", "Check: %d / %d pieces placed, missing %d, moved %d, wrong size %d, wrong colour %d", "Control: %d / %d piezas, faltan %d, movidas %d, tama\u{00F1}o %d, color %d"), n.konan - n.kayik, n.istenen, n.yok, n.kayik, n.boy, n.renk)
+            if #z.l == 0 then t[#t + 1] = "  " .. L("Hata yok", "No errors", "Sin errores") else for _, s in ipairs(z.l) do t[#t + 1] = "  - " .. s end end
+        end
+        if #z.ol > 0 then t[#t + 1] = L("Olaylar:", "Events:", "Eventos:"); for _, s in ipairs(z.ol) do t[#t + 1] = "  " .. s end end
+        return table.concat(t, "\n")
+    end
+    local yz0 = 0
+    local function izYaz(z)
+        z.m = izMetin(z)
+        local n = yz0 + 1; yz0 = n
+        task.delay(1, function() if n == yz0 then pcall(function() local t = {}; for i = #IZ.kay, 1, -1 do t[#t + 1] = IZ.kay[i].m or "" end writefile(FR, table.concat(t, "\n\n")) end) end end)
+        if Y.rapCiz then pcall(Y.rapCiz) end
+    end
+    local function izBas()
+        iz = {t0 = os.clock(), saat = saat(), txt = O.txt, as = {}, ol = {}, l = {}}
+        IZ.kay[#IZ.kay + 1] = iz; while #IZ.kay > 10 do table.remove(IZ.kay, 1) end
+        return iz
+    end
+    local function asama(ad, lim, f)   -- isi olcen sarmalayici. lim: bundan uzunsa cok bekledi (sayi ya da islev)
+        return function(...)
+            local z, t = iz, os.clock()
+            local r = table.pack(pcall(f, ...))
+            if z then z.as[#z.as + 1] = {ad = type(ad) == "function" and ad() or ad, sn = os.clock() - t, lim = type(lim) == "function" and lim(...) or lim, ek = not r[1] and "  " .. L("HATA: ", "ERROR: ", "ERROR: ") .. tostring(r[2]) or nil} end
+            if not r[1] then error(r[2], 0) end
+            return table.unpack(r, 2, r.n)
+        end
+    end
+    arsada = asama(function() return L("Bloklar\u{0131} koyma ve boyutlama", "Placing and sizing blocks", "Poner bloques") end, function(add) return 1.5 + #add * 0.012 end, arsada)
+    gotur = asama(function() return L("Yeni harfleri yerine ta\u{015F}\u{0131}ma", "Moving new letters", "Mover letras nuevas") end, 1.5, gotur)
+    harfTasi = asama(function() return L("Duran harfleri kayd\u{0131}rma", "Shifting old letters", "Desplazar letras") end, 2, harfTasi)
+    sil = asama(function() return L("Eski par\u{00E7}alar\u{0131} silme", "Deleting old pieces", "Borrar piezas") end, function(l) return 1 + #l * 0.01 end, sil)
+    ozellik = asama(function() return L("\u{00C7}arp\u{0131}\u{015F}ma ve saydaml\u{0131}k", "Collision and transparency", "Colisi\u{00F3}n") end, 1.5, ozellik)
+    dur = asama(function() return L("Takibi durdurma", "Stopping follow", "Parar") end, 2, dur)
+    do   -- boya: akan renkte her 3 sn'de cagrilir, kayda yazilmaz
+        local f = boya; boya = function() local t = os.clock(); local n = f(); if iz and Y.is and n > 0 then iz.as[#iz.as + 1] = {ad = L("Boyama", "Painting", "Pintar"), sn = os.clock() - t, lim = 1.5, ek = " (" .. n .. ")"} end return n end
+    end
+    do   -- kurma isi: basla, bitince denetle
+        local f = uygula
+        uygula = function(P)
+            local z = izBas(); izYaz(z)
+            local ok, a, b = pcall(f, P)
+            z.l, z.n = denetle()
+            z.son = not ok and L("HATA: ", "ERROR: ", "ERROR: ") .. tostring(a) or not a and L("YAPILAMADI: ", "FAILED: ", "FALL\u{00D3}: ") .. tostring(b) or string.format("%.1f sn", os.clock() - z.t0)
+            izYaz(z)
+            if #z.l > 0 then log("YAZI TAKIP | " .. #z.l .. " sorun: " .. table.concat(z.l, " ; ")) end
+            for _, s in ipairs(z.as) do if s.sn > s.lim then log(string.format("YAZI TAKIP | cok bekledi: %s %.1f sn", s.ad, s.sn)) end end
+            if not ok then error(a, 0) end
+            return a, b
+        end
+    end
+    do   -- takip: baslama suresi, neden bitti
+        local f = takip
+        takip = function()
+            if Y.tk then return end
+            if not iz then izBas() end
+            local z, t = iz, os.clock()
+            f()
+            task.spawn(function()
+                while Y.tk and not SR.S do task.wait(0.05) end
+                if SR.S then z.as[#z.as + 1] = {ad = L("Takibi ba\u{015F}latma (servo)", "Starting follow (servo)", "Iniciar (servo)"), sn = os.clock() - t, lim = 4}
+                else izOlay(L("Takip BA\u{015E}LAMADI", "Follow did NOT start", "NO empez\u{00F3} a seguir")); log("YAZI TAKIP | takip baslamadi") end
+                izYaz(z)
+            end)
+        end
+        Y.takip = takip
+    end
+    -- takip ederken izle: geride kalma, parca kopmasi, dusuk FPS
+    task.spawn(function()
+        local kare, tk = 0, os.clock()
+        table.insert(A.conns, A.RunS.Heartbeat:Connect(function() kare = kare + 1 end))
+        local ger, tG, es, tD = nil, 0, nil, 0
+        while A.gui.Parent do
+            task.wait(0.5)
+            local now = os.clock(); local fps = kare / math.max(0.01, now - tk); kare = 0; tk = now
+            local S = SR.S
+            if iz and Y.tk and S and S.follow and S.yz and not Y.is and Y.P then
+                pcall(function()
+                    local p = hedef()
+                    local ev; for _, v in pairs(Y.p) do if v.m.Parent and v.m:FindFirstChild("PPart") then ev = v break end end
+                    if not (p and ev) then return end
+                    local g = (ev.m.PPart.CFrame * ev.e.cf:Inverse() * CFrame.new(Y.P.cx, Y.P.by, 0)).Position
+                    local d = (g - p).Magnitude
+                    if d > 8 then if not ger then ger = {t = now, d = d} else ger.d = math.max(ger.d, d) end
+                    elseif ger then if now - ger.t > 1.5 then izOlay(string.format(L("yaz\u{0131} %.1f sn geride kald\u{0131}, en \u{00E7}ok %.0f stud", "text lagged %.1f s, max %.0f studs", "retraso %.1f s, m\u{00E1}x %.0f studs"), now - ger.t, ger.d)); izYaz(iz) end ger = nil end
+                    if now - tD > 4 then
+                        tD = now
+                        local l, n = denetle(); local k = n.yok .. "," .. n.kayik .. "," .. n.boy
+                        if es and k ~= es and (n.yok > 0 or n.kayik > 0 or n.boy > 0) then izOlay(string.format(L("takipte bozulma: eksik %d, kaym\u{0131}\u{015F} %d (en \u{00E7}ok %.1f stud), boyu yanl\u{0131}\u{015F} %d", "damaged while following: missing %d, moved %d (max %.1f studs), size %d", "da\u{00F1}o: faltan %d, movidas %d (m\u{00E1}x %.1f), tama\u{00F1}o %d"), n.yok, n.kayik, n.enk, n.boy) .. (l[1] and " | " .. l[1] or "")); izYaz(iz) end
+                        es = k; iz.l, iz.n = l, n
+                    end
+                    if fps < 15 and now - tG > 20 then tG = now; izOlay(string.format("FPS %.0f", fps)); izYaz(iz) end
+                end)
+            else ger = nil; es = nil; tD = now end
+        end
+    end)
+    Y.rapor = function() local z = IZ.kay[#IZ.kay]; if not z then return L("Hen\u{00FC}z yaz\u{0131} yap\u{0131}lmad\u{0131}", "No text built yet", "A\u{00FA}n no hay texto") end izYaz(z); return z.m end
+    Y.raporHepsi = function() local t = {}; for i = #IZ.kay, 1, -1 do t[#t + 1] = izMetin(IZ.kay[i]) end return table.concat(t, "\n\n") end
     -- tek is parcacigi: istekler birikir, sonuncusu yapilir
     local function calis()
         if Y.is then Y.yine = true return end
@@ -496,7 +640,7 @@ local FN = {
             Y.is = nil; if draw then draw() end
         end)
     end
-    Y.yap = calis; Y.takip = takip
+    Y.yap = calis
     Y.sil = function()
         if Y.is then return end
         Y.is = true; O.canli = false
@@ -641,6 +785,16 @@ local FN = {
         local r8 = row(28)
         local bD = bt(r8, 0, 0.5, "", DRK, function() O.yon = 3 - O.yon; if PV then onKur() end renkle() end)
         local bA = bt(r8, 0.5, 0.5, "", DRK, function() O.akan = not O.akan; if not O.akan then Y.faz = 0 end renkle() end)
+        local rR = row(28); local rf
+        local bR = bt(rR, 0, 0.6, "", BLU, function() Y.rapAc = not Y.rapAc; Y.rapCiz() end)
+        local bRk = bt(rR, 0.6, 0.4, "", DRK, function()
+            local ok = pcall(function() setclipboard(Y.raporHepsi()) end)
+            A.notify(ok and L("Rapor kopyaland\u{0131}", "Report copied", "Informe copiado") or L("Kopyalanamad\u{0131}, dosyada: ", "Could not copy, see file: ", "No se copi\u{00F3}, archivo: ") .. FR)
+        end)
+        rf = row(0); rf.AutomaticSize = Enum.AutomaticSize.Y; rf.Visible = false
+        local rt = Instance.new("TextLabel", rf); rt.Name = "Rapor"; rt.Size = UDim2.new(1, -3, 0, 0); rt.AutomaticSize = Enum.AutomaticSize.Y; rt.BackgroundColor3 = C(20, 22, 28); rt.BorderSizePixel = 0; rt.Font = Enum.Font.Code; rt.TextSize = 11; rt.TextColor3 = C(210, 215, 225); rt.TextXAlignment = Enum.TextXAlignment.Left; rt.TextYAlignment = Enum.TextYAlignment.Top; rt.TextWrapped = true; rt.Text = ""
+        local cz
+        Y.rapCiz = function() rf.Visible = Y.rapAc and true or false; if Y.rapAc and not cz then cz = true; pcall(function() local z = IZ.kay[#IZ.kay]; rt.Text = z and izMetin(z) or Y.rapor() end); cz = nil end end
         local nt = lab(row(84), 0, 1, 10); nt.TextColor3 = C(150, 155, 170); nt.TextYAlignment = Enum.TextYAlignment.Top
         local function ac(v) return v and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO") end
         local son, sonP
@@ -669,6 +823,10 @@ local FN = {
             for i, b in ipairs(rk) do b.Text = O.gec == 0 and i == O.tek and "\u{2713}" or O.gec == 8 and (i == O.c1 and "1" or i == O.c2 and "2") or "" end
             bD.Text = O.yon == 1 and L("Ge\u{00E7}i\u{015F}: soldan sa\u{011F}a", "Blend: left to right", "Degradado: izq. a der.") or L("Ge\u{00E7}i\u{015F}: yukar\u{0131}dan a\u{015F}a\u{011F}\u{0131}", "Blend: top to bottom", "Degradado: arriba abajo")
             bA.Text = L("Akan renk: ", "Flowing colour: ", "Color fluye: ") .. ac(O.akan); bA.BackgroundColor3 = O.akan and GRN or DRK
+            bR.Text = (Y.rapAc and "\u{25BC} " or "\u{25BA} ") .. L("HATA RAPORU", "ERROR REPORT", "INFORME DE ERRORES") .. (IZ.kay[1] and IZ.kay[#IZ.kay].l and #IZ.kay[#IZ.kay].l > 0 and " (" .. #IZ.kay[#IZ.kay].l .. ")" or "")
+            bR.BackgroundColor3 = IZ.kay[1] and #IZ.kay[#IZ.kay].l > 0 and RED or BLU
+            bRk.Text = L("KOPYALA", "COPY", "COPIAR")
+            if Y.rapAc then Y.rapCiz() end
             nt.Text = L("Yaz\u{0131}, boy, yaz\u{0131} tipi ve blok de\u{011F}i\u{015F}ince YAP'a (G\u{00DC}NCELLE) bas. Renk, yer ve y\u{00FC}kseklik hemen de\u{011F}i\u{015F}ir. Akan renk 3 saniyede bir boyar, boya aleti elinde kal\u{0131}r. Takip ederken Q / E bas\u{0131}l\u{0131} tut: yaz\u{0131} sola / sa\u{011F}a d\u{00F6}ner.", "After changing text, size, font or block press BUILD (UPDATE). Colour, place and height change at once. Flowing colour paints every 3 seconds and keeps the paint tool in your hand. While it follows you hold Q / E to turn it left / right.", "Tras cambiar texto, tama\u{00F1}o, fuente o bloque pulsa CREAR (ACTUALIZAR). Color, lugar y altura cambian al instante. El color que fluye pinta cada 3 segundos con la herramienta en la mano. Mientras te sigue, mant\u{00E9}n Q / E para girarlo.")
         end
         Y.draw = draw
