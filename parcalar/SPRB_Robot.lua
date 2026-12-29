@@ -1,4 +1,4 @@
--- SPRB_Robot surum=3 api=1
+-- SPRB_Robot surum=4 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot; ben ne yaparsam onu yapar (yuru, zipla, dans)
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -106,7 +106,7 @@ do
         local function koy(e, x, y, z, k) it[#it + 1] = {p = e.p, s = e.s, k = k, yer = e.yer, x = x, y = y, z = z, cf = CFrame.new(x, y, z) * e.R * CFrame.new(e.p.o * -1)} end
         local function al(yer, i) local p = G[yer] and G[yer][i or 1]; return p and cevir(p, yer) or nil end
         -- bacaklar
-        local bol = GENV.SPRB_Avail("Servo") >= 12   -- servo yeterse diz ve dirsek ayri parca (bukulur)
+        local bol = not Y.tekUzuv   -- diz ve dirsek ayri parca (bukulur); servo hic yetmezse tek parca
         local dk = {}   -- alt parcanin pivotu: 6/7 dirsek, 8/9 diz
         local B, bw, bh = {}, 0, 0
         for i = 1, 2 do
@@ -183,6 +183,8 @@ do
         return {it = it, har = har, bh = bh, a = a, b = b, box = b - a, art = art + fazla, buyuk = buyuk, n = #it}
     end
     Y.plan = yap
+    local TAM, AZ = 24, 6   -- butun parcalari olan robot kac blok
+    local function servoSay(n) return Y.tekUzuv and 6 or 6 + (n >= 8 and 2 or 0) + (n >= 10 and 2 or 0) end
     -- ===== SECIM =====
     local kutu = {}
     local function kutuSil() for _, q in pairs(kutu) do pcall(function() q:Destroy() end) end kutu = {} end
@@ -362,6 +364,12 @@ do
             local ok, e = pcall(SR.go, ms, {name = "Robot", follow = not sur, fl = {of = of, h = h}, yz = taklit(ek, Y.R)})
             if not ok then log("ROBOT HATASI (takip): " .. tostring(e)) end
             Y.tk = nil; draw()
+            if SR.eksik and not Y.tekUzuv and #ms >= 8 and not GENV.SPRB_HALT then   -- INF de yetmedi: kol ve bacaklar tek parca olarak bir daha
+                SR.eksik = nil; Y.tekUzuv = true
+                log("ROBOT | servo yetmedi, diz ve dirseksiz kuruluyor")
+                notify(L("Servo yetmedi: robot diz ve dirseksiz kuruluyor", "Not enough servos: building without knees and elbows", "Faltan servos: sin rodillas ni codos"))
+                Y.kur()
+            end
         end)
     end
     Y.takip = takip
@@ -483,7 +491,7 @@ do
     end
     local function bt(x, y, wd, h, c, fn) local b = el("TextButton", x, y, wd, h, "", 11, c); b.MouseButton1Click:Connect(function() task.spawn(fn) end) return b end
     local ti = el("TextLabel", 10, 4, 190, 18, "", 13); ti.TextColor3 = C(255, 220, 110)
-    local st = el("TextLabel", 10, 24, 216, 30, "", 11); st.TextColor3 = C(190, 200, 215)
+    local st = el("TextLabel", 8, 23, 222, 32, "", 10); st.TextColor3 = C(190, 200, 215)
     el("TextButton", 212, 5, 18, 16, "X", 10, C(163, 45, 45)).MouseButton1Click:Connect(function() Y.ac(false) end)
     local bS = bt(8, 58, 108, 28, BLU, function() if not Y.is then secMod(not Y.pick) end end)
     local bH = bt(120, 58, 108, 28, BLU, function() if not Y.is then Y.hepsi() end end)
@@ -492,7 +500,7 @@ do
     local bM = bt(8, 118, 220, 28, DRK, function() Y.yer = Y.yer % 3 + 1; draw() end)
     local bO = bt(8, 150, 108, 28, BLU, function() if not Y.is then Y.on(true) end end)
     local bK = bt(120, 150, 108, 28, PUR, function() if not Y.is then Y.tohum = Y.tohum + 1; Y.on() end end)
-    local bG = bt(8, 182, 220, 34, GRN, function() Y.kur() end); bG.TextSize = 14
+    local bG = bt(8, 182, 220, 34, GRN, function() if not Y.is then Y.tekUzuv = nil; Y.kur() end end); bG.TextSize = 14
     local bF = bt(8, 220, 72, 34, GRN, function()
         if Y.is then return end
         if Y.tk then if SR.S and SR.S.follow then SR.stop() elseif SR.S then SR.mode(true) end else takip() end draw()
@@ -509,7 +517,8 @@ do
         st.Text = Y.is and L("Yap\u{0131}l\u{0131}yor...", "Building...", "Creando...") .. (Y.nk and " " .. Y.nk or "")
             or Y.tk and ((SR.S and SR.S.drive) and L("Robotu s\u{00FC}r\u{00FC}yorsun", "You drive the robot", "Conduces el robot") or L("Robot seni taklit ediyor", "Robot copies you", "El robot te imita"))
             or Y.pick and L("Bloklar\u{0131}na t\u{0131}kla, tekrar t\u{0131}klarsan \u{00E7}\u{0131}kar", "Click your blocks, click again to remove", "Haz clic en tus bloques") .. " (" .. n .. ")"
-            or n .. L(" blok se\u{00E7}ili (en az 6, en iyisi 24)", " blocks selected (min 6, best 24)", " bloques (m\u{00ED}n. 6, ideal 24)")
+            or L("Se\u{00E7}ili: ", "Selected: ", "Elegidos: ") .. n .. " / " .. TAM .. L(" blok", " blocks", " bloques") .. (n < AZ and L(" (en az 6 gerekir)", " (min 6 needed)", " (m\u{00ED}n. 6)") or n < TAM and L(" (tam robot i\u{00E7}in " .. TAM - n .. " daha)", " (" .. TAM - n .. " more for full robot)", " (faltan " .. TAM - n .. ")") or L(" (tam robot)", " (full robot)", " (robot completo)"))
+                .. "\n" .. (function() local g, v = servoSay(n < AZ and TAM or n), GENV.SPRB_SERVOVAR(); return "Servo: " .. g .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < g and (GENV.SPRB_CARN("Servo")) < 1 and L(" (en az 1 servon olmal\u{0131})", " (you need at least 1)", " (necesitas 1)") or v < g and L(" (INF v2 tamamlar)", " (INF v2 fills)", " (INF v2)") or "") end)()
         bS.Text = Y.pick and L("SE\u{00C7}\u{0130}M: A\u{00C7}IK", "SELECTING: ON", "ELIGIENDO: SI") or L("BLOK SE\u{00C7}", "SELECT BLOCKS", "ELEGIR BLOQUES"); bS.BackgroundColor3 = Y.pick and GRN or BLU
         bH.Text = L("ARSAMDAK\u{0130} HEPS\u{0130}", "ALL ON MY PLOT", "TODO MI TERRENO")
         bT.Text = Y.yapi and L("T\u{0131}kla: biti\u{015F}ik yap\u{0131}", "Click: joined build", "Clic: todo unido") or L("T\u{0131}kla: tek blok", "Click: one block", "Clic: un bloque")

@@ -1,4 +1,4 @@
--- SPRB_Surus surum=11 api=1
+-- SPRB_Surus surum=12 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -348,7 +348,19 @@ do
         local pool = {}
         for _, e in ipairs(GENV.SPRB_POOL()) do for _ = 1, math.min(e.free, 600) do pool[#pool + 1] = e end end
         local function few(n) return L(string.format("Yap\u{0131} %d ayr\u{0131} par\u{00E7}a, bo\u{015F} ta\u{015F}\u{0131}y\u{0131}c\u{0131} %d", n, #pool), string.format("%d separate pieces, %d free carriers", n, #pool), string.format("%d piezas, %d portadores", n, #pool)) end
-        if #gs > #pool then return nil, few(#gs) end
+        local kop = {}   -- INF v2 ile cogaltilan servolar (arsa disinda bekler)
+        D.eksik = nil
+        if #gs > #pool then
+            pcall(function() kop = D.servoInf(c, #gs - #pool) end)
+            local ns = 0; for _, e in ipairs(pool) do if e.name == "Servo" then ns = ns + 1 end end
+            if #kop > 0 and ns > 0 and GENV.SPRB_Avail("Servo") < ns then pcall(GENV.SPRB_InvEnsure, {Servo = ns}) end   -- eldekiler tekrar kullanilabilsin
+            for _, m in ipairs(kop) do pool[#pool + 1] = {name = "Servo", own = 1, free = 1, size = 4, kopya = m} end
+        end
+        if #gs > #pool then
+            D.eksik = #gs
+            if #kop > 0 then pcall(function() ensure("DeleteTool"); GENV.SPRB_V2.delete(c, kop) end) end
+            return nil, few(#gs)
+        end
         local lift = false
         for _, g in ipairs(gs) do if g.map or not host(S, g) then lift = true end end
         for _, p in ipairs(S.P) do local te = trackedBy[p.m]; if te then te.paused = true end end
@@ -429,7 +441,15 @@ do
             if lift then repair(S, g.P, function(p) return p.cf end) end
             log(string.format("YAPIYI SUR | %d blokluk parca yerinde birakildi: %s", #g.P, w))
         end
-        local function put(need) S.used = used; putCars(S, pool, need); used = S.used end
+        local function put(need)
+            local a, b = {}, {}
+            for i, n in ipairs(need) do local e = pool[used + i]; if e and e.kopya then b[#b + 1] = n else a[#a + 1] = n end end
+            if #a > 0 then
+                local as = {}; for _, e in ipairs(pool) do if not e.kopya then as[#as + 1] = e end end   -- eldekiler
+                S.used = used; putCars(S, as, a); used = S.used
+            end
+            if #b > 0 then used = used + #b; pcall(D.servoTasi, S, c, kop, b) end
+        end
         local lastNeed = {}
         for round = 1, 4 do
             gs = groups(S)
@@ -701,6 +721,48 @@ do
         park(h0); finish()
     end
     D.cluster = cluster
+    -- INF v2: eksik servo kadar kopya uretir. donus: arsa disinda bekleyen servo modelleri
+    D.servoInf = function(c, k)
+        local V, T = GENV.SPRB_V2, GENV.SPRB_TRW
+        if not (V and V.plan and V.cyc and T) or (GENV.SPRB_CARN("Servo")) < 1 then log("SERVO INF | yapilamaz (sahip " .. tostring((GENV.SPRB_CARN("Servo"))) .. ")") return {} end
+        notify(L("Servo yetmiyor: INF v2 ile ", "Not enough servos: copying ", "Faltan servos: copiando ") .. k .. L(" servo \u{00E7}o\u{011F}alt\u{0131}l\u{0131}yor", " with INF v2", " con INF v2"))
+        local t0, js = os.clock(), {}
+        for i = 1, k do js[i] = {name = "Servo", zone = c.zone, worldCF = c.zone.CFrame * CFrame.new(((i - 1) % 10 - 4.5) * 5, 20 + math.floor((i - 1) / 10) * 5, 0)} end
+        GENV.SPRB_HALT = nil
+        local _, flat = V.plan(c, "Servo", js, 1, true)
+        local ok, l = pcall(V.cyc, c, "Servo", flat)
+        if ok and l == nil and not D.halt then   -- disari cikarma olmuyor: ayna yontemi (en az 2 bos servo ister)
+            local av = GENV.SPRB_Avail("Servo"); if av < 2 then av = GENV.SPRB_InvEnsure({Servo = 2}).Servo or 0 end
+            if av >= 2 then _, flat = V.plan(c, "Servo", js, 1); ok, l = pcall(V.dup, c, "Servo", flat, av) end
+        end
+        if GENV.SPRB_ETA then GENV.SPRB_ETA.v2 = nil end
+        if not ok then log("SERVO INF HATA: " .. tostring(l)); l = nil end
+        GENV.SPRB_TOOLUP(); A.toolsReady = false
+        log(string.format("SERVO INF | istenen %d, cogalan %d | %.1f sn", k, l and #l or 0, os.clock() - t0))
+        return l or {}
+    end
+    -- kopya servolari parcalarin yanina tasir ve serbest birakir
+    D.servoTasi = function(S, c, kop, need)
+        local rf = rfOf("TrowelTool", "OperationRF"); if not rf then return end
+        ensure("TrowelTool")
+        local l = {}
+        for _, n in ipairs(need) do
+            local m; repeat m = table.remove(kop, 1) until not m or (m.Parent and m:FindFirstChild("PPart"))
+            if m then l[#l + 1] = {n = n, m = m, pp = m.PPart, to = c.zone.CFrame * CFrame.new(c.zone.CFrame:PointToObjectSpace(n.h.pos)) * GENV.SPRB_COFF("Servo")} end
+        end
+        local function geldi(e) return e.pp.Parent and (e.pp.Position - e.to.Position).Magnitude < 1.5 end
+        for tur = 1, 3 do
+            for _, e in ipairs(l) do if not geldi(e) then
+                local fin; task.spawn(function() pcall(function() rf:InvokeServer({e.m}, e.pp.CFrame, e.to, "Move") end); fin = true end)
+                waitFor(function() return fin and geldi(e) end, 0.7)
+            end end
+        end
+        local k = {}
+        for _, e in ipairs(l) do if geldi(e) then e.n.m = e.m; k[#k + 1] = e; if not S.isCar[e.m] then S.isCar[e.m] = true; S.cars[#S.cars + 1] = e.m end end end
+        guard(S, true)
+        anch(k, false, S)
+        log(string.format("SERVO INF | kopya servo yerinde %d/%d", #k, #need))
+    end
     D.start = function() local l = alive(D.list); if #l == 0 then notify(L("\u{00D6}nce YAPI SE\u{00C7}'e bas, yap\u{0131}na t\u{0131}kla", "Press SELECT, then click your build", "Pulsa ELEGIR y haz clic")) return end run(l) end
     D.clk = clk
     D.go = function(l, o) setSel(l, true); run(alive(l), o) end   -- SURUS kartlari

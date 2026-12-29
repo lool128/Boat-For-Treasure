@@ -7683,13 +7683,13 @@ end)()
     end
     K.kuyruk = queueAt
     -- surus yapisi arsada nereye: kendi bloklarina degmeyen ilk yukseklik
-    local function spot(y, zone, blocks)
+    local function spot(y, zone, blocks, h0)   -- h0: arsadan ne kadar yukarda
         local op = OverlapParams.new(); op.FilterType = Enum.RaycastFilterType.Include; op.FilterDescendantsInstances = {blocks}
         for k = 0, 40 do
-            local l = CFrame.new(0, 10 + k * 12, 0)
+            local l = CFrame.new(0, (h0 or 10) + k * 12, 0)
             if #WS:GetPartBoundsInBox(zone.CFrame * l * CFrame.new(0, y.box.Y / 2, 0), y.box + Vector3.new(3, 3, 3), op) == 0 then return l end
         end
-        return CFrame.new(0, 10, 0)
+        return CFrame.new(0, h0 or 10, 0)
     end
     -- hizli yol (arsa ici): dogrudan yerine koy + boyutla + boya. Tutmazsa nil: konanlar silinir, normal yol dener
     local function quick(y, zl, mat)
@@ -7787,7 +7787,8 @@ end)()
     end
     -- YAZI parcasinin kullandigi isler
     GENV.SPRB_BSIZE = blockSize
-    K.yazi = {isle = function(l) for _, j in ipairs(l) do queue[#queue + 1] = j end worker() end, yer = function(y, zone) return spot(y, zone, infBlocks()) end, el = handT, birak = function(h) toolsReady = false; parkT(h) end,
+    GENV.SPRB_SERVOVAR = function() local n = 0; for _, e in ipairs(GENV.SPRB_POOL()) do n = n + math.max(0, e.free) end return n end
+    K.yazi = {isle = function(l) for _, j in ipairs(l) do queue[#queue + 1] = j end worker() end, yer = function(y, zone, h0) return spot(y, zone, infBlocks(), h0) end, el = handT, birak = function(h) toolsReady = false; parkT(h) end,
         mat = (function() local l = {}; for _, m in ipairs(MATERIALS) do if m ~= "Balloon" and m ~= "Parachute" and m ~= "Sensor" and m ~= "Display" then l[#l + 1] = m end end return l end)(),
         kur = function(y, zl)   -- donus: sira -> model
             K.live[y.ad] = nil

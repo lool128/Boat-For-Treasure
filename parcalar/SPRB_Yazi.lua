@@ -1,4 +1,4 @@
--- SPRB_Yazi surum=2 api=1
+-- SPRB_Yazi surum=3 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -262,7 +262,7 @@ local FN = {
         end
         local box = b - a
         if box.X > c.zone.Size.X - 6 or box.Z > c.zone.Size.Z - 6 then return nil, L("Yaz\u{0131} arsaya s\u{0131}\u{011F}m\u{0131}yor, boyu k\u{00FC}\u{00E7}\u{00FC}lt", "Text does not fit the plot, make it smaller", "No cabe en la parcela, hazlo m\u{00E1}s peque\u{00F1}o") end
-        local l = K.yazi.yer({box = box}, c.zone)
+        local l = K.yazi.yer({box = box}, c.zone, 600)   -- cok yukarda kurulur: kimsenin yapisina degmez
         local zl = CFrame.new(l.Position - Vector3.new((a.X + b.X) / 2, a.Y, (a.Z + b.Z) / 2)) * R
         local got, eks = {}, 0
         for s0 = 1, #add, 200 do
