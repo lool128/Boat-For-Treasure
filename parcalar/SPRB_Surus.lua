@@ -1,4 +1,4 @@
--- SPRB_Surus surum=9 api=1
+-- SPRB_Surus surum=10 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -98,7 +98,7 @@ do
             end
         end
         local function yaklas(a, b, m) return a < b and math.min(b, a + m) or math.max(b, a - m) end
-        D.arAdim = function(S, dt, k)
+        D.arAdim = function(S, dt, k, ai)
             local a = S.ar
             if not a then
                 local e = D.arS   -- yokusta durmus arabaya devam: egim iki kere eklenmesin
@@ -117,16 +117,18 @@ do
             -- gaz / fren / direksiyon
             local gaz = (k("W") and 1 or 0) - (k("S") and 1 or 0)
             local mx = a.yur and (D.boost and 90 or 38) or D.boost and 200 or 90
-            if gaz > 0 then a.v = yaklas(a.v, mx, (a.v < 0 and 180 or a.v > mx and 80 or 70) * dt)
+            if ai then a.v = yaklas(a.v, ai.v, (ai.hiz or 120) * dt)
+            elseif gaz > 0 then a.v = yaklas(a.v, mx, (a.v < 0 and 180 or a.v > mx and 80 or 70) * dt)
             elseif gaz < 0 then a.v = yaklas(a.v, a.yur and -20 or -40, (a.v > 0 and 180 or 50) * dt)
             else a.v = yaklas(a.v, 0, 45 * dt) end
             local dir = math.clamp(((k("A") and 1 or 0) - (k("D") and 1 or 0)) * (a.v < -1 and -1 or 1) + (k("Q") and 1 or 0) - (k("E") and 1 or 0), -1, 1)   -- A / D direksiyon, Q / E de dondurur
             a.d = yaklas(a.d or 0, dir, 6 * dt)   -- direksiyon yumusak doner
             local dy = a.d * 1.9 * (a.yur and 1 or math.min(1, 0.6 + math.abs(a.v) / 60)) * dt   -- durdugu yerde de doner
+            if ai then local f0 = ai.h and wrap(ai.h - a.h) or 0; if ai.v == 0 and math.abs(f0) < 0.35 then f0 = 0 end; a.d = f0 == 0 and 0 or 1; dy = math.clamp(f0, -4 * dt, 4 * dt); if math.abs(f0) > 1.2 then a.v = math.min(a.v, 12) end end
             a.adim = a.v ~= 0 and a.v / 16 or a.d ~= 0 and 1.2 or 0
             a.h = a.h + dy; S.yaw = S.yaw + dy
             if a.on then local m = math.min(a.on, 5 * dt); S.yaw = S.yaw + m; a.on = a.on - m; if a.on <= 0 then a.on = nil end end   -- ONU CEVIR
-            if dy ~= 0 then pcall(function()   -- kamera da arabayla doner
+            if dy ~= 0 and not ai then pcall(function()   -- kamera da arabayla doner
                 local c = WS.CurrentCamera; local P = CFrame.new(c.Focus.Position); c.CFrame = P * CFrame.Angles(0, dy, 0) * P:Inverse() * c.CFrame
             end) end
             local f = Vector3.new(-math.sin(a.h), 0, -math.cos(a.h)); local r = Vector3.new(-f.Z, 0, f.X)
@@ -135,6 +137,7 @@ do
             local q = a.h - S.yaw; local s, c = math.abs(math.sin(q)), math.abs(math.cos(q))
             local ha, hb = math.max(1, (s * S.sz.X + c * S.sz.Z) * 0.4), math.max(1, (c * S.sz.X + s * S.sz.Z) * 0.4)
             local ust = a.g.Y + 5 + ha * 0.8   -- bundan yuksek seyler (duvar, cati) yer sayilmaz
+            if ai and ai.ya and ai.ay and ai.ay > a.g.Y then ust = math.max(ust, ai.ay + 2) end   -- ben yuksekteyim: yanima cikabilir
             local o = isin(a, a.g, ust, 3000)
             if not o then o = isin(a, a.g, a.g.Y + 300, 300) end
             if o then
@@ -187,6 +190,7 @@ do
             S.yaw = math.abs(y) <= 3 * dt and a.yaw or S.yaw + (y > 0 and 3 or -3) * dt
             if S.pos == a.pos and S.yaw == a.yaw and not S.tg then S.auto = nil; if a.cmd then D.cmd = a.cmd end end
         elseif S.tk then D.tkAdim(S, dt)
+        elseif S.follow and S.ai then D.arAdim(S, dt, k, S.ai(S))   -- ROBOT: yerden yuruyerek gelir
         elseif S.follow and S.yz then S.yz(S, dt)   -- YAZI: yerini yazi parcasi soyler
         elseif S.follow then   -- BENI TAKIP ET: yapinin alti basimin fh stud ustunde
             local up = (D.pad.Space and 1 or 0) - (D.pad.LeftControl and 1 or 0)
@@ -217,7 +221,7 @@ do
                 else S.yo = nil end
             end
         end
-        if S.av and (S.auto or S.follow or S.tk or S.drive and not D.arb) then   -- ucus modunda egim yavasca duzelir
+        if S.av and (S.auto or S.follow and not S.ai or S.tk or S.drive and not D.arb) then   -- ucus modunda egim yavasca duzelir
             S.ar = nil; local e = 1 - math.min(1, 6 * dt); S.cp = (S.cp or 0) * e; S.cq = (S.cq or 0) * e
             if math.abs(S.cp) + math.abs(S.cq) < 0.002 then S.av = nil; S.cp = nil; S.cq = nil else S.av = CFrame.new():Lerp(S.av, e) end
         end
@@ -231,7 +235,7 @@ do
             local mv = not S.last or (S.pos - S.last).Magnitude > 5 * dt; S.last = S.pos
             local on = (S.drive or S.follow) and not S.fixing
             S.am = math.clamp((S.am or 0) + (on and 2 or -5) * dt, 0, 1)
-            if on and S.ar and S.ar.yur and S.drive then   -- yuruyus: adim hiza uyar, durunca bacaklar yere basar
+            if on and S.ar and S.ar.yur and (S.drive or S.ai) then   -- yuruyus: adim hiza uyar, durunca bacaklar yere basar
                 local h = S.ar.adim or 0
                 S.ph = (S.ph or 0) + math.clamp(h, -4, 4) * dt; if h == 0 then S.am = math.max(0, S.am - 6 * dt) end
             elseif on then S.ph = (S.ph or 0) + (mv and (D.boost and 1.6 or 1) or 0.55) * dt end
@@ -657,7 +661,7 @@ do
                 local p = S.byM[opt.to[1]]
                 if p then S.auto = autoOf(S, opt.to[2], p) else D.cmd = "fix" end
             else
-                S.name = opt.name; S.yz = opt.yz and opt.yz(S) or nil
+                S.name = opt.name; S.yz = opt.yz and opt.yz(S) or nil; S.ai = opt.ai
                 if opt.fl then local k, e = pcall(wings, S, opt.fl); if not k then log("KANAT HATASI: " .. tostring(e)) end end
                 local P = D.P   -- DEVAM: GERI DON ilk yere doner
                 S.home0 = P and P.home and S.byM[P.home[1]] and P.home or {S.P[1].m, S.P[1].cf}
@@ -695,6 +699,7 @@ do
         if opt.name then D.list = {} end   -- kartla acilan yapinin secim kutusu kalmasin
         park(h0); finish()
     end
+    D.cluster = cluster
     D.start = function() local l = alive(D.list); if #l == 0 then notify(L("\u{00D6}nce YAPI SE\u{00C7}'e bas, yap\u{0131}na t\u{0131}kla", "Press SELECT, then click your build", "Pulsa ELEGIR y haz clic")) return end run(l) end
     D.clk = clk
     D.go = function(l, o) setSel(l, true); run(alive(l), o) end   -- SURUS kartlari

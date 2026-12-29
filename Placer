@@ -7786,7 +7786,8 @@ end)()
         return {of = of, h = h}
     end
     -- YAZI parcasinin kullandigi isler
-    K.yazi = {yer = function(y, zone) return spot(y, zone, infBlocks()) end, el = handT, birak = function(h) toolsReady = false; parkT(h) end,
+    GENV.SPRB_BSIZE = blockSize
+    K.yazi = {isle = function(l) for _, j in ipairs(l) do queue[#queue + 1] = j end worker() end, yer = function(y, zone) return spot(y, zone, infBlocks()) end, el = handT, birak = function(h) toolsReady = false; parkT(h) end,
         mat = (function() local l = {}; for _, m in ipairs(MATERIALS) do if m ~= "Balloon" and m ~= "Parachute" and m ~= "Sensor" and m ~= "Display" then l[#l + 1] = m end end return l end)(),
         kur = function(y, zl)   -- donus: sira -> model
             K.live[y.ad] = nil
@@ -7851,6 +7852,7 @@ end)()
         if K.state then K.state() end
     end
     SR.cont = function(l)   -- penceredeki DEVAM: karttaki yapinin aynisi
+        if l[1]:GetAttribute("SPRBRobot") and GENV.SPRB_ROBOT and GENV.SPRB_ROBOT.R then GENV.SPRB_ROBOT.takip(SR.P and not SR.P.fol) return true end
         if l[1]:GetAttribute("SPRBYazi") then local Y = GENV.SPRB_YAZI; if Y and Y.P and Y.say() > 0 then Y.takip() end return true end
         local ad = tostring(l[1]:GetAttribute("SPRBYapi") or ""):match("^([%w_%-]+):")
         for _, y in ipairs(K.p.l) do if y.ad == ad and y.tip == "surus" then K.tap(y) return true end end
@@ -8188,6 +8190,7 @@ end)()
     local wr = row(sBox, 4, 28); wr.Visible = false
     bt(wr, 0, 1, L("PENCEREY\u{0130} A\u{00C7}", "SHOW DRIVE WINDOW", "ABRIR VENTANA"), GRN, function() SR.hid = nil; if SR.hud then SR.hud() end; K.state() end)
     local sG = grid(sBox, 5)
+    bt(row(sBox, 5, 30), 0, 1, L("ROBOT YAP (kendi bloklar\u{0131}ndan)", "ROBOT MAKER (from your blocks)", "CREAR ROBOT (con tus bloques)"), Color3.fromRGB(140, 85, 30), function() if GENV.SPRB_NEED("Robot") and GENV.SPRB_ROBOT then GENV.SPRB_ROBOT.ac() end end)
     bt(row(sBox, 6, 30), 0, 1, L("KURDUKLARIMI S\u{0130}L", "DELETE MY DRIVE BUILDS", "BORRAR MIS CONSTRUCCIONES"), RED, function() K.del(ofTip("surus")) end)
     SR.yuklendi = function() SR.yuklendi = nil; SR.embed(sBox, 7); K.state() end   -- surus parcasi inince
     local cards = {}
