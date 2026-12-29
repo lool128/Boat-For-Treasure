@@ -6,7 +6,7 @@
 |---|---|
 | `Placer` | Ana script. Çalıştırılacak tek dosya bu |
 | `SPRB_liste.json` | Yapı listesi. Placer açılınca sadece bu iner |
-| `parcalar/` | Hareket, sürüş, labirent, satranç ve büyük sahneler. Gerekince iner |
+| `parcalar/` | Hareket, sürüş, yazı, labirent, satranç ve büyük sahneler. Gerekince iner |
 | `yapilar/` | Hazır yapıların blokları. Her yapı ayrı dosya, tıklayınca iner |
 
 `parcalar/` ve `yapilar/` içindeki dosyaların adını değiştirme, Placer onları bu isimle arıyor.

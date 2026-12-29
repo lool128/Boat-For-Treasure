@@ -1,4 +1,4 @@
--- SPRB_Surus surum=5 api=1
+-- SPRB_Surus surum=6 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -98,6 +98,7 @@ do
             S.yaw = math.abs(y) <= 3 * dt and a.yaw or S.yaw + (y > 0 and 3 or -3) * dt
             if S.pos == a.pos and S.yaw == a.yaw and not S.tg then S.auto = nil; if a.cmd then D.cmd = a.cmd end end
         elseif S.tk then D.tkAdim(S, dt)
+        elseif S.follow and S.yz then S.yz(S, dt)   -- YAZI: yerini yazi parcasi soyler
         elseif S.follow then   -- BENI TAKIP ET: yapinin alti basimin fh stud ustunde
             local up = (D.pad.Space and 1 or 0) - (D.pad.LeftControl and 1 or 0)
             if up ~= 0 then D.fh = math.clamp(D.fh + up * 25 * dt, -10, 300); S.fhs = true end
@@ -558,7 +559,7 @@ do
                 local p = S.byM[opt.to[1]]
                 if p then S.auto = autoOf(S, opt.to[2], p) else D.cmd = "fix" end
             else
-                S.name = opt.name
+                S.name = opt.name; S.yz = opt.yz and opt.yz(S) or nil
                 if opt.fl then local k, e = pcall(wings, S, opt.fl); if not k then log("KANAT HATASI: " .. tostring(e)) end end
                 local P = D.P   -- DEVAM: GERI DON ilk yere doner
                 S.home0 = P and P.home and S.byM[P.home[1]] and P.home or {S.P[1].m, S.P[1].cf}
