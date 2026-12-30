@@ -2354,10 +2354,21 @@ end)()
 pcall(function() if isfile and isfile("SPRB_ankor.txt") then GENV.SPRB_KBEK = math.clamp(tonumber(readfile("SPRB_ankor.txt")) or 1, 0.6, 3) end end)
 GENV.SPRB_KB = function() return GENV.SPRB_KBT or GENV.SPRB_KBEK or 1 end
 GENV.SPRB_KBYAZ = function(v) GENV.SPRB_KBEK = math.clamp(v, 0.6, 3); pcall(function() writefile("SPRB_ankor.txt", string.format("%.2f", GENV.SPRB_KBEK)) end) end
+GENV.SPRB_UCUS = 90
+pcall(function() if isfile and isfile("SPRB_ucus.txt") then GENV.SPRB_UCUS = math.clamp(math.floor(tonumber(readfile("SPRB_ucus.txt")) or 90), 30, 90) end end)
+GENV.SPRB_HAVA = {}   -- havadaki bloklar: is -> cikis zamani
+GENV.SPRB_HAVADA = function()
+    local n, now = 0, os.clock()
+    for j, t in pairs(GENV.SPRB_HAVA) do
+        local p = j.pp
+        if not p or not p.Parent or (j._bt and p.Anchored) or now - t > 40 then GENV.SPRB_HAVA[j] = nil else n = n + 1 end
+    end
+    return n
+end
 -- TASIMA YOLU ayari: surus = hedefte nasil tutulur, yer = ince blokta servo yeri. ANKOR TESTI olcup degistirir (SPRB_yol.txt)
 GENV.SPRB_YERLER = {ortada = CFrame.new(), ust = CFrame.new(0, 0.25, 0), yan = CFrame.Angles(math.pi / 2, 0, 0), yatik = CFrame.Angles(0, 0, math.pi / 2)}
-GENV.SPRB_YOL = {surus = "durt", yer = "ust"}
-pcall(function() if isfile and isfile("SPRB_yol.txt") then local a, b = readfile("SPRB_yol.txt"):match("(%a+)|(%a+)"); if a == "sabit" or a == "durt" or a == "kok" then GENV.SPRB_YOL.surus = a end; if b and GENV.SPRB_YERLER[b] then GENV.SPRB_YOL.yer = b end end end)
+GENV.SPRB_YOL = {surus = "sabit", yer = "ust"}
+pcall(function() if isfile and isfile("SPRB_yol2.txt") then local a, b = readfile("SPRB_yol2.txt"):match("(%a+)|(%a+)"); if a == "sabit" or a == "durt" or a == "kok" then GENV.SPRB_YOL.surus = a end; if b and GENV.SPRB_YERLER[b] then GENV.SPRB_YOL.yer = b end end end)
 GENV.SPRB_SVYER = function(cn, z, coff) if cn == "Servo" and z and z.Y < 1.4 then return GENV.SPRB_YERLER[GENV.SPRB_YOL.yer] * (coff or CFrame.new()) end return coff or CFrame.new() end
 -- sabit: her karede ayni yer | durt: saniyede 5 kez 0.02 stud oynatilir (kimildamayan blogun yeri sunucuya yeniden gonderilmeyebilir) | kok: ana parcaya yazilir | yay: BodyPosition/BodyGyro
 GENV.SPRB_YAYSIL = function(j) if j._bm then for _, b in ipairs(j._bm) do pcall(function() b:Destroy() end) end; j._bm = nil end end
@@ -2395,7 +2406,7 @@ GENV.SPRB_ANALIZ = function(log, baslik)
     local ET = {
         {"ana parca", function(r) return r.kok end}, {"izin goruldu mu", function(r) return r.izin and "goruldu" or "hic gorulmedi" end}, {"servo bagli mi", function(r) return r.bag == nil and nil or r.bag and "bagli" or "BAGLI DEGIL" end},
         {"en ince kenar", function(r) return kademe(r.ince, {0.3, 1, 2}) end}, {"hacim", function(r) return kademe(r.hac, {4, 12, 60}) end}, {"yerinde bekleme", function(r) return kademe(r.bek, {0.8, 1.2, 2}, " sn") end},
-        {"ayni anda giden blok", function(r) return kademe(r.parti, {21, 61, 151}) end}, {"grupta sira", function(r) return r.parti and r.parti > 30 and kademe(r.sira / r.parti, {0.34, 0.67}) or nil end}, {"ping", function(r) return kademe(r.ping, {100, 200, 400}, " ms") end},
+        {"ayni anda havada", function(r) return kademe(r.parti, {31, 61, 91}) end}, {"grupta sira", function(r) return r.parti and r.parti > 30 and kademe(r.sira / r.parti, {0.34, 0.67}) or nil end}, {"ping", function(r) return kademe(r.ping, {100, 200, 400}, " ms") end},
         {"fizik gonderme", function(r) return kademe(r.fiz, {5, 20, 60}, " KB") end}, {"FPS", function(r) return kademe(r.fps, {25, 45}) end}, {"yolda geri cekildi", function(r) return r.cek > 0 and "evet" or "hayir" end},
         {"karaktere uzaklik", function(r) return kademe(r.uz, {500, 1500, 5000}) end}, {"ankor acilma", function(r) return kademe(r.acil, {0.3, 0.8}, " sn") end}, {"kacinci deneme", function(r) return r.tur > 0 and "tekrar" or "ilk" end},
         {"tutma yolu", function(r) return r.surus end}, {"servo yeri", function(r) return r.yer end}}
@@ -3327,9 +3338,15 @@ GENV.SPRB_Batch = function(jobs, P)
             local TB = GENV.SPRB_IZTUR
             for _, j in ipairs(l) do j._ph = 1; j._tk = nil; j._lt = nil; j._iq = nil; j._t2 = nil; j._oz = nil; j._sup = nil; j._rq = 0; j._bt = nil; local z = j.pp.Size; j._hf = z.X * z.Y * z.Z < 12; j._ys = math.min(z.X, z.Y, z.Z) < 1 and z.X * z.Y * z.Z < 40; j._ky = string.format("%s %.1f/%.1f/%.1f", j.name, z.X, z.Y, z.Z) end
             ensure("PropertiesTool")
-            for s0 = 1, #l, 50 do
-                local pk = {}; for k = s0, math.min(s0 + 49, #l) do pk[#pk + 1] = l[k] end
-                task.spawn(function()   -- 50 blogun ankoru acilir acilmaz izni istenir
+            local PB = math.max(10, math.floor(GENV.SPRB_UCUS / 2))
+            task.spawn(function() for s0 = 1, #l, PB do
+                local pk = {}; for k = s0, math.min(s0 + PB - 1, #l) do pk[#pk + 1] = l[k] end
+                local tb = os.clock()   -- onceki bloklar kilitlenmeden yeni dalga kalkmaz
+                while not GENV.SPRB_HALT and GENV.SPRB_HAVADA() + #pk > GENV.SPRB_UCUS and os.clock() - tb < 25 do task.wait() end
+                if GENV.SPRB_HALT then return end
+                for _, j in ipairs(pk) do GENV.SPRB_HAVA[j] = os.clock() end
+                IZT.uc = math.max(IZT.uc or 0, GENV.SPRB_HAVADA()); IZT.dlg = (IZT.dlg or 0) + 1
+                task.spawn(function()   -- dalganin ankoru acilir acilmaz izni istenir
                     local anc = {}; for _, j in ipairs(pk) do anc[#anc + 1] = {j.carrier, j.pp} end
                     local ta = os.clock(); for _, j in ipairs(pk) do j._an = {ta} end
                     pcall(GENV.SPRB_ANCHOR, anc, false, pRF, WAIT_STATE)
@@ -3337,7 +3354,7 @@ GENV.SPRB_Batch = function(jobs, P)
                     nEn = nEn + iste(pk); local t = os.clock(); for _, j in ipairs(pk) do j._iq = t; j._lt = nil end
                 end)
                 task.wait(0.01)
-            end
+            end end)
             local kalan, t0g, ilkH = #l, nil, nil
             local ntT, nt1, nt2 = nil, 0, 0; for i, j in ipairs(l) do j._sr = i end
             while kalan > 0 and not GENV.SPRB_HALT do
@@ -3360,7 +3377,7 @@ GENV.SPRB_Batch = function(jobs, P)
                         if git and izCC.ok and not kpl then
                             if not ntT or now - ntT > 0.25 then ntT = now; nt1, nt2 = GENV.SPRB_NETO() end
                             pcall(function() local k = j.pp.AssemblyRootPart; j._kok = (k == nil or k == j.pp) and "blok" or (k.Parent and k.Parent.Name or "?") .. "." .. k.Name; j._ml = j.pp.Massless; j._tz = j.pp.Size; j._bag = select(3, GENV.SPRB_IZVAR(j.pp, j.servo))
-                                j._pn = #l; j._ps = j._sr; j._pg = pingSec() * 1000; j._fz = nt1; j._vr = nt2; j._fp = 1 / math.max(kdt, 0.001); j._t0i = j._iq; j._ck = 0; j._kes = nil; j._srs = srs; j._syr = j._tz.Y < 1.4 and GENV.SPRB_YOL.yer or "ortada"
+                                j._pn = GENV.SPRB_HAVADA(); j._ps = j._sr; j._pg = pingSec() * 1000; j._fz = nt1; j._vr = nt2; j._fp = 1 / math.max(kdt, 0.001); j._t0i = j._iq; j._ck = 0; j._kes = nil; j._srs = srs; j._syr = j._tz.Y < 1.4 and GENV.SPRB_YOL.yer or "ortada"
                                 local h = ch and ch:FindFirstChild("HumanoidRootPart"); j._uz = h and (h.Position - j.worldCF.Position).Magnitude or nil end)
                             j._ph = 2; j._t2 = now; j._yn = 0; if j._an then j._an[3] = j._oz; j._an[4] = now end j._lt = nil; if not j._oz then j._sup = true end   -- izni gorulmeyen: hedefte iki kat bekler
                             IZT.git[#IZT.git + 1] = e; w1 = math.max(w1, e)
@@ -3372,7 +3389,7 @@ GENV.SPRB_Batch = function(jobs, P)
                         local kb = GENV.SPRB_KB() * (j._sup and 2 or 1) * (j._hy and 1.5 or 1)
                         if e >= kb - 0.25 then j._kes = true end   -- son ceyrek saniye tam yerinde
                         if e >= kb and j._yn >= 12 and not cek then hz[#hz + 1] = j; w2 = math.max(w2, e)
-                        elseif cek and e > 2.5 and not DN() then dd[#dd + 1] = j; IZT.ger = (IZT.ger or 0) + 1 end   -- geri cekiliyor: yoldayken yeniden istenmez, silinip bastan konur
+                        elseif cek and e > kb + 2 and not DN() then dd[#dd + 1] = j; IZT.ger = (IZT.ger or 0) + 1 end   -- geri cekiliyor: yoldayken yeniden istenmez, silinip bastan konur
                     end
                 end end
                 if #rq > 0 then nTek = nTek + #rq; IZT.tek = IZT.tek + #rq; iste(rq) end
@@ -3417,7 +3434,7 @@ GENV.SPRB_Batch = function(jobs, P)
             if nIc > 0 then waitFor(function() return bekle == 0 end, 8) end   -- onceki grubun servolari gitsin
             for _, j in ipairs(l) do j._lt = nil; j._ph = 2 end                  -- simdi at
             l.fz = GENV.SPRB_FIZ and GENV.SPRB_FIZ.bnew(l)
-            w2 = math.max(w2, dur(l, GENV.SPRB_KB(), 9))
+            w2 = math.max(w2, dur(l, GENV.SPRB_KB() + math.max(0, #l - 60) / 50, 9 + #l / 50))   -- eski yol hepsini birden gonderir: sayiya gore bekler
             if dursun() then break end
             do local t1 = os.clock(); while kdt > 0.04 and os.clock() - t1 < 0.5 do task.wait() end end   -- takilan karede kilitleme: sakin kareyi bekle
             local late = {}; for _, j in ipairs(cekilen(l)) do late[j] = true; j._gec = (j._gec or 0) + 1; nLate = nLate + 1 end
@@ -3459,7 +3476,7 @@ GENV.SPRB_Batch = function(jobs, P)
         if izCC then
             local function oz(t) table.sort(t); if #t == 0 then return "-" end return string.format("ilk %.2f, yarisi %.2f, hepsi %.2f", t[1], t[math.ceil(#t / 2)], t[#t]) end
             local ad = {}; for k, v in pairs(IZT.yokAd) do ad[#ad + 1] = v .. " " .. k end
-            local r = string.format("izin geldi: %s sn (%d blok) | izni hic gorunmeyen %d%s | atildi: %s sn | %d parti, tekrar istek %d", oz(IZT.gor), #IZT.gor, IZT.yok, #ad > 0 and " (" .. table.concat(ad, ", ", 1, math.min(3, #ad)) .. ")" or "", oz(IZT.git), IZT.dal, IZT.tek) .. (IZT.yas and string.format(" | cekilirken gonderilen %d", IZT.yas) or "") .. (IZT.uz and string.format(" | uzun beklenen %d", IZT.uz) or "") .. (IZT.ger and string.format(" | hedeften geri cekilip silinen %d", IZT.ger) or "")
+            local r = string.format("izin geldi: %s sn (%d blok) | izni hic gorunmeyen %d%s | atildi: %s sn | %d parti, tekrar istek %d", oz(IZT.gor), #IZT.gor, IZT.yok, #ad > 0 and " (" .. table.concat(ad, ", ", 1, math.min(3, #ad)) .. ")" or "", oz(IZT.git), IZT.dal, IZT.tek) .. (IZT.yas and string.format(" | cekilirken gonderilen %d", IZT.yas) or "") .. (IZT.uz and string.format(" | uzun beklenen %d", IZT.uz) or "") .. (IZT.ger and string.format(" | hedeften geri cekilip silinen %d", IZT.ger) or "") .. string.format(" | %d dalga, ayni anda havada en cok %d blok (sinir %d)", IZT.dlg or 0, IZT.uc or 0, GENV.SPRB_UCUS)
             log("  IZIN | " .. r)
             do
                 local ac, bk, kp = {}, {}, {}
@@ -3491,7 +3508,7 @@ GENV.SPRB_Batch = function(jobs, P)
     -- DUZELTME: sunucu Queue isteklerini sirayla isliyor; sabit 0.8 sn'de son ~20 blok yetismiyor, sahnede sabitleniyordu
     local qw = (queueWait == 2 and C.qb or queueWaitSec()) + C.qp * #entries + 0.0005 * (#live - #entries)
     log(string.format("  TOPLU: Queue bekleme %.2f sn (%d servo)", qw, #entries))
-    task.wait(qw)
+    task.wait(qw + math.max(0, #live - 60) / 50)
     if fzT then local ok, e = pcall(GENV.SPRB_FIZ.bend, fzT); if not ok then log("FIZIK HATASI: " .. tostring(e)) end end
     ensure("PropertiesTool")
     local tA2 = os.clock()
@@ -7618,7 +7635,7 @@ GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden k
                 local d0, d1 = 0, 0.5 * g * ((t or 0.6) + 0.12) ^ 2 + 1
                 if j._dv and j._dv.Y < 0 then d1 = math.max(d1, -j._dv.Y * 1.3 + 2) end
                 local z = pp.Size
-                yer[#yer + 1] = {m = m, p = q, d0 = math.clamp(d0, 0, 38), d1 = math.min(d1, 40), r = (not t or j._sup or j._hy or z.X * z.Y * z.Z < 12 or math.min(z.X, z.Y, z.Z) < 0.7) and math.random() or 1 + math.random()}
+                yer[#yer + 1] = {ad = 1 + 0.8 * z.Y, m = m, p = q, d0 = math.clamp(d0, 0, 38), d1 = math.min(d1, 40), r = (not t or j._sup or j._hy or z.X * z.Y * z.Z < 12 or math.min(z.X, z.Y, z.Z) < 0.7) and math.random() or 1 + math.random()}
             else T[m] = nil end
         end
         if say == 0 then return end
@@ -7629,8 +7646,9 @@ GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden k
         local function nokta(a, b)
             l = {}
             for q = a, math.min(b, #yer) do local y = yer[q]
+                local ad = math.min(ad, y.ad)
                 for f = math.floor(y.d0 / ad), math.ceil(y.d1 / ad) do
-                    local w = y.p - Vector3.new(0, f * ad, 0); local k = math.floor(w.X + 0.5) .. "," .. math.floor(w.Y / ad + 0.5) .. "," .. math.floor(w.Z + 0.5)
+                    local w = y.p - Vector3.new(0, f * ad, 0); local k = math.floor(w.X + 0.5) .. "," .. math.floor(w.Y / 0.4 + 0.5) .. "," .. math.floor(w.Z + 0.5)
                     if not gor[k] then gor[k] = {p = w}; l[#l + 1] = gor[k] end
                     y.l = y.l or {}; y.l[#y.l + 1] = gor[k]
                 end
@@ -7681,7 +7699,7 @@ GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden k
         end
         if nh > 0 and not GENV.SPRB_HALT then   -- emin olmadan silinmez
             ikinci, l = {}, {}
-            for _, y in ipairs(yer) do if hay[y.m] then for f = math.floor(y.d0 / ad), math.ceil(y.d1 / ad) do l[#l + 1] = {p = y.p - Vector3.new(0, f * ad, 0), m = y.m} end end end
+            for _, y in ipairs(yer) do if hay[y.m] then local ad = math.min(ad, y.ad); for f = math.floor(y.d0 / ad), math.ceil(y.d1 / ad) do l[#l + 1] = {p = y.p - Vector3.new(0, f * ad, 0), m = y.m} end end end
             tara()
             local yrm = {}; for _, x in ipairs(l) do if not x.ok then yrm[x.m] = true end end   -- butun noktalarina bakilamayan: ilk sonuc gecerli
             local v = 0; for m in pairs(hay) do if not ikinci[m] and not yrm[m] then hay[m] = nil; v = v + 1 end end
@@ -7696,6 +7714,7 @@ GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden k
         if not GENV.SPRB_YOKSAY then local o2, e2 = pcall(GENV.SPRB_ANALIZ, log); if not o2 then log("ANALIZ HATA: " .. tostring(e2)) end end
         if GENV.SPRB_YOKSAY then for m in pairs(T) do T[m] = nil end return end   -- test: sadece sayar
         if nh > 0 and GENV.SPRB_KB() < 3 then GENV.SPRB_KBYAZ(GENV.SPRB_KB() + (nh > nb * 0.02 and 0.5 or 0.25)); log(string.format("ANKOR | hayalet blok cikti: yerinde bekleme %.2f sn oldu", GENV.SPRB_KB())) end
+        if nh > 0 and GENV.SPRB_UCUS > 30 then GENV.SPRB_UCUS = math.max(30, math.floor(GENV.SPRB_UCUS * 0.67)); pcall(function() writefile("SPRB_ucus.txt", tostring(GENV.SPRB_UCUS)) end); log(string.format("UCUS | hayalet blok cikti: ayni anda en cok %d blok gidecek", GENV.SPRB_UCUS)) end
         for m in pairs(T) do T[m] = nil end
         if nh == 0 then return end
         ekl = GENV.SPRB_HAYSIL(hay)
@@ -9987,7 +10006,7 @@ end)()
         st = yy
         if S[eS] and st[1] and kot(S[eS]) - kot(st[1]) >= 4 and kot(st[1]) * 2 <= kot(S[eS]) then GENV.SPRB_YOL.surus = st[1].k end
         if Y[eY] and yt[1] and kot(Y[eY]) - kot(yt[1]) >= 4 and kot(yt[1]) * 2 <= kot(Y[eY]) then GENV.SPRB_YOL.yer = yt[1].k end
-        pcall(function() writefile("SPRB_yol.txt", GENV.SPRB_YOL.surus .. "|" .. GENV.SPRB_YOL.yer) end)
+        pcall(function() writefile("SPRB_yol2.txt", GENV.SPRB_YOL.surus .. "|" .. GENV.SPRB_YOL.yer) end)
         sat(string.format("SINAV KARARI | tutma %s -> %s | ince blokta servo yeri %s -> %s", eS, GENV.SPRB_YOL.surus, eY, GENV.SPRB_YOL.yer))
     end
     -- ANKOR TESTI: ayni bloklar, yerine varinca farkli sure beklenip kilitlenir; sunucuda gercekten gitmis mi iki ayri yolla bakilir
@@ -10018,6 +10037,10 @@ end)()
                 if not o2 then stopHoldAll(); GENV.SPRB_STAGECLEAN(); busy = false; toolsReady = false; sat("TASIMA YOLU " .. a .. " HATA: " .. tostring(e2)) end
             end
             if not GENV.SPRB_HALT then sinavSonuc() end
+            if not GENV.SPRB_HALT then
+                GENV.SPRB_YOKSON = nil; local lk = {TUR[6], TUR[3], TUR[4], TUR[2], TUR[5], TUR[1]}; local r, d, sn = dene("KALABALIK", lk)
+                if r and r ~= "dur" then local a, yk = oku(r); local y = GENV.SPRB_YOKSON; hepsi = hepsi and yk == 0; sat(string.format("KALABALIK (180 blok birlikte, ayni anda en cok %d havada) | ekranda yerinde %d/180 | SUNUCUDA GITMEMIS: ankor acilinca %d, servo yoklamasi %s | %.1f sn", GENV.SPRB_UCUS, a, yk, y and tostring(y[1]) or "yapilamadi", sn)) end
+            end
             if not GENV.SPRB_HALT then
                 local r, d, sn = dene("ARSA ICI", l3, true)
                 if r and r ~= "dur" then local a, yk, kb = oku(r); ic = a == 90 and yk == 0 and kb == 0; sat(string.format("ARSA ICI | ekranda yerinde %d/90 | sunucuda gitmemis %d | kaybolan %d | %.1f sn", a, yk, kb, sn)) end
