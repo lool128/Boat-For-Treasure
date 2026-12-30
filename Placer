@@ -7642,6 +7642,13 @@ GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden k
         local bRF, t0 = rfOf("BuildingTool"), os.clock()
         local ib = GENV.SPRB_ItemBox and GENV.SPRB_ItemBox("Servo"); local ad = math.clamp(ib and math.min(ib.size.X, ib.size.Y, ib.size.Z) or 2, 1, 4) * 0.9
         table.sort(yer, function(a, b) return a.r < b.r end)
+        local svN, kesik = math.max(1, (GENV.SPRB_ServoFree())), {}
+        do
+            local hak, top_, k = svN * math.floor((svN < 150 and 25 or 60) / 0.9), 0, #yer
+            for i, y in ipairs(yer) do local a2 = math.min(ad, y.ad); top_ = top_ + math.ceil(y.d1 / a2) - math.floor(y.d0 / a2) + 1; if top_ > hak and i > 1 then k = i - 1 break end end
+            for i = #yer, k + 1, -1 do kesik[yer[i].m] = T[yer[i].m]; yer[i] = nil end
+            if next(kesik) then log(string.format("  KONTROL KISALTILDI | %d bos servo: %d blogun %d'ine bakilacak", svN, nb, #yer)) end
+        end
         local gor, l, kade = {}, {}, 1
         local function nokta(a, b)
             l = {}
@@ -7665,10 +7672,11 @@ GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden k
         for tur = 1, 2 do
             local i = 1
             while i <= #l and not GENV.SPRB_HALT and hum() and hum().Health > 0 do
-                local bos = 0; waitFor(function() bos = math.min(300, (GENV.SPRB_ServoFree())); return bos >= math.min(300, #l) end, tur == 1 and 3 or 1); if bos < 1 then break end
+                local bos = 0; waitFor(function() bos = math.min(300, (GENV.SPRB_ServoFree())); return bos >= math.min(300, #l - i + 1, math.max(1, math.floor(svN * 0.8))) end, tur == 1 and 3 or 1); if bos < 1 then break end
                 local P, once = {}, c.snap()
                 while i <= #l and #P < bos do if not l[i].ok then P[#P + 1] = l[i] end i = i + 1 end
                 if #P == 0 then break end
+                GENV.SPRB_NOTE = GENV.SPRB_L(" kontrol", " checking", " revisando") .. string.format(" %%%d", math.floor(math.min(i - 1, #l) / #l * 100))
                 ensure("BuildingTool"); bRF = rfOf("BuildingTool") or bRF
                 local n = 0
                 for q, y in ipairs(P) do task.spawn(function() pcall(function() bRF:InvokeServer("Servo", ownedOf("Servo"), c.zone, c.zone.CFrame:ToObjectSpace(CFrame.new(y.p)), true) end); n = n + 1 end); if q % 50 == 0 then task.wait() end end
@@ -7708,14 +7716,14 @@ GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden k
         if GENV.SPRB_HALT then return end
         local ad = {}; for m in pairs(hay) do ad[m.Name] = (ad[m.Name] or 0) + 1 end
         local a2 = {}; for k, v in pairs(ad) do a2[#a2 + 1] = v .. " " .. k end
-        log(string.format("HAYALET YOKLAMASI | %d blok, %d yoklandi, %d noktanin %d'ine bakildi | ekranda yerinde ama sunucuda gitmemis: %d%s | %.1f sn", nb, kade == 2 and nb or math.min(nb, ILK), top, bak, nh, nh > 0 and " (" .. table.concat(a2, ", ") .. ") -> yeniden tasiniyor" or "", os.clock() - t0))
+        log(string.format("HAYALET YOKLAMASI | %d blok, %d yoklandi, %d noktanin %d'ine bakildi | ekranda yerinde ama sunucuda gitmemis: %d%s | %.1f sn", nb, kade == 2 and #yer or math.min(#yer, ILK), top, bak, nh, nh > 0 and " (" .. table.concat(a2, ", ") .. ") -> yeniden tasiniyor" or "", os.clock() - t0))
         GENV.SPRB_HAYT = (GENV.SPRB_HAYT or 0) + nh; GENV.SPRB_YOKSON = {nh, bak, top}
         for _, y in ipairs(yer) do local r = T[y.m] and T[y.m][3]; if r then r.son = hay[y.m] and "GITMEDI" or (function() if not y.l then return false end for _, w in ipairs(y.l) do if not w.ok then return false end end return true end)() and "GITTI" or "BAKILMADI" end end
         if not GENV.SPRB_YOKSAY then local o2, e2 = pcall(GENV.SPRB_ANALIZ, log); if not o2 then log("ANALIZ HATA: " .. tostring(e2)) end end
         if GENV.SPRB_YOKSAY then for m in pairs(T) do T[m] = nil end return end   -- test: sadece sayar
         if nh > 0 and GENV.SPRB_KB() < 3 then GENV.SPRB_KBYAZ(GENV.SPRB_KB() + (nh > nb * 0.02 and 0.5 or 0.25)); log(string.format("ANKOR | hayalet blok cikti: yerinde bekleme %.2f sn oldu", GENV.SPRB_KB())) end
         if nh > 0 and GENV.SPRB_UCUS > 30 then GENV.SPRB_UCUS = math.max(30, math.floor(GENV.SPRB_UCUS * 0.67)); pcall(function() writefile("SPRB_ucus.txt", tostring(GENV.SPRB_UCUS)) end); log(string.format("UCUS | hayalet blok cikti: ayni anda en cok %d blok gidecek", GENV.SPRB_UCUS)) end
-        for m in pairs(T) do T[m] = nil end
+        for m in pairs(T) do if not (nh > 0 and kesik[m]) then T[m] = nil end end
         if nh == 0 then return end
         ekl = GENV.SPRB_HAYSIL(hay)
         if ekl > 0 then notify(ekl .. GENV.SPRB_L(" blok sadece sende g\u{00F6}r\u{00FC}n\u{00FC}yordu, yeniden ta\u{015F}\u{0131}yorum", " blocks were visible only to you, moving them again", " bloques solo los ve\u{00ED}as t\u{00FA}, movi\u{00E9}ndolos de nuevo")) end
