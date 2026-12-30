@@ -2986,13 +2986,18 @@ GENV.SPRB_Batch = function(jobs, P)
                 for _, m in ipairs(j.ex) do ekT = ekT + 1; if m.Parent and bagli(j, m) then k[#k + 1] = m elseif m.Parent then sil[#sil + 1] = m; ekS = ekS + 1 end end
                 j.ex = k
             end end
+            local hay = {}
             -- baska bloga yapismis olan da birakilmaz: ikisi birbirini ceker
             for _, j in ipairs(live) do
                 for _, q in ipairs(j.pp:GetConnectedParts(true)) do
                     local m = q; while m and m.Parent ~= rootB do m = m.Parent end
+                    if m and not sah[m] and trackedBy[m] and m:GetAttribute("SPRBYapi") ~= false and not GENV.SPRB_ISCAR(m.Name) then
+                        local pv = m:FindFirstChild("PPart"); if pv and (pv.Position - j.pp.Position).Magnitude > 150 then hay[m] = true end
+                    end
                     if m and sah[m] ~= j then yap = yap + 1; local v = false; for _, x in ipairs(kop) do if x == j then v = true end end; if not v then kop[#kop + 1] = j end break end
                 end
             end
+            do local n = 0; for m in pairs(hay) do n = n + 1; sil[#sil + 1] = m end; if n > 0 then log(string.format("  HAYALET BLOK | %d blok ekranda yerinde ama sunucuda bekleme yerinde kalmis: silindi, yapi bitince yeniden konur", n)) end end
             for _, j in ipairs(kop) do gec_[j] = true; j._gec = (j._gec or 0) + 1; if j.servo.Parent then sil[#sil + 1] = j.servo end for _, m in ipairs(j.ex or {}) do sil[#sil + 1] = m end end
             if #sil > 0 then ensure("DeleteTool"); for _, m in ipairs(sil) do task.spawn(function() pcall(function() dRF:InvokeServer(m) end) end) end end   -- yere dusup kalmasin
             log(string.format("  SERVO KONTROL | %d blok | servosu yapismayan %d, baska bloga yapismis %d (sonraki tura kalir) | ortadaki 2. servo: %d/%d yapisti (yapismayan silindi)", #live, #kop - yap, yap, ekT - ekS, ekT))
@@ -7376,6 +7381,36 @@ end)()
     -- surus yapilari secili bloktan kurulur; map'ler kendi malzemesiyle
     local function matOf(y) if y.tip == "surus" and isRegularBlock(blockName) and blockName ~= "BalloonBlock" then return blockName end end
     K.moving = function(y) return SR.mv and SR.mv.ad == y.ad end
+    K.harEksik = function(y)   -- blogu eksik hareketli parcalar
+        local v = K.live[y.ad]; local ks, n, b = {}, 0, 0; if not v then return ks, 0, 0 end
+        for i, e in ipairs(y.blocks) do if e.k and e.n ~= "Portal" and not (v.c[i] and v.c[i].Parent) then b = b + 1; if not ks[e.k] then ks[e.k] = true; n = n + 1 end end end
+        return ks, n, b
+    end
+    K.harBak = function(y)   -- hareket acikken: eksilen parca yeniden kurulur; iki kere olmazsa bloklari yerine sabit konur
+        local v, M = K.live[y.ad], SR.mv; if not v or v.hb == M then return end
+        v.hb = M
+        local say = 0
+        for _, s in ipairs({1, 5, 10, 20, 40, 60}) do
+            task.wait(s)
+            local t0 = os.clock(); while (busy or SR.run or K.on or K.hm or #queue > 0) and os.clock() - t0 < 120 do task.wait(0.5) end
+            if not gui.Parent or K.live[y.ad] ~= v or SR.mv ~= M or GENV.SPRB_HALT then break end
+            if not (busy or SR.run or #queue > 0) then
+                aliveOf(y); K.lost(y); local ks, n, b = K.harEksik(y)
+                if n > 0 and n <= math.max(4, #y.har * 0.6) and say < 2 and SR.mvEkle then
+                    say = say + 1
+                    log(string.format("PARCA TAMIRI | %s | %d hareketli parcada %d blok eksik: yeniden kuruluyor (%d. deneme)", y.baslik, n, b, say))
+                    SR.mvEkle(M, ks, function() local l = {}; for _, g in ipairs({false, true}) do local ok, r = pcall(K.sahne, y, v.base, g, 1); if ok and type(r) == "table" then for _, it in ipairs(r) do if type(it) == "table" and it.ms then l[#l + 1] = it end end elseif not ok then log("PARCA TAMIRI HATA: " .. tostring(r)) end end return l end)
+                    aliveOf(y); ks, n, b = K.harEksik(y)
+                end
+                if n > 0 and say >= 2 then
+                    local o = {}; for i, e in ipairs(y.blocks) do if e.k and ks[e.k] and e.n ~= "Portal" and not (v.c[i] and v.c[i].Parent) then o[i] = true end end
+                    log(string.format("PARCA TAMIRI | %s | %d parca hareketli olmadi: %d blok yerine SABIT konuyor", y.baslik, n, b))
+                    v.st = nil; K.kuyruk(y, v.base, o, nil, true) break
+                end
+            end
+        end
+        if v.hb == M then v.hb = nil end
+    end
     K.motion = function(y)   -- HAREKET: ac / kapa
         if K.hm then return end
         K.hm = true; if K.state then K.state() end
@@ -7410,9 +7445,19 @@ end)()
                 return l
             end
             SR.mvStart(y.ad, y.baslik, its, {oyun = y.oyun, W = y.oyun and v.base * CFrame.new(-y.org), S = S0, c = v.c, tamir = tamir})
+            if not SR.mv and y.tip == "disari" and K.live[y.ad] == v then   -- baslamadi: arsada bekleyenler unutulmaz, bos olunca yeniden denenir
+                local st2 = {}; for _, it in ipairs(its) do if it.stg then for _, m in ipairs(it.ms) do if m.Parent then st2[#st2 + 1] = it break end end end end
+                if #st2 > 0 and (v.yd or 0) < 5 then
+                    v.S = nil; v.its2 = st2; v.yd = (v.yd or 0) + 1
+                    log(string.format("HAREKET | baslayamadi, %d parca arsada bekliyor: bos olunca yeniden denenecek", #st2))
+                    task.spawn(function() task.wait(3); local t0 = os.clock(); while (SR.run or busy or K.on or K.hm or #queue > 0) and os.clock() - t0 < 900 and gui.Parent do task.wait(0.5) end
+                        if gui.Parent and K.live[y.ad] == v and v.its2 == st2 and not SR.mv then K.motion(y) end end)
+                end
+            end
         end)
         if not okm then log("HAREKET HATASI: " .. tostring(em)) end
         K.hm = nil; if K.state then K.state() end
+        if y.tip == "disari" and SR.mv and SR.mv.ad == y.ad and SR.mv.on and not SR.mv.pau then task.spawn(K.harBak, y) end
     end
     K.fixp = function(y)   -- sahte duvar / zemin: carpisma kapali; gorunmez: saydam
         local v = K.live[y.ad]; if not v then return end
@@ -7487,6 +7532,11 @@ end)()
         aliveOf(y); K.lost(y)
         local _, n = aliveOf(y)
         if v.ert and not GENV.SPRB_HALT then   -- duvarlar bitti: simdi hareketli parcalar (malzeme bos)
+            if SR.run then
+                notify(L("Hareketli par\u{00E7}alar i\u{00E7}in s\u{00FC}rmeyi / takibi durdur", "Stop driving / following so the moving parts can come", "Para de conducir para que vengan las partes m\u{00F3}viles"))
+                local t0 = os.clock(); while SR.run and gui.Parent and K.live[y.ad] == v and v.st == st and os.clock() - t0 < 900 do task.wait(0.5) end
+                if K.live[y.ad] ~= v or v.st ~= st or not gui.Parent then return end
+            end
             v.ert = nil; K.mk = y.ad; if K.state then K.state() end
             local ok, r = pcall(K.sahne, y, v.base); K.mk = nil
             if not ok then log("HAZIR YAPI HATA (gec sahne): " .. tostring(r)); r = nil end
@@ -7759,15 +7809,32 @@ end)()
         notify(L("Servo veya Motor yok, haz\u{0131}r yap\u{0131} kurulamaz. En az 1 tane al.", "No Servo or Motor: builds cannot be placed. Get at least 1.", "Sin Servo ni Motor: no se puede construir. Consigue al menos 1."))
         return false
     end
+    local function yedek(y)
+        local en, em, el, deg = nil, 0, {}, {}
+        for _, a in ipairs(MATERIALS) do local n = a .. "Block"; local e = a ~= "Balloon" and a ~= "Sensor" and a ~= "Display" and tonumber(ownedOf(n)) or 0; if e > em then en, em = n, e end end
+        if not en then return end
+        for _, b in ipairs(y.blocks) do if b.n ~= "Portal" and b.n ~= en then
+            if el[b.n] == nil then el[b.n] = (tonumber(ownedOf(b.n)) or 0) > 0 end
+            if not el[b.n] then deg[b.n] = (deg[b.n] or 0) + 1; b.n = en end
+        end end
+        local l = {}; for n, k in pairs(deg) do l[#l + 1] = n .. " " .. k end
+        if #l > 0 then log(string.format("HAZIR YAPI | %s | elde hic yok: %s -> %s ile kuruluyor", y.baslik, table.concat(l, ", "), en)) end
+    end
     local function queueAt(y, base, only, mat, duz)
         if not tasiVar(y) then return end
+        if not mat then pcall(yedek, y) end
+        local mesgul = false   -- robot / yazi takip ederken: durur. Sen bir seyi suruyorsan durdurulmaz: hareketli parcalar sonra gelir
+        if y.tip == "disari" and not duz and y.har and #y.har > 0 and SR.run and SR.S then
+            if SR.S.drive then mesgul = true
+            else log("HAZIR YAPI | " .. y.baslik .. " | takip durduruldu (hareketli parcalar icin)"); notify(L("Takip durdu: haritan\u{0131}n hareketli par\u{00E7}alar\u{0131} i\u{00E7}in. Harita bitince yeniden a\u{00E7}", "Following stopped for the map's moving parts. Turn it on again when the map is done", "Se par\u{00F3} el seguimiento por las partes m\u{00F3}viles. Act\u{00ED}valo al terminar")); pcall(SR.stop); waitFor(function() return not SR.run end, 15); if SR.run then mesgul = true end end
+        end
         local zone, jobs, n = myZone(), {}, 0
         local sk
         if y.tip == "disari" then
             K.mk = y.ad; if K.state then K.state() end
             frameOf(y); local v0 = K.live[y.ad]
             if duz then sk = nil
-            elseif ertele(y, only) and GENV.SPRB_HRK() then sk = {}; for k in ipairs(y.har) do sk[k] = true end
+            elseif (mesgul or ertele(y, only)) and GENV.SPRB_HRK() then sk = {}; for k in ipairs(y.har) do sk[k] = true end
                 v0 = v0 or {c = {}}; K.live[y.ad] = v0; v0.ert = true
             else if v0 then v0.ert = nil end sk = K.sahne(y, base) end
             K.mk = nil

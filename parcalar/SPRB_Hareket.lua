@@ -1,4 +1,4 @@
--- SPRB_Hareket surum=3 api=1
+-- SPRB_Hareket surum=4 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -383,8 +383,8 @@ do
                 local it = left[i]
                 local lo = Vector3.new(math.min(b.lo.X, it.lo.X), math.min(b.lo.Y, it.lo.Y), math.min(b.lo.Z, it.lo.Z))
                 local hi = Vector3.new(math.max(b.hi.X, it.hi.X), math.max(b.hi.Y, it.hi.Y), math.max(b.hi.Z, it.hi.Z))
-                local yk = false   -- dogrudan kurulurken: birbirine 5 studdan yakin parcalar ayri bolgeye (tasiyici ikisine birden yapismasin)
-                if up then for _, q in ipairs(b.l) do if it.lo.X - 5 < q.hi.X and it.hi.X + 5 > q.lo.X and it.lo.Z - 5 < q.hi.Z and it.hi.Z + 5 > q.lo.Z and it.lo.Y - 5 < q.hi.Y and it.hi.Y + 5 > q.lo.Y then yk = true break end end end
+                local yk = false   -- ic ice parcalar birbirine kaynamasin: birbirine 5 studdan yakin parcalar ayri bolgeye (tasiyici ikisine birden yapismasin)
+                if true then for _, q in ipairs(b.l) do if it.lo.X - 5 < q.hi.X and it.hi.X + 5 > q.lo.X and it.lo.Z - 5 < q.hi.Z and it.hi.Z + 5 > q.lo.Z and it.lo.Y - 5 < q.hi.Y and it.hi.Y + 5 > q.lo.Y then yk = true break end end end
                 if not yk and hi.X - lo.X <= W and hi.Z - lo.Z <= H then b.l[#b.l + 1] = it; b.lo, b.hi = lo, hi else rest[#rest + 1] = it end
             end
             bat[#bat + 1] = b; left = rest
@@ -444,7 +444,7 @@ do
             for _, g in ipairs(gr) do if g.car then ok[g.P[1].it] = true end end
             local sil, no = {}, {}
             for _, g in ipairs(gr) do if not g.car then
-                if ok[g.P[1].it] then for _, p in ipairs(g.P) do no[p] = true; S.byM[p.m] = nil; sil[#sil + 1] = p.m end   -- kopuk kucuk parca: geri kalani calisir
+                if ok[g.P[1].it] and #g.P * 20 < #g.P[1].it.P then for _, p in ipairs(g.P) do no[p] = true; S.byM[p.m] = nil; sil[#sil + 1] = p.m end   -- kopuk kucuk parca: geri kalani calisir
                 else bad[g.P[1].it] = true end
             end end
             if #sil > 0 then
@@ -534,6 +534,23 @@ do
             local l = {}; for _, it in ipairs(its) do if not at(it) then l[#l + 1] = it end end
             if #l == 0 or D.halt then break end
             for _, it in ipairs(l) do if D.halt then break end move({it}, it.sh) end
+        end
+        for tur = 1, 2 do
+            local sah, kar, n = {}, {}, 0
+            for _, it in ipairs(its) do for _, p in ipairs(it.P) do sah[p.pp] = it end end
+            for _, it in ipairs(its) do if not kar[it] then for _, p in ipairs(it.P) do
+                local ok, l = pcall(function() return p.pp:GetConnectedParts(true) end)
+                for _, q in ipairs(ok and l or {}) do local o = sah[q]; if o and o ~= it then kar[it] = true; kar[o] = true end end
+                if kar[it] then break end
+            end end end
+            local l, dl = {}, {}
+            for _, it in ipairs(its) do
+                local q = c.zone.CFrame:VectorToObjectSpace(it.sh); dl[#dl + 1] = {it.lo + q, it.hi + q}
+                if kar[it] then l[#l + 1] = it end
+            end
+            if #l == 0 or D.halt then break end
+            log(string.format("HAREKET | birbirine kaynamis %d parca ayriliyor (tur %d)", #l, tur))
+            for i, it in ipairs(l) do if D.halt then break end GENV.SPRB_NOTE = string.format(" %d/%d", i, #l); slots(c, {it}, dl); move({it}, it.sh) end
         end
         GENV.SPRB_NOTE = nil
         do local l = {}; for _, it in ipairs(its) do if not at(it) then l[#l + 1] = it end end if #l > 0 then dropIt(l, "arsaya alinamadi") end end
@@ -625,6 +642,38 @@ do
         if not ok then log("HAREKET HATASI (yenile): " .. tostring(e)) end
         park(h0); finish(); draw()
     end
+    -- ks: {[k] = true} blogu eksik parcalar | kur(): arsada yeniden kurar, parca listesi doner
+    D.mvEkle = function(M, ks, kur)
+        if D.mv ~= M or not M.on or not begin() then return false end
+        local h0, S, n = hand(), M.S, 0
+        local ok, e = pcall(function()
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            local d, eski = {}, {}
+            for i = #M.its, 1, -1 do local it = M.its[i]; if ks[it.k] then
+                table.remove(M.its, i); eski[it.k] = it; it.go = nil
+                for _, p in ipairs(it.P) do S.byM[p.m] = nil; if p.m.Parent then d[#d + 1] = p.m end end
+                for _, m in ipairs(it.cars or {}) do S.isCar[m] = nil; if m.Parent then d[#d + 1] = m end; for q, x in ipairs(S.cars) do if x == m then table.remove(S.cars, q) break end end end
+            end end
+            for i = #S.P, 1, -1 do if ks[S.P[i].it.k] then table.remove(S.P, i) end end
+            M.ru = true; M.byk = M.byk or {}; for k, it in pairs(eski) do M.byk[k] = it end
+            if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(S.c, d) end
+            local l = kur() or {}
+            for i, it in ipairs(l) do
+                local o = M.byk[it.k]
+                if o then for _, f in ipairs({"ms", "ev", "stg", "sh", "lo", "hi", "A", "Z"}) do o[f] = it[f] end o.cars = {}; o.rel = {}; o.u = {}; o.hz = nil; o.lc = nil; o.rt = nil; l[i] = o; it = o end
+                parcaAl(S, it); if it.k and M.ham then M.ham[it.k] = it.ms end
+            end
+            if #l == 0 then return end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            M.tam = true; local r = mvTake(M, l); M.tam = nil
+            n = r and 0 or #l
+            log(string.format("PARCA TAMIRI | oyun surerken %d parca geri geldi%s", n, r and " | " .. r or ""))
+        end)
+        M.tam = nil; GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        if not ok then log("HAREKET HATASI (ekle): " .. tostring(e)) end
+        park(h0); finish(); draw()
+        return n > 0
+    end
     D.mvPause = function()
         local M = D.mv; if not M or not M.on then return end
         M.pau = not M.pau or nil
@@ -641,6 +690,15 @@ do
         local ok, e = pcall(function()
             if not A.busy then GENV.SPRB_TOOLUP() end
             M.rest = true; task.wait(0.7)
+            do
+                local t1 = os.clock()
+                local function uzak() local n = 0; for _, it in ipairs(M.its) do if it.go then for _, x in ipairs(it.P) do if x.pp.Parent and not x.pp.Anchored and (x.pp.Position - x.cf.Position).Magnitude > 0.25 then n = n + 1 break end end end end return n end
+                waitFor(function() return uzak() == 0 end, 5)
+                if os.clock() - t1 > 0.3 then log(string.format("HAREKET | parcalarin yerine donmesi beklendi: %.1f sn, gelmeyen %d", os.clock() - t1, uzak())) end
+            end
+            local crp = {}   -- kilitlenirken ic ice parcalar birbirini itmesin: carpisma o an kapali (sadece kilit suresince)
+            for _, p in ipairs(S.P) do for _, q in ipairs(p.m.Parent and p.m:GetDescendants() or {}) do if q:IsA("BasePart") and q.CanCollide then crp[#crp + 1] = q; pcall(function() q.CanCollide = false end) end end end
+            task.wait(0.1)
             local k = false
             for _ = 1, 4 do   -- tek tek bak: anchor'i acik kalan tekrar sabitlenir
                 k = anch(S.P, true, S); task.wait(0.35)
@@ -648,6 +706,7 @@ do
                 if o == 0 then break end
                 log("HAREKET | anchor acik kalan " .. o .. " blok, tekrar")
             end
+            for _, q in ipairs(crp) do if q.Parent then pcall(function() q.CanCollide = true end) end end
             if M.hold then M.hold:Disconnect(); M.hold = nil end
             delCars(S); task.wait(0.3)
             local bad = {}
