@@ -820,13 +820,13 @@ local function materialize(job)
     end
     -- 2) ayni noktaya Servo (5. arguman false)
     ensure("BuildingTool")
-    call("BuildingTool Servo", function() return bRF:InvokeServer(SCN, haveS, zone, stageLocal, false) end)
+    call("BuildingTool Servo", function() return bRF:InvokeServer(SCN, haveS, zone, stageLocal * GENV.SPRB_SVYER(SCN, job.newSize), false) end)
     servo = waitBlockAt(SCN, stagePos, WAIT_BLOCK, carrier)
     if not servo then
         -- PLACER de ayni seyi yapiyor: Servo istegi bos donerse (~%9) istegi bir kez daha gonderir
         log("Servo gelmedi, istek tekrarlaniyor (PLACER gibi)")
         ensure("BuildingTool")
-        call("BuildingTool Servo (tekrar)", function() return bRF:InvokeServer(SCN, haveS, zone, stageLocal, false) end)
+        call("BuildingTool Servo (tekrar)", function() return bRF:InvokeServer(SCN, haveS, zone, stageLocal * GENV.SPRB_SVYER(SCN, job.newSize), false) end)
         servo = waitBlockAt(SCN, stagePos, WAIT_BLOCK, carrier)
     end
     if not servo then return fail("Servo sahnede gorunmedi") end
@@ -2354,6 +2354,7 @@ end)()
 pcall(function() if isfile and isfile("SPRB_ankor.txt") then GENV.SPRB_KBEK = math.clamp(tonumber(readfile("SPRB_ankor.txt")) or 1, 0.6, 3) end end)
 GENV.SPRB_KB = function() return GENV.SPRB_KBT or GENV.SPRB_KBEK or 1 end
 GENV.SPRB_KBYAZ = function(v) GENV.SPRB_KBEK = math.clamp(v, 0.6, 3); pcall(function() writefile("SPRB_ankor.txt", string.format("%.2f", GENV.SPRB_KBEK)) end) end
+GENV.SPRB_SVYER = function(cn, z, coff) if cn == "Servo" and z and z.Y < 1.4 then return CFrame.new(0, 0.25, 0) * (coff or CFrame.new()) end return coff or CFrame.new() end
 GENV.SPRB_IZVAR = function(pp, sv)   -- donus: izin var mi, ana parca kim, servo bagli mi
     local kok = pp.AssemblyRootPart or pp
     local l, bag = {kok, pp}, false
@@ -2455,7 +2456,7 @@ GENV.SPRB_Batch = function(jobs, P)
         for _, j in ipairs(jobs) do
             while left <= 0 and pi < #pool and nS(j) do pi = pi + 1; left = pool[pi].free end
             local p = pool[pi]
-            j.cn = p and p.name or "Servo"; j.coff = GENV.SPRB_COFF(j.cn, p and p.v)
+            j.cn = p and p.name or "Servo"; j.coff = GENV.SPRB_COFF(j.cn, p and p.v); if not j.lead then j.coff = GENV.SPRB_SVYER(j.cn, j.newSize, j.coff) end
             j._cs = (p and p.size or 4) + 2
             if nS(j) then left = left - 1; mixT[j.cn] = (mixT[j.cn] or 0) + 1 end
         end
@@ -9726,7 +9727,8 @@ end)()
         return (30 - r.yer) + r.yuk + r.yok
     end
     -- tur: "servo" (bizim yol) | "diger" (ankor acilir acilmaz hedefe, tek istek, 0.45 sn sonra kilit) | "plaka" (9 ince blok bir kalin plakaya bagli)
-    local function yol(tur)
+    local ACI = {ortada = CFrame.new(), ["0.25 ust"] = CFrame.new(0, 0.25, 0), ["yan 90"] = CFrame.Angles(math.pi / 2, 0, 0), ["yatik 90"] = CFrame.Angles(0, 0, math.pi / 2)}
+    local function yol(tur, sy)
         local c = v2Ctx(); if not c then return end
         local bRF, sRF, pRF, dRF = rfOf("BuildingTool"), rfOf("ScalingTool"), rfOf("PropertiesTool", "SetPropertieRF"), rfOf("DeleteTool")
         local ils = RepS:FindFirstChild("InputLocalScript"); local q = ils and ils:FindFirstChild("QueueBlocksRequest")
@@ -9751,10 +9753,11 @@ end)()
             waitFor(function() for _, x in ipairs(l) do if x.pp and (x.pp.Size - x.s).Magnitude > 0.05 then return false end end return true end, 3) end
         local gr, blk, plk, srv = {}, {}, {}, {}
         local hx = c.zone.Size.X / 2 + 260
-        for g = 1, tur == "plaka" and 3 or 27 do
-            local yk = CFrame.new(0, 14020 + (g - 1) * 315, 0)
+        local dg = tur == "diger"
+        for g = 1, tur == "plaka" and 3 or dg and 20 or 27 do   -- diger script: 20'ser blok, 70 stud arayla
+            local yk = CFrame.new(0, dg and 1200 + (g - 1) * 70 or 14020 + (g - 1) * 315, 0)
             local G = {ust = {}, yk = yk, hd = tur == "plaka" and CFrame.new(hx + g * 20, 160, 0) or CFrame.new(hx + ((g - 1) % 6) * 10, 160, (math.floor((g - 1) / 6) - 2) * 15)}
-            gr[g] = G; srv[g] = {cf = yk}
+            gr[g] = G; srv[g] = {cf = yk * (tur == "plaka" and CFrame.new() or ACI[sy or "0.25 ust"])}
             if tur == "plaka" then
                 plk[g] = {cf = yk, s = pl, g = G}; G.surucu = plk[g]
                 for a = -1, 1 do for b = -1, 1 do local r = CFrame.new(a * 3, pl.Y / 2 + ince.Y / 2, b * 7.6); local x = {cf = yk * r, r = r, s = ince, g = G}; blk[#blk + 1] = x; G.ust[#G.ust + 1] = x end end
@@ -9775,7 +9778,11 @@ end)()
             for _, x in ipairs({G.surucu, G.sv and {m = G.sv} or nil, unpack(G.ust)}) do if x.m then for _, p in ipairs(x.m:GetChildren()) do if p:IsA("BasePart") then pcall(function() p.CanCollide = false end) end end end end
         end
         local ac = false
+        if dg then for _, G in ipairs(gr) do if G.ok then local p = G.surucu.pp; pcall(function()   -- onun tuttugu gibi: BodyPosition + BodyGyro, CFrame sadece cekilince yazilir
+            local a = Instance.new("BodyPosition"); a.MaxForce = V(math.huge, math.huge, math.huge); a.P = 80000; a.D = 1500; a.Position = G.hedef.Position; a.Parent = p
+            local b = Instance.new("BodyGyro"); b.MaxTorque = V(math.huge, math.huge, math.huge); b.P = 12000; b.D = 400; b.CFrame = G.hedef; b.Parent = p; G.bm = {a, b} end) end end end
         local tut = RunS.Heartbeat:Connect(function() if not ac then return end
+            if dg then for _, G in ipairs(gr) do if G.ok and not G.surucu.pp.Anchored and (not G.bm or (G.surucu.pp.Position - G.hedef.Position).Magnitude > 1) then pcall(function() local p = G.surucu.pp; p.AssemblyLinearVelocity = Vector3.zero; p.CFrame = G.hedef end) end end return end
             for _, G in ipairs(gr) do if G.ok and not G.surucu.pp.Anchored then pcall(function() local p = G.surucu.pp; p.AssemblyLinearVelocity = Vector3.zero; p.AssemblyAngularVelocity = Vector3.zero; p.CFrame = G.yaz end) end end end)
         activeHold = tut; ac = true
         if tur == "diger" then for _, G in ipairs(gr) do G.yaz = G.hedef end end
@@ -9786,7 +9793,16 @@ end)()
         local function say() local n = 0; for _, G in ipairs(gr) do if G.ok then if not G.iz and GENV.SPRB_IZVAR(G.surucu.pp, G.sv) then G.iz = os.clock() - t1 end; if G.iz then n = n + 1 end end end return n end
         if tur ~= "diger" then waitFor(function() return say() >= #en end, 3); say(); task.wait(0.15); for _, G in ipairs(gr) do G.yaz = G.hedef end end
         t1 = tur == "diger" and t1 or os.clock() - (os.clock() - t1); task.wait(tur == "diger" and 0.45 or 0.6); izn = say()
-        GENV.SPRB_ANCHOR(an, true, pRF, 2); task.wait(0.3); ac = false; tut:Disconnect(); if activeHold == tut then activeHold = nil end
+        GENV.SPRB_ANCHOR(an, true, pRF, 2); task.wait(0.3)
+        local yen = 0
+        if dg then for _ = 1, 3 do   -- kilitten sonra kaymis olan: ankoru acilir, yerine yazilir, yeniden kilitlenir
+            local k = {}; for _, G in ipairs(gr) do if G.ok and G.surucu.pp.Parent and (G.surucu.pp.Position - G.hedef.Position).Magnitude > 0.01 then k[#k + 1] = {G.surucu.m, G.surucu.pp} end end
+            if #k == 0 or GENV.SPRB_HALT then break end; yen = yen + #k
+            GENV.SPRB_ANCHOR(k, false, pRF, 2); for _, e in ipairs(k) do for _, G in ipairs(gr) do if G.surucu.pp == e[2] then pcall(function() e[2].CFrame = G.hedef end) end end end
+            task.wait(0.45); GENV.SPRB_ANCHOR(k, true, pRF, 2); task.wait(0.3)
+        end end
+        for _, G in ipairs(gr) do for _, b in ipairs(G.bm or {}) do pcall(function() b:Destroy() end) end end
+        ac = false; tut:Disconnect(); if activeHold == tut then activeHold = nil end
         local d = {}; for _, x in ipairs(srv) do d[#d + 1] = x.m end; sil(d)      -- once servo, sonra plaka
         d = {}; for _, x in ipairs(plk) do d[#d + 1] = x.m end; sil(d); task.wait(0.3)
         local sn, yer, yuk, it, kay = os.clock() - t0, 0, 0, {}, 0
@@ -9795,7 +9811,7 @@ end)()
         local bk = RunS.Heartbeat:Connect(function() for _, e in ipairs(it) do if e[2].Parent and e[2].Position.Y - e[3].w.Y > 100 then e[4] = true end end end)
         GENV.SPRB_ANCHOR(it, false, pRF, 2); task.wait(1.3); bk:Disconnect(); for _, e in ipairs(it) do if e[4] then yuk = yuk + 1 end end
         sil(hepsi); GENV.SPRB_ToolCycle(); busy = false; toolsReady = false; GENV.SPRB_NOTE = nil; task.wait(0.6)
-        sat(string.format("TASIMA YOLU %-6s | ince blok %d, bagli %d | izin gorunen %d/%d | ekranda yerinde %d (en cok sapma %.2f) | SUNUCUDA GITMEMIS %d | %.1f sn", tur, #blk, yap, izn, #en, yer, kay, yuk, sn))
+        sat(string.format("TASIMA YOLU %-14s | ince blok %d, bagli %d | izin gorunen %d/%d | ekranda yerinde %d (en cok sapma %.2f) | SUNUCUDA GITMEMIS %d | %.1f sn%s", tur == "servo" and "servo " .. (sy or "0.25 ust") or tur, #blk, yap, izn, #en, yer, kay, yuk, sn, dg and " | yeniden kilitlenen " .. yen or ""))
         return yuk + (#blk - yer), yuk
     end
     GENV.SPRB_YOLDENE = yol
@@ -9822,9 +9838,9 @@ end)()
                 end
             end
             GENV.SPRB_KBT = nil
-            for _, a in ipairs({"servo", "plaka", "diger"}) do if GENV.SPRB_HALT then break end
-                local o2, e2 = pcall(yol, a)
-                if not o2 then stopHoldAll(); busy = false; toolsReady = false; GENV.SPRB_STAGECLEAN(); sat("TASIMA YOLU " .. a .. " HATA: " .. tostring(e2)) end
+            for _, x in ipairs({{"servo", "ortada"}, {"servo", "0.25 ust"}, {"servo", "yan 90"}, {"servo", "yatik 90"}, {"plaka"}, {"diger"}}) do if GENV.SPRB_HALT then break end
+                local a = x[1]; local o2, e2 = pcall(yol, a, x[2])
+                if not o2 then stopHoldAll(); GENV.SPRB_STAGECLEAN(); busy = false; toolsReady = false; sat("TASIMA YOLU " .. a .. " HATA: " .. tostring(e2)) end
             end
             if not GENV.SPRB_HALT then
                 local r, d, sn = dene("ARSA ICI", l3, true)
