@@ -1192,7 +1192,7 @@ local function worker()
     end
     task.spawn(function()
         local turNo = 0
-        while #queue > 0 do
+        while #queue > 0 or (GENV.SPRB_YOKLA and not GENV.SPRB_HALT and GENV.SPRB_YOKLA()) do
             if GENV.SPRB_SURLK and not GENV.SPRB_HALT then   -- YAPIYI SUR kontrol aliyor (1-2 sn)
                 GENV.SPRB_ETA.wait(true); GENV.SPRB_WIDLE = true
                 while GENV.SPRB_SURLK and not GENV.SPRB_HALT do task.wait(0.03) end
@@ -2529,9 +2529,18 @@ GENV.SPRB_Batch = function(jobs, P)
             if ara >= 15 then
                 genis = ara; layers, ly = {}, {}
                 local y = Y0
+                local iz, k, on = {}, 0, nil
+                if ara >= 299 then
+                    for i, u in ipairs(units) do
+                        local h = u[1]._gy
+                        if on then k = k + math.max(1, math.ceil(((on + h) / 2 + 290) / 315)) end
+                        iz[i] = math.floor(Y0 + 20 + k * 315 + 0.5); on = h
+                    end
+                    if iz[#units] + units[#units][1]._gy / 2 > tav then iz = {} end
+                end
                 for i, u in ipairs(units) do
                     local j = u[1]
-                    y = y + j._gy / 2; j._sx, j._sz, j._ly = 0, 0, i; ly[i] = math.floor(y + 0.5); layers[i] = {h = j._gy}
+                    y = y + j._gy / 2; j._sx, j._sz, j._ly = 0, 0, i; ly[i] = iz[i] or math.floor(y + 0.5); layers[i] = {h = j._gy}
                     y = y + j._gy / 2 + ara
                 end
                 log(string.format("  GENIS BEKLEME | %d blok, aralari %.0f stud, Y %d..%d", #units, ara, ly[1], ly[#units]))
@@ -2997,7 +3006,7 @@ GENV.SPRB_Batch = function(jobs, P)
                     if m and sah[m] ~= j then yap = yap + 1; local v = false; for _, x in ipairs(kop) do if x == j then v = true end end; if not v then kop[#kop + 1] = j end break end
                 end
             end
-            do local n = 0; for m in pairs(hay) do n = n + 1; sil[#sil + 1] = m end; if n > 0 then log(string.format("  HAYALET BLOK | %d blok ekranda yerinde ama sunucuda bekleme yerinde kalmis: silindi, yapi bitince yeniden konur", n)) end end
+            do local n = 0; for m in pairs(hay) do n = n + 1; if not (GENV.SPRB_SCF and GENV.SPRB_SCF[m]) then sil[#sil + 1] = m end end; if n > 0 then log(string.format("  HAYALET BLOK | %d blok ekranda yerinde ama sunucuda bekleme yerinde kalmis: silinip yeniden tasinacak", n)); if GENV.SPRB_HAYSIL then task.spawn(GENV.SPRB_HAYSIL, hay) end end end
             for _, j in ipairs(kop) do gec_[j] = true; j._gec = (j._gec or 0) + 1; if j.servo.Parent then sil[#sil + 1] = j.servo end for _, m in ipairs(j.ex or {}) do sil[#sil + 1] = m end end
             if #sil > 0 then ensure("DeleteTool"); for _, m in ipairs(sil) do task.spawn(function() pcall(function() dRF:InvokeServer(m) end) end) end end   -- yere dusup kalmasin
             log(string.format("  SERVO KONTROL | %d blok | servosu yapismayan %d, baska bloga yapismis %d (sonraki tura kalir) | ortadaki 2. servo: %d/%d yapisti (yapismayan silindi)", #live, #kop - yap, yap, ekT - ekS, ekT))
@@ -3318,6 +3327,7 @@ GENV.SPRB_Batch = function(jobs, P)
         if j.pp and j.pp.Anchored and d < 1.5 then
             j.a2 = a2; j.set = "TOPLU"; oks[#oks + 1] = j
             pcall(track, j.carrier, j.pp, j.worldCF, j)
+            if j._scf and not j.existing and (j._scf.Position - j.worldCF.Position).Magnitude > 60 then local t = GENV.SPRB_SCF or setmetatable({}, {__mode = "k"}); GENV.SPRB_SCF = t; t[j.carrier] = {j._scf.Position, j} end   -- bekleme yeri hatirlanir: bitince yoklanir
         else
             if j.lead then j._nog = true end   -- grupla gitmedi: sonraki sefer kendi tasiyicisiyla
             bad(j, string.format("hedefte degil (sapma %.1f, anchor %s)", d, tostring(j.pp and j.pp.Anchored)))
@@ -7376,6 +7386,93 @@ end)()
         for i, m in pairs(v.c) do if m.Parent and m:FindFirstChild("PPart") then l[#l + 1] = m else v.c[i] = nil end end
         if #l == 0 and not (v.jobs and next(v.jobs)) then K.live[y.ad] = nil end
         return l, #l
+    end
+-- Bitince: bloklarin bekledigi yerlere kisa sureli Servo konur. Servo, ekranda coktan gitmis bir bloga yapisirsa o blok SUNUCUDA hala oradadir:
+-- silinir ve yeniden tasinir. Donus: kuyruga is eklendi mi
+GENV.SPRB_HAYSIL = function(hay)   -- hayalet bloklari siler, islerini yeniden kuyruga koyar
+        local ekl, c = 0, v2Ctx(); if not c then return 0 end
+        local T = GENV.SPRB_SCF or {}
+        local h2 = {}; for m in pairs(hay) do local x = type(hay[m]) == "table" and hay[m] or T[m]; if x then h2[m] = x; T[m] = nil end end; hay = h2
+        local d = {}
+        for m, x in pairs(hay) do
+            local j = x[2]; d[#d + 1] = m
+            local z = j.pp and j.pp.Size or Vector3.zero
+            if #d <= 12 then log(string.format("  HAYALET %s %.1f/%.1f/%.1f | izin %s | beklenen %s | %d. kez", m.Name, z.X, z.Y, z.Z, j._oz and "goruldu" or "gorulmedi", j._sup and "uzun" or "normal", (j._hy or 0) + 1)) end
+        end
+        ensure("DeleteTool"); GENV.SPRB_V2.delete(c, d)
+        waitFor(function() for _, m in ipairs(d) do if m.Parent then return false end end return true end, 5)
+        for m, x in pairs(hay) do local j = x[2]
+            j._hy = (j._hy or 0) + 1
+            if not m.Parent and j._hy <= 5 then
+                if GENV.SPRB_YENIIS then pcall(GENV.SPRB_YENIIS, j, m) end
+                if j._recSt then j._recSt.done = math.max(0, j._recSt.done - 1); j._recSt.said = nil end
+                j.carrier = nil; j.servo = nil; j.pp = nil; j.ex = nil; j._ud = nil; j._svs = nil; j._kl = nil; j._ph = nil; j._scf = nil; j._bt = nil; j._gec = nil
+                queue[#queue + 1] = j; ekl = ekl + 1
+            end
+        end
+        return ekl
+    end
+    GENV.SPRB_YOKLA = function()
+    local T = GENV.SPRB_SCF; if not T or not next(T) then return false end
+    local ekl = 0
+    local ok, e = pcall(function()
+        local c = v2Ctx(); if not c then return end
+        local yer, say, nb = {}, 0, 0
+        for m, x in pairs(T) do
+            local pp = m.Parent and m:FindFirstChild("PPart")
+            if pp and (pp.Position - x[1]).Magnitude > 60 then
+                nb = nb + 1; local q = x[1]; local k = math.floor(q.X + 0.5) .. "," .. math.floor(q.Y + 0.5) .. "," .. math.floor(q.Z + 0.5)
+                if not yer[k] then yer[k] = {p = q}; say = say + 1 end
+            else T[m] = nil end
+        end
+        if say == 0 then return end
+        local bRF, t0 = rfOf("BuildingTool"), os.clock()
+        local l = {}; for _, y in pairs(yer) do l[#l + 1] = y end
+        table.sort(l, function(a, b) return a.p.Y < b.p.Y end)
+        GENV.SPRB_NOTE = GENV.SPRB_L(" kontrol...", " checking...", " revisando...")
+        local hay, nh, bak = {}, 0, 0
+        for tur = 1, 2 do
+            local i = 1
+            while i <= #l and not GENV.SPRB_HALT and hum() and hum().Health > 0 do
+                local bos = 0; waitFor(function() bos = math.min(300, (GENV.SPRB_ServoFree())); return bos >= math.min(300, #l) end, tur == 1 and 3 or 1); if bos < 1 then break end
+                local P, once = {}, c.snap()
+                while i <= #l and #P < bos do if not l[i].ok then P[#P + 1] = l[i] end i = i + 1 end
+                if #P == 0 then break end
+                ensure("BuildingTool"); bRF = rfOf("BuildingTool") or bRF
+                local n = 0
+                for q, y in ipairs(P) do task.spawn(function() pcall(function() bRF:InvokeServer("Servo", ownedOf("Servo"), c.zone, c.zone.CFrame:ToObjectSpace(CFrame.new(y.p)), true) end); n = n + 1 end); if q % 50 == 0 then task.wait() end end
+                waitFor(function() return n >= #P and #c.newOf("Servo", once) >= #P end, 2.5)
+                task.wait(0.35)   -- eklemler ekrana gelsin
+                local yeni = c.newOf("Servo", once)
+                for _, sv in ipairs(yeni) do local sp = sv:FindFirstChild("PPart"); if sp then
+                    for _, y in ipairs(P) do if not y.ok and (y.p - sp.Position).Magnitude < 1 then y.ok = true; bak = bak + 1 break end end
+                    local okC, cl = pcall(function() return sp:GetConnectedParts(true) end)
+                    for _, q in ipairs(okC and cl or {}) do
+                        local m = q; while m and m.Parent ~= c.myBlocks do m = m.Parent end
+                        if m and m ~= sv and T[m] and not hay[m] then local pp = m:FindFirstChild("PPart"); if pp and (pp.Position - sp.Position).Magnitude > 60 then hay[m] = T[m]; nh = nh + 1 end end
+                    end
+                end end
+                if #yeni > 0 then ensure("DeleteTool"); local dRF = rfOf("DeleteTool"); for _, m in ipairs(yeni) do task.spawn(function() pcall(function() dRF:InvokeServer(m) end) end) end; waitFor(function() for _, m in ipairs(yeni) do if m.Parent then return false end end return true end, 2); local kl = {}; for _, m in ipairs(yeni) do if m.Parent then kl[#kl + 1] = m end end; if #kl > 0 then GENV.SPRB_V2.delete(c, kl) end end
+            end
+            if bak >= #l then break end
+        end
+        if GENV.SPRB_HALT then return end
+        local ad = {}; for m in pairs(hay) do ad[m.Name] = (ad[m.Name] or 0) + 1 end
+        local a2 = {}; for k, v in pairs(ad) do a2[#a2 + 1] = v .. " " .. k end
+        log(string.format("HAYALET YOKLAMASI | %d blok, %d bekleme yeri, bakilan %d | ekranda yerinde ama sunucuda gitmemis: %d%s | %.1f sn", nb, #l, bak, nh, nh > 0 and " (" .. table.concat(a2, ", ") .. ") -> yeniden tasiniyor" or "", os.clock() - t0))
+        GENV.SPRB_HAYT = (GENV.SPRB_HAYT or 0) + nh
+        for m in pairs(T) do T[m] = nil end
+        if nh == 0 then return end
+        ekl = GENV.SPRB_HAYSIL(hay)
+        if ekl > 0 then notify(ekl .. GENV.SPRB_L(" blok sadece sende g\u{00F6}r\u{00FC}n\u{00FC}yordu, yeniden ta\u{015F}\u{0131}yorum", " blocks were visible only to you, moving them again", " bloques solo los ve\u{00ED}as t\u{00FA}, movi\u{00E9}ndolos de nuevo")) end
+    end)
+    GENV.SPRB_NOTE = nil
+    if not ok then log("HAYALET YOKLAMASI HATA: " .. tostring(e)); GENV.SPRB_SCF = nil end
+    return ekl > 0
+end
+    GENV.SPRB_YENIIS = function(j, m)   -- hayalet blok yeniden tasinacak: yapidaki yeri ayni is ile dolar
+        local a = m:GetAttribute("SPRBYapi")
+        for ad, v in pairs(K.live) do for i, x in pairs(v.c or {}) do if x == m then v.c[i] = nil; v.jobs = v.jobs or {}; v.jobs[i] = j return end end end
     end
     local function building(y) local v = K.live[y.ad]; return v and v.st and not v.st.said and GENV.SPRB_RECST == v.st and (busy or #queue > 0) end
     -- surus yapilari secili bloktan kurulur; map'ler kendi malzemesiyle
