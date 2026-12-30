@@ -1181,6 +1181,7 @@ local function worker()
     GENV.SPRB_SERVOSTOP = nil
     GENV.SPRB_REQTRY = nil
     GENV.SPRB_HALT = nil
+    GENV.SPRB_V2BIT = {}
     GENV.SPRB_V2SKIP = {}   -- bu calismada v2 denenip olmayan esyalar (tekrar denenmez)
     GENV.SPRB_ZEROT = nil
     GENV.SPRB_NOTE = nil
@@ -4067,11 +4068,12 @@ end
         return order, flat
     end
     -- cogaltma: her tur elde bos olanin yarisi kadar; 4 tur ust uste kopya artmazsa durur
-    V.dup = function(c, nm, flat, av)
+    V.dup = function(c, nm, flat, av, res)
         V.mir = true
         local pre = {}
         for _, m in ipairs(c.outsideCopies(nm)) do pre[m] = true end
         local N = math.max(1, math.floor(av / 2))
+        if res then N = V.tam ~= false and res or math.max(1, math.floor(res / 2)) end
         local idx, zero, round, t0 = 1, 0, 0, os.clock()
         E.v2 = {stage = "dup", k = 0, n = #flat, t0 = t0, more = V.more}
         while idx <= #flat and zero < 4 and not stop() do
@@ -4117,6 +4119,15 @@ end
                 V.delete(c, del)
             end
             c.toolSwitch()
+            if res and round == 1 and #origs > 0 and V.tam == nil and not stop() then
+                V.tam = got >= have0 + #origs
+                log(string.format("INF v2 | ilk tur: %d esyadan %d kopya cikti -> %s", #origs, got - have0, V.tam and "elde kalanin hepsi kullanilacak" or "elde kalanin yarisi kullanilacak"))
+                if not V.tam then
+                    V.delete(c, V.outNew(c, nm, pre)); got = have0; cnt = 0
+                    if res < 2 then break end
+                    N = math.max(1, math.floor(res / 2)); zero = -1
+                end
+            end
             if got > have0 then zero = 0; idx = idx + cnt else zero = zero + 1 end
             E.v2.k = math.min(#flat, got)
         end
@@ -4303,6 +4314,16 @@ GENV.SPRB_V2First = function(q)
         if not j.existing and not j.newSize and not j._nov2 and j.name ~= "Servo" and not isRegularBlock(j.name) and not skip[j.name] and insidePlot(j.zone, j.worldCF.Position) then need[j.name] = (need[j.name] or 0) + 1 end
     end
     local BG = GENV.SPRB_BOXGEN
+    for nm in pairs(GENV.SPRB_V2BIT or {}) do   -- kopyalar yerlesti, elde bos kalmadi: kalan is hic konamaz, bosuna donmesin
+        if GENV.SPRB_HALT then return end
+        local n = 0; for _, j in ipairs(q) do if j.name == nm and not j.existing then n = n + 1 end end
+        if n > 0 and not (BG and BG.name == nm) and (GENV.SPRB_InvEnsure({[nm] = 1})[nm] or 0) < 1 then
+            for i = #q, 1, -1 do local j = q[i]; if j.name == nm and not j.existing then if j.ghost then pcall(function() j.ghost:Destroy() end) end table.remove(q, i) end end
+            log(string.format("INF v2 | %s: %d tanesi konamadi, elde bos esya yok -> beklenmiyor", nm, n))
+            notify(string.format(GENV.SPRB_L("%s: %d tanesi konamad\u{0131}, elde bo\u{015F} e\u{015F}ya yok", "%s: %d not placed, no free item left", "%s: %d sin colocar, no quedan libres"), nm, n))
+            need[nm] = nil
+        end
+    end
     for nm, k in pairs(need) do
         if GENV.SPRB_HALT or infStop then return end
         local av = GENV.SPRB_Avail(nm)
@@ -4314,6 +4335,7 @@ GENV.SPRB_V2First = function(q)
             local c = v2Ctx()
             if av < 1 or not c then
                 skip[nm] = true
+                if GENV.SPRB_V2BIT then GENV.SPRB_V2BIT[nm] = true end
                 log(string.format("INF v2 ATLANDI | %s: elde bos %d (sahip %d, kullanimda %s) | elde en az 1 bos olmali%s", nm, av, ownedOf(nm), tostring(UsedOf(nm)), c and "" or " | arsa yok"))
                 notify(string.format(GENV.SPRB_L("INF v2: %s elde bo\u{015F} yok (\u{015F}imdi %s)", "INF v2: no free %s (now %s)", "INF v2: sin %s libres (ahora %s)"), nm, tostring(av)))
             elseif want > 0 then
@@ -4328,56 +4350,90 @@ GENV.SPRB_V2First = function(q)
                     if #jobs >= want then break end
                     if j.name == nm and insidePlot(j.zone, j.worldCF.Position) and not j.existing and not j.newSize and not j._nov2 then jobs[#jobs + 1] = j end
                 end
+                -- envanterdekileri koyar; donus: konan isler
+                local nEnv = 0
+                local function koy(n, son)
+                    n = math.min(n, C.sl and GENV.SPRB_Avail(nm) or math.min(GENV.SPRB_Avail(nm), (GENV.SPRB_ServoFree())))
+                    local own, isT, okL = {}, {}, {}
+                    for _, j in ipairs(jobs) do isT[j] = true end
+                    for _, j in ipairs(q) do
+                        if #own >= n then break end
+                        if not isT[j] and j.name == nm and insidePlot(j.zone, j.worldCF.Position) and not j.existing and not j.newSize and not j._nov2 then own[#own + 1] = j end
+                    end
+                    if #own == 0 then return okL end
+                    GENV.SPRB_NOTE = string.format(GENV.SPRB_L(" INF v2: envanterden %d konuyor", " INF v2: placing %d from inventory", " INF v2: colocando %d del inventario"), #own)
+                    local fin = false
+                    local th = task.spawn(function()
+                        local okB, a = pcall(GENV.SPRB_Batch, own)
+                        if okB then okL = a or {} else log("INF v2 | eldekileri koyma HATA: " .. tostring(a)) end
+                        fin = true
+                    end)
+                    GENV.SPRB_CURTH = th
+                    local tb = os.clock()
+                    while not fin and not GENV.SPRB_HALT and os.clock() - tb < 30 + 3 * #own do task.wait(0.1) end
+                    GENV.SPRB_CURTH = nil
+                    if not fin then pcall(task.cancel, th); stopHoldAll() end
+                    if GENV.SPRB_HALT or infStop then return okL end
+                    local done = {}
+                    for _, j in ipairs(okL) do
+                        done[j] = true; doneCount = doneCount + 1; nEnv = nEnv + 1; if GENV.SPRB_UADD then GENV.SPRB_UADD(j) end
+                        if j._recSt then j._recSt.done = j._recSt.done + 1 end
+                        if j.ghost then pcall(function() j.ghost:Destroy() end) end
+                    end
+                    for i = #q, 1, -1 do if done[q[i]] then table.remove(q, i) end end
+                    for _, j in ipairs(own) do if not done[j] then j._nov2 = son or nil; j.carrier = nil; j.servo = nil; j.bad = nil end end
+                    GENV.SPRB_NOTE = nil
+                    return okL
+                end
+                local once, res = nil, nil
+                if not more and not cycOn and k - want >= 2 and (V.tam ~= false or av >= 4) and GENV.SPRB_ServoFree then   -- ONCE ENVANTER: yarisi hemen konur, yarisi cogaltmaya kalir
+                    once = koy(math.floor(av / 2), false)
+                    if GENV.SPRB_HALT or infStop then E.wait(false) return end
+                    if #once > 0 then res = av - #once; waitFor(function() return GENV.SPRB_Avail(nm) <= res end, 0.6) else once = nil end
+                    log(string.format("INF v2 | %s: once envanterden %d kondu, cogaltma icin %d elde kaldi", nm, once and #once or 0, av - (once and #once or 0)))
+                end
                 infActive = true
                 local slabs, flat = V.plan(c, nm, jobs, C.gr, true)
                 local okD, copies = pcall(V.cyc, c, nm, flat)
                 if okD and copies == nil and av >= 2 and not (GENV.SPRB_HALT or infStop) then   -- disari cikarilamiyor: eski aynalama
-                    if GENV.SPRB_Avail(nm) < 2 then av = GENV.SPRB_InvEnsure({[nm] = 1})[nm] or 0 end
+                    if not once and GENV.SPRB_Avail(nm) < 2 then av = GENV.SPRB_InvEnsure({[nm] = 1})[nm] or 0 end
                     want = more and k or (k - av)
                     while #jobs > want do table.remove(jobs) end
                     slabs, flat = V.plan(c, nm, jobs, C.gr)
-                    okD, copies = pcall(V.dup, c, nm, flat, av)
+                    okD, copies = pcall(V.dup, c, nm, flat, av, res)
                 end
                 copies = copies or {}
                 infActive = false
                 if not okD then log("INF v2 HATA: " .. tostring(copies)); copies = {} end
                 E.v2 = nil
                 if GENV.SPRB_HALT or infStop then E.wait(false) return end
-                -- once eldekiler konur (otobuild FAZ 2 sirasi): kopyalar yerlesince 'kullanimda' sayisi dolabilir
-                if not more and av >= 1 and GENV.SPRB_ServoFree then
-                    local nOwn = math.min(k - want, C.sl and GENV.SPRB_Avail(nm) or math.min(GENV.SPRB_Avail(nm), (GENV.SPRB_ServoFree())))
-                    local own, isT = {}, {}
-                    for _, j in ipairs(jobs) do isT[j] = true end
-                    for _, j in ipairs(q) do
-                        if #own >= nOwn then break end
-                        if not isT[j] and j.name == nm and insidePlot(j.zone, j.worldCF.Position) and not j.existing and not j.newSize and not j._nov2 then own[#own + 1] = j end
+                if once and #copies == 0 then   -- elde kalanla cogalmiyor: bastan konanlar geri alinir, butun envanterle cogaltilir
+                    log(string.format("INF v2 | %s: elde kalanla kopya cikmadi -> konan %d geri alindi, once cogaltilacak", nm, #once))
+                    local d = {}
+                    for _, j in ipairs(once) do
+                        local m = j.carrier; if m then trackedBy[m] = nil; d[#d + 1] = m end
+                        doneCount = doneCount - 1; nEnv = nEnv - 1; if j._recSt then j._recSt.done = j._recSt.done - 1 end
+                        j.carrier = nil; j.servo = nil; j.bad = nil; j.pp = nil; j.ghost = nil; table.insert(q, 1, j)
                     end
-                    if #own > 0 then
-                        GENV.SPRB_NOTE = string.format(GENV.SPRB_L(" INF v2: eldeki %d konuyor", " INF v2: placing the %d you own", " INF v2: colocando los %d que tienes"), #own)
-                        local fin, okL = false, {}
-                        local th = task.spawn(function()
-                            local okB, a = pcall(GENV.SPRB_Batch, own)
-                            if okB then okL = a or {} else log("INF v2 | eldekileri koyma HATA: " .. tostring(a)) end
-                            fin = true
-                        end)
-                        GENV.SPRB_CURTH = th
-                        local tb = os.clock()
-                        while not fin and not GENV.SPRB_HALT and os.clock() - tb < 30 + 3 * #own do task.wait(0.1) end
-                        GENV.SPRB_CURTH = nil
-                        if not fin then pcall(task.cancel, th); stopHoldAll() end
+                    V.delete(c, d); waitFor(function() return GENV.SPRB_Avail(nm) >= av end, 1.5)
+                    infActive = true
+                    local ok2, c2 = pcall(V.dup, c, nm, flat, av)
+                    infActive = false; E.v2 = nil
+                    if ok2 then copies = c2 or {} else log("INF v2 HATA: " .. tostring(c2)) end
+                    if GENV.SPRB_HALT or infStop then E.wait(false) return end
+                end
+                -- elde kalan envanter: kopyalar yerlesmeden once konur (kopyalar arsaya girince 'kullanimda' sayisi dolar)
+                if not more and av >= 1 and GENV.SPRB_ServoFree then
+                    local kal = k - want - nEnv
+                    if kal > 0 then
+                        if not waitFor(function() return GENV.SPRB_Avail(nm) >= kal end, 1.5) then GENV.SPRB_ToolCycle(); waitFor(function() return GENV.SPRB_Avail(nm) >= kal end, 0.7) end
+                        koy(kal, true)
                         if GENV.SPRB_HALT or infStop then E.wait(false) return end
-                        local done = {}
-                        for _, j in ipairs(okL) do
-                            done[j] = true; doneCount = doneCount + 1; if GENV.SPRB_UADD then GENV.SPRB_UADD(j) end
-                            if j._recSt then j._recSt.done = j._recSt.done + 1 end
-                            if j.ghost then pcall(function() j.ghost:Destroy() end) end
-                        end
-                        for i = #q, 1, -1 do if done[q[i]] then table.remove(q, i) end end
-                        for _, j in ipairs(own) do if not done[j] then j._nov2 = true; j.carrier = nil; j.servo = nil; j.bad = nil end end
                     end
                 end
                 if #copies == 0 then
                     skip[nm] = true
+                    if GENV.SPRB_V2BIT then GENV.SPRB_V2BIT[nm] = true end
                     log(string.format("INF v2 | %s: kopya cikmadi -> normal koymaya gecildi", nm))
                 else
                     local t0 = os.clock()
@@ -4418,8 +4474,10 @@ GENV.SPRB_V2First = function(q)
                     if okN == 0 then skip[nm] = true end   -- hic oturmadi: bu calismada bir daha deneme; eksik kaldiysa sonraki dongude tamamlanir
                     local rs = GENV.SPRB_RECST
                     if C.cc and GENV.SPRB_CCOnAll and (not rs or rs.said) then pcall(GENV.SPRB_CCOnAll, "INF v2 yerlesti") end
+                    if okN > 0 and GENV.SPRB_V2BIT then GENV.SPRB_V2BIT[nm] = true end
+                    log(string.format("INF v2 | %s: envanter %d + kopya %d", nm, nEnv, okN))
                     log(string.format("INF v2 BITTI | %s: istenen %d, kopya %d, tasinan %d, YERINDE %d, tutmayan %d | %.1f sn | sahip %d, kullanimda %s", nm, want, #copies, sent, okN, sent - okN, os.clock() - t0, ownedOf(nm), tostring(UsedOf(nm))))
-                    notify(string.format("INF v2 %s: %d/%d", nm, okN, want))
+                    notify(string.format(GENV.SPRB_L("INF v2 %s: envanter %d + kopya %d", "INF v2 %s: inventory %d + copies %d", "INF v2 %s: inventario %d + copias %d"), nm, nEnv, okN))
                 end
                 GENV.SPRB_NOTE = nil; E.v2 = nil; E.wait(false)
                 equipAllTools(); toolsReady = false
