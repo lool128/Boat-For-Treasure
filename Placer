@@ -7395,7 +7395,21 @@ end)()
             end
             for k in ipairs(y.har) do if not var[k] then local it = K.parca(y, v, k); if #it.ms > 0 then its[#its + 1] = it end end end
             local S0 = v.S; v.S = nil; v.its = nil; v.its2 = nil
-            SR.mvStart(y.ad, y.baslik, its, {oyun = y.oyun, W = y.oyun and v.base * CFrame.new(-y.org), S = S0, c = v.c})
+            local ks = {}; for _, it in ipairs(its) do if it.stg then ks[it.k] = true end end   -- sadece bu kurulumda arsada kurulanlar
+            local function tamir(tur)
+                if y.tip ~= "disari" or not gui.Parent or GENV.SPRB_HALT or K.live[y.ad] ~= v then return nil end
+                local var, yok, n = {}, {}, 0
+                for i, b in ipairs(y.blocks) do if b.k and v.c[i] and v.c[i].Parent then var[b.k] = true end end
+                for k in pairs(ks) do if not var[k] then yok[#yok + 1] = tostring(k); n = n + 1 end end
+                if n == 0 then return nil end
+                log(string.format("PARCA TAMIRI | %s | tur %d | silinen %d hareketli parca yeniden kuruluyor: %s", y.baslik, tur, n, table.concat(yok, ",", 1, math.min(n, 20))))
+                notify(n .. L(" hareketli par\u{00E7}a tutmad\u{0131}, yeniden kuruyorum", " moving parts failed, rebuilding them", " partes fallaron, rehaci\u{00E9}ndolas"))
+                local l = {}
+                for _, g in ipairs({false, true}) do local ok, r = pcall(K.sahne, y, v.base, g, tur)
+                    if not ok then log("PARCA TAMIRI HATA: " .. tostring(r)) elseif type(r) == "table" then for _, it in ipairs(r) do if type(it) == "table" and it.ms then l[#l + 1] = it end end end end
+                return l
+            end
+            SR.mvStart(y.ad, y.baslik, its, {oyun = y.oyun, W = y.oyun and v.base * CFrame.new(-y.org), S = S0, c = v.c, tamir = tamir})
         end)
         if not okm then log("HAREKET HATASI: " .. tostring(em)) end
         K.hm = nil; if K.state then K.state() end
@@ -7414,6 +7428,55 @@ end)()
         waitFor(function() for _, m in ipairs(c) do if m.Parent and m.PPart.CanCollide then return false end end return true end, 4)
         local k = 0; for _, m in ipairs(c) do if m.Parent and not m.PPart.CanCollide then k = k + 1 end end
         log(string.format("HAZIR YAPI | %s | icinden gecilen %d/%d, gorunmez istegi %d", y.baslik, k, #c, #t))
+    end
+    -- servoyla tasinirken bozulanlar (duran bloklar): kaymis, sabit degil, boyu tutmayan. sil = true: silinir, eksik sayilir (cagiran yeniden koyar)
+    K.bozuk = function(y, sil)
+        local v = K.live[y.ad]; if not (v and v.base and y.rel) then return 0, 0 end
+        local l, ka, se, bo, ek, top = {}, 0, 0, 0, 0, 0
+        for i, b in ipairs(y.blocks) do if not b.k and b.n ~= "Portal" then
+            top = top + 1
+            local m = v.c[i]; local pp = m and m.Parent and m:FindFirstChild("PPart")
+            if not pp then ek = ek + 1
+            else
+                local w, z = v.base * y.rel[i], nil
+                if (pp.Position - w.Position).Magnitude > 0.6 or pp.CFrame.UpVector:Dot(w.UpVector) < 0.98 or pp.CFrame.LookVector:Dot(w.LookVector) < 0.98 then ka = ka + 1; z = true
+                elseif not pp.Anchored then se = se + 1; z = true
+                elseif isRegularBlock(b.n) and (pp.Size - Vector3.new(b.s[1], b.s[2], b.s[3])).Magnitude > 0.1 then bo = bo + 1; z = true end
+                if z then l[#l + 1] = {i, m} end
+            end
+        end end
+        if #l + ek == 0 then return 0, 0 end
+        if (#l + ek) > top * 0.4 then if sil then log(string.format("TASIMA TAMIRI | %s | %d/%d blok farkli: cok fazla, dokunulmadi", y.baslik, #l + ek, top)) end return 0, 0 end
+        if sil then
+            log(string.format("TASIMA TAMIRI | %s | kaymis %d, sabit olmayan %d, boyu tutmayan %d, olmayan %d -> yeniden konuyor", y.baslik, ka, se, bo, ek))
+            for n, e in ipairs(l) do if n > 15 then break end
+                local b, pp, w = y.blocks[e[1]], e[2]:FindFirstChild("PPart"), v.base * y.rel[e[1]]
+                if pp then log(string.format("  #%d %s %.1f/%.1f/%.1f | sapma %.1f | sabit %s | boy %.1f/%.1f/%.1f", e[1], b.n, b.s[1], b.s[2], b.s[3], (pp.Position - w.Position).Magnitude, tostring(pp.Anchored), pp.Size.X, pp.Size.Y, pp.Size.Z)) end
+            end
+            if #l > 0 then
+                local d = {}; for _, e in ipairs(l) do d[#d + 1] = e[2] end
+                local c = v2Ctx(); GENV.SPRB_TOOLUP(); ensure("DeleteTool"); if c then GENV.SPRB_V2.delete(c, d) end
+                waitFor(function() for _, m in ipairs(d) do if m.Parent then return false end end return true end, 6)
+                for _, e in ipairs(l) do if not e[2].Parent then v.c[e[1]] = nil; if v.jobs then v.jobs[e[1]] = nil end end end
+            end
+        end
+        return #l, ek
+    end
+    K.gecKontrol = function(y, v)   -- bittikten sonra dusen olursa: 4 ve 10 sn sonra bir daha bakilir
+        local st = v.st
+        for _, s in ipairs({4, 6}) do
+            task.wait(s)
+            if not gui.Parent or K.live[y.ad] ~= v or v.st ~= st or busy or #queue > 0 or K.on or GENV.SPRB_HALT or (v.gk or 0) >= 3 then return end
+            aliveOf(y); local a, b = K.bozuk(y)
+            if a + b > 0 then
+                v.gk = (v.gk or 0) + 1; K.bozuk(y, true)
+                if K.live[y.ad] ~= v or busy or #queue > 0 then return end
+                local o, k = {}, 0
+                for i, e in ipairs(y.blocks) do if not e.k and e.n ~= "Portal" and not (v.c[i] and v.c[i].Parent) then o[i] = true; k = k + 1 end end
+                if k > 0 then v.st = nil; notify(k .. L(" blok yerinden oynam\u{0131}\u{015F}, d\u{00FC}zeltiyorum", " blocks moved, fixing them", " bloques movidos, arregl\u{00E1}ndolos")); K.kuyruk(y, v.base, o, nil, true) end
+                return
+            end
+        end
     end
     K.after = function(y)
         local v = K.live[y.ad]; local st = v and v.st
@@ -7437,6 +7500,7 @@ end)()
         end
         if y.har and (v.S or v.its2) and n < #y.blocks and not GENV.SPRB_HALT then K.mk = y.ad; pcall(K.sahne, y, v.base, true); K.mk = nil; _, n = aliveOf(y) end   -- portalli parcalar
         do local a, b = 0, 0; for i, e in ipairs(y.blocks) do if e.n == "Portal" then b = b + 1; local m = K.live[y.ad] and K.live[y.ad].c[i]; if m and m.Parent then a = a + 1 end end end; if b > 0 then log(string.format("HAZIR YAPI | %s | portal %d/%d", y.baslik, a, b)) end end
+        if n > 0 and y.tip == "disari" and not GENV.SPRB_HALT and (((K.live[y.ad] or v).tm or {n = 0}).n) < 3 and K.bozuk(y) > 0 then K.bozuk(y, true); _, n = aliveOf(y) end
         if n > 0 and n < #y.blocks and y.tip == "disari" and not GENV.SPRB_HALT then   -- eksik kalanlari kendisi tamamlar (en cok 3 tur)
             v = K.live[y.ad] or v
             local o, k, tur = {}, 0, {}
@@ -7455,6 +7519,7 @@ end)()
         if n < #y.blocks then log(string.format("HAZIR YAPI | %s | %d blok eksik", y.baslik, #y.blocks - n)) end
         if GENV.SPRB_ENV then pcall(GENV.SPRB_ENV.denet, y) end
         if n == 0 then return end
+        if y.tip == "disari" and not GENV.SPRB_HALT then task.spawn(K.gecKontrol, y, v) end
         if GENV.SPRB_HALT and n < #y.blocks then notify(L("Durduruldu. Devam i\u{00E7}in AYNI YERE KUR", "Stopped. Press BUILD AT SAME SPOT to go on", "Detenido. Pulsa MISMO LUGAR")) return end   -- yarim labirentte tuzak calismasin
         if y.har and #y.har > 0 and not K.moving(y) then K.motion(y) else local h = handT(); K.fixp(y); parkT(h) end
     end
@@ -7554,7 +7619,7 @@ end)()
         for i, m in pairs(v.c) do if m.Parent and y.blocks[i] and y.blocks[i].k == k then ms[#ms + 1] = m; ev[m] = v.base * y.rel[i] end end
         return {k = k, e = h, A = v.base * CFrame.new(Vector3.new(h.p[1], h.p[2], h.p[3]) - y.org), ms = ms, ev = ev, Z = h.z and {v.base * CFrame.new(Vector3.new(h.z[1], h.z[2], h.z[3]) - y.org), Vector3.new(h.z[4], h.z[5], h.z[6]) * 0.5} or nil}
     end
-    K.sahne = function(y, base, gec)
+    K.sahne = function(y, base, gec, yen)   -- yen: hareket baslarken silinen parcalar (servosunu hareket sistemi takar), donus: parcalar
         if y.tip ~= "disari" or not y.har or #y.har == 0 then return nil end
         frameOf(y)
         local v = K.live[y.ad]; local var, it, l = {}, {}, {}
@@ -7590,7 +7655,7 @@ end)()
             if isRegularBlock(nm) then log(string.format("HAZIR YAPI | %s | hareketli parca icin %s yetmiyor (%d gerekli, %d var): eski yolla", y.baslik, nm, n, av)) return nil end
             eks[nm] = math.max(0, av); log(string.format("HAZIR YAPI | %s | %s: %d gerekli, %d var", y.baslik, nm, n, av))
         end end
-        if not waitFor(function() return (not busy and not GENV.SPRB_FIN and not SR.run) or not gui.Parent end, 120) or not gui.Parent then return nil end
+        if not waitFor(function() return (not busy and (yen or not GENV.SPRB_FIN and not SR.run)) or not gui.Parent end, yen and 5 or 120) or not gui.Parent then return nil end
         local c = v2Ctx(); if not c then return nil end
         local h, t0 = handT(), os.clock()
         busy = true; GENV.SPRB_HALT = nil; GENV.SPRB_NOTE = " " .. TX(y.baslik) .. "..."
@@ -7662,6 +7727,7 @@ end)()
             local its = {}
             for _, g in ipairs(l) do local it = K.parca(y, v, g.k); it.stg = true; it.sh, it.lo, it.hi = g.sh, g.lo, g.hi; if #it.ms > 0 then its[#its + 1] = it end end
             GENV.SPRB_NOTE = " servo..."
+            if yen then out = its return end
             if gec or (GENV.SPRB_ServoFree()) < #its * 2 + 300 then for _, it in ipairs(its) do for _, m in ipairs(it.ms) do pcall(function() m:SetAttribute("SPRBBekle", true) end) end end end
             if gec then v.its2 = v.its2 or {}; for _, it in ipairs(its) do v.its2[#v.its2 + 1] = it end
             elseif (GENV.SPRB_ServoFree()) < #its * 2 + 300 then v.its2 = v.its2 or {}; for _, it in ipairs(its) do v.its2[#v.its2 + 1] = it end; log(string.format("HAZIR YAPI | %s | servo az (%d): %d hareketli parcanin servosu duvarlar bitince takilacak", y.baslik, (GENV.SPRB_ServoFree()), #its))

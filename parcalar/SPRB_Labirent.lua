@@ -1,4 +1,4 @@
--- SPRB_Labirent surum=13 api=1
+-- SPRB_Labirent surum=14 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -3002,7 +3002,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             GENV.SPRB_NOTE = string.format(" %d/%d", i, #bat)
             move(b.l, b.sh)
         end
-        for _ = 1, 3 do   -- gelmeyenler tek tek, sirayla
+        for _ = 1, M.tam and 1 or 3 do   -- gelmeyenler tek tek, sirayla (tamir varsa bosuna beklenmez)
             local l = {}; for _, it in ipairs(its) do if not at(it) then l[#l + 1] = it end end
             if #l == 0 or D.halt then break end
             for _, it in ipairs(l) do if D.halt then break end move({it}, it.sh) end
@@ -3061,7 +3061,19 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             for i = #its, 1, -1 do if #its[i].P == 0 then table.remove(its, i) end end
             if #its == 0 then return "Hareketli parca yok" end
             D.mv = M; D.hz = nil; guard(nil, false)
-            local e = mvTake(M, its); if e then return e end
+            M.tam = o.tamir and true or nil
+            local e = mvTake(M, its)
+            M.tam = nil
+            for tur = 1, 2 do   -- tutmayip silinen parcalar yeniden kurulur
+                local l = o.tamir and not D.halt and o.tamir(tur)
+                if not l or #l == 0 then break end
+                if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+                for _, it in ipairs(l) do parcaAl(S, it); if it.k then M.ham[it.k] = it.ms end end
+                local n1 = #l; local e2 = mvTake(M, l)
+                log(string.format("PARCA TAMIRI | %d/%d parca yeniden alindi%s", e2 and 0 or #l, n1, e2 and " | " .. e2 or ""))
+                if not e2 then e = nil end
+            end
+            if e then return e end
             if o.oyun then local k, g = pcall(oyunKur, M, o.oyun, o.W, o); if k then M.G = g else log("OYUN HATASI (kurma): " .. tostring(g)) end end
             M.on = true; M.wt = os.clock()
         end)
