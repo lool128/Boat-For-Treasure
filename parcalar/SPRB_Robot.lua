@@ -1,4 +1,4 @@
--- SPRB_Robot surum=12 api=1
+-- SPRB_Robot surum=13 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot; ben ne yaparsam onu yapar (yuru, zipla, dans)
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
@@ -615,10 +615,28 @@ do
         local function koy(R, x, y0, k)   -- uzvu yerine koy: alt orta (x, y0)
             for _, e in ipairs(R.it) do
                 local s = V(e.y[1], e.y[2], e.y[3])
-                it[#it + 1] = {p = e.p, yz = e.yz, s = s, k = k, yer = k == 1 and "kafa" or k and (k < 4 and "kol" or "bacak") or "govde", x = x + e.x, y = y0 + e.yy, z = e.z, cf = CFrame.new(x + e.x, y0 + e.yy, e.z) * cevir(e.p, e.y) * CFrame.new(e.p.o * -1)}
+                it[#it + 1] = {p = e.p, yz = e.yz, s = s, k = k and e.alt and k + 4 or k, yer = k == 1 and "kafa" or k and (k < 4 and "kol" or "bacak") or "govde", x = x + e.x, y = y0 + e.yy, z = e.z, cf = CFrame.new(x + e.x, y0 + e.yy, e.z) * cevir(e.p, e.y) * CFrame.new(e.p.o * -1)}
             end
         end
         local gv, bR, bL, kR, kL, kf = G.govde, G.bacakR, G.bacakL, G.kolR, G.kolL, G.kafa
+        -- DIRSEK ve DIZ: hicbir blogu bolmeyen bir kat arasi varsa uzuv oradan ikiye ayrilir (arada BOS bosluk). Yoksa tek parca kalir
+        local function kesY(R)
+            local en, ef, eo; local z0, z1 = 1e9, -1e9
+            for _, e in ipairs(R.it) do z0 = math.min(z0, e.z - e.y[3] / 2); z1 = math.max(z1, e.z + e.y[3] / 2) end
+            if z1 - z0 > R.h * 0.75 then return end   -- cok uzun ayakta diz bukulunce parmak yere girer: tek parca kalsin
+            for _, e in ipairs(R.it) do local c = e.yy - e.y[2] / 2
+                if c > R.h * 0.28 and c < R.h * 0.72 then
+                    local ok, ov = true, 0; for _, o in ipairs(R.it) do if o.yy < c then local t = o.yy + o.y[2] / 2 - c; if t > 0.06 then ok = false break end ov = math.max(ov, t) end if o.yy >= c and o.yy - o.y[2] / 2 < c - 0.06 then ok = false break end end
+                    local f = math.abs(c - R.h * 0.5); if ok and (not ef or f < ef) then en, ef, eo = c, f, ov end
+                end end
+            return en, eo
+        end
+        local sv0 = GENV.SPRB_CARN and select(2, GENV.SPRB_CARN("Servo"))
+        for _, q in ipairs((not sv0 or sv0 >= 12) and {{bR, bL}, {kR, kL}} or {}) do
+            local a, ao = kesY(q[1]); local b, bo = kesY(q[2])
+            if a and b then for i, R in ipairs(q) do if not R.kes then local c = i == 1 and a or b; local ek = BOS + math.max(ao, bo) + 0.02; R.kes = c + ek / 2; R.h = R.h + ek
+                for _, e in ipairs(R.it) do if e.yy < c then e.alt = true else e.yy = e.yy + ek end end end end end
+        end
         local bh = math.max(bR.h, bL.h)
         local xR, xL = BOS / 2 + bR.w / 2, BOS / 2 + bL.w / 2
         koy(bR, xR, 0, 4); koy(bL, -xL, 0, 5)
@@ -634,6 +652,8 @@ do
             {p = {0, top + BOS, 0}, a = {0, 1, 0}, g = 16, s = 0.5},
             {p = {kx, om(kR), 0}, a = {1, 0, 0}, g = 30, s = 1.3, f = 0}, {p = {-ky2, om(kL), 0}, a = {1, 0, 0}, g = 30, s = 1.3, f = 0.5},
             {p = {xR, bh, 0}, a = {1, 0, 0}, g = 26, s = 1.3, f = 0.5}, {p = {-xL, bh, 0}, a = {1, 0, 0}, g = 26, s = 1.3, f = 0}}
+        for k, q in pairs({[2] = {kR, kx, kt - kR.h}, [3] = {kL, -ky2, kt - kL.h}, [4] = {bR, xR, 0}, [5] = {bL, -xL, 0}}) do   -- 6 / 7: on kol, 8 / 9: alt bacak
+            if q[1].kes then local v = {q[2], q[3] + q[1].kes, 0}; har[k + 4] = {p = v, d = v, a = {1, 0, 0}, g = 0, s = 1.3} end end
         return son(har, bh)
     end
     Y.plan = yap
@@ -876,17 +896,75 @@ do
         S.uc = U; Y.pat = true; draw()
         log("ROBOT | surpriz hareket: " .. #S.gs .. " parca")
     end
+    local function eklemli(P) return P.har[6] and P.har[6].d or P.har[8] and P.har[8].d end   -- dirsegi ya da dizi olan insan robot
+    local function dizli(P) return P.har[8] and P.har[8].d end
+    -- ===== EKLEM: dirsek yalniz one (0 .. 2.4), diz yalniz geri (-2.4 .. 0) bukulur =====
+    local function one(R) local v = R * V(0, -1, 0); return math.atan2(-v.Z, -v.Y) end   -- uzvun one acisi
+    local function eklem(k, a) if k < 8 then return A3(math.clamp(a, 0, 2.4), 0, 0) end return A3(math.clamp(a, -2.4, 0), 0, 0) end
+    -- ustundeki uzva gore dogal bukulme (hareketin kendi acisi yoksa)
+    local function dogal(k, R)
+        local a = one(R); if math.abs(a) > 2.2 then a = 0 end
+        if k < 8 then return eklem(k, 0.12 + 0.35 * math.min(1.4, math.abs(a))) end
+        return eklem(k, a > 0 and -0.75 * a * yum((1.7 - a) / 0.9) or 0.55 * a)
+    end
+    local DUZ = {amut = true, breyk = true, mekik = true, uyu = true, esne = true, dalga = true, halay = true, acma = true, sinav = true, otur = true, salla = true, kas = true}
+    -- hazir harekete dirsek ve diz ekler. R: [1..5], donus: ayni tablo [6..9] dolu
+    local function bukul(P, R, ad, x)   -- x: hareketin neresinde (0..1)
+        for k = 6, 9 do if P.har[k] and not R[k] then
+            local u = R[k - 4] or ID; local a
+            if ad == "tekme" and k == 8 or ad == "uctekme" and k == 8 then local v = vur((x - 0.2) / 0.8); a = -1.5 * vur(x / 0.5) * (1 - v)   -- once topuk kalkar, vurusta bacak acilir
+            elseif ad == "yumruk" or ad == "ikili" or ad == "kombo" or ad == "gard" or ad == "aparkat" then a = k < 8 and 1.5 * (1 - math.clamp((one(u) - 1.15) / 0.5, 0, 1)) + 0.1 or nil   -- gardda bukuk, vurusta acik
+            elseif ad == "zipla" and k > 7 then a = -0.25 - 0.7 * sin(pi * ((x * 3) % 1))
+            elseif (ad == "takla" or ad == "ileritakla") then a = (k < 8 and 1.3 or -1.7) * sin(pi * x)
+            elseif ad == "alkis" and k < 8 then a = 0.55
+            elseif ad == "kos" then a = k < 8 and 1.35 or -0.35 - 1.1 * math.clamp(0.5 - one(u) * 0.6, 0, 1)
+            elseif ad == "robdans" and k < 8 then a = 1.2
+            elseif ad == "kas" and k < 8 then a = 2 * yum(x / 0.1) * yum((1 - x) / 0.13)
+            elseif DUZ[ad] then a = 0 end
+            R[k] = a and eklem(k, a) or dogal(k, u)
+        end end
+        return R
+    end
+    -- YURUYUS: basan ayak yerinde kalir (govde ustunden gecer), oteki dizini bukup one gecer. ph: faz, yu: 0 durur .. 1 yurur
+    local function adim(P) return P.bh * math.clamp(0.62 - 0.35 * P.lim[8].s.Z / P.bh, 0.22, 0.55) end   -- kalin bacak kisa adim atar
+    local enAlt
+    local function yuru(P, ph, yu)
+        local R = {}; local A = adim(P) * yu; local alt0
+        local function poz(k, f, y)   -- bilek noktasi (f one, y yukari) icin kalca ve diz acisi
+            local h, d = P.har[k].p[2], P.har[k + 4].p[2]; local L1, L2 = h - d, d
+            local top = math.sqrt(math.max(0.01, (L1 + L2) ^ 2 - A * A)) - 0.004 * yu * (L1 + L2)   -- kalca hep ayni yukseklikte: iki ayak da yetisir
+            local dy = top - y; local D = math.clamp(math.sqrt(f * f + dy * dy), math.abs(L1 - L2) + 0.01, L1 + L2 - 0.001)
+            local diz = pi - math.acos(math.clamp((L1 * L1 + L2 * L2 - D * D) / (2 * L1 * L2), -1, 1))
+            R[k] = A3(math.atan2(f, dy) + math.acos(math.clamp((L1 * L1 + D * D - L2 * L2) / (2 * L1 * D), -1, 1)), 0, 0); R[k + 4] = eklem(k + 4, -diz)
+            return enAlt({bh = P.bh, har = P.har, lim = {[k] = P.lim[k], [k + 4] = P.lim[k + 4]}}, R, ID)
+        end
+        local u4 = (ph / (2 * pi)) % 1; local ilk = u4 < 0.5 and 4 or 5   -- once basan bacak
+        for _, k in ipairs({ilk, 9 - ilk}) do
+            local u = k == 4 and u4 or (u4 + 0.5) % 1; local i, f = k - 3, 0
+            if k == ilk then f = A * (1 - 4 * u); alt0 = poz(k, f, 0)
+            else
+                local x = (u - 0.5) * 2; f = -A + 2 * A * yum(x); local y = 0.2 * P.bh * yu * sin(pi * x); local pay = 0.06 * P.bh * yu * sin(pi * x)
+                if poz(k, f, y) < alt0 + pay then   -- parmak ucu yere surtmesin: gerektigi kadar daha kaldir
+                    local a, b = y, P.bh * 0.6; for _ = 1, 8 do local m = (a + b) / 2; if poz(k, f, m) < alt0 + pay then a = m else b = m end end; poz(k, f, b)
+                end
+            end
+            local kl2 = i == 1 and 2 or 3; local a = -0.6 * f / math.max(0.1, P.bh * 0.55); R[kl2] = A3(a, 0, 0); if P.har[kl2 + 4] then R[kl2 + 4] = eklem(kl2 + 4, (0.25 + 0.55 * math.max(0, a)) * yu) end
+        end
+        return R
+    end
+    Y.sinama = {yuru = yuru, adim = adim, bukul = bukul, eklem = eklem, dogal = dogal, one = one}
     -- pozun en alt noktasi (robot uzayi)
-    local function enAlt(P, R, W)
+    enAlt = function(P, R, W)
         local Hp = CFrame.new(0, P.bh, 0) * (W or ID) * CFrame.new(0, -P.bh, 0); local y0 = 1e9
         for k, z in pairs(P.lim) do
             local G = Hp; local h = P.har[k]
-            if k > 0 and h and R[k] then local p = CFrame.new(h.p[1], h.p[2], h.p[3]); G = Hp * p * R[k] * p:Inverse() end
+            if k > 5 and k < 10 and h and h.d and P.har[k - 4] and R[k - 4] then local u = P.har[k - 4].p; local p = CFrame.new(u[1], u[2], u[3]); G = Hp * p * R[k - 4] * p:Inverse() end
+            if k > 0 and h and R[k] then local p = CFrame.new(h.p[1], h.p[2], h.p[3]); G = G * p * R[k] * p:Inverse() end
             for x = 0, 1 do for y = 0, 1 do for q = 0, 1 do y0 = math.min(y0, (G * V(x == 0 and z.a.X or z.b.X, y == 0 and z.a.Y or z.b.Y, q == 0 and z.a.Z or z.b.Z)).Y) end end end
         end
         return y0
     end
-    Y.JS = JS
+    Y.JS = JS; Y.sinama.enAlt = enAlt
     local JZ   -- robotun kendi oynattigi hareket: {ad, t0, bit}
     Y.jest = function(ad)
         if JZ and JZ.ad == ad and not JZ.bit then JZ.bit = os.clock() else JZ = {ad = ad, t0 = os.clock(), e0 = JZ and not JZ.bit} end
@@ -904,10 +982,11 @@ do
         local w = yum(t / BL); if z.bit then w = math.min(w, yum(1 - tb / BL)) end
         if h.tam and not z.bit then w = 1 end
         local R, W, o, dn = h.f(h.son and math.min(t, h.son) or t, P, w)
+        if eklemli(P) then bukul(P, R, z.ad, h.son and math.clamp(t / h.son, 0, 1) or 0) end
         if h.yer then   -- agirlik pozun icine islenir, sonra en alttaki yer zemine oturtulur
             local R3, W3 = {}, W or ID
             if P.dort and h.sah then W3 = A3(0.5, 0, 0) * W3; for _, k2 in ipairs({4, 5}) do R[k2] = A3(-0.5, 0, 0) * (R[k2] or ID) end end
-            for k2 = 1, 5 do local r = R[k2] or ID; R3[k2] = (h.wi or w >= 1) and r or ID:Lerp(r, w) end
+            for k2 = 1, 9 do local r = R[k2] or ID; R3[k2] = (h.wi or w >= 1) and r or ID:Lerp(r, w) end
             if not h.wi and w < 1 then W3 = ID:Lerp(W3, w) end
             local o3 = (o or V(0, 0, 0)) * w
             return math.min(1, w * 3), R3, W3, V(o3.X, o3.Y - enAlt(P, R3, W3), o3.Z), dn
@@ -1048,7 +1127,7 @@ do
                             else
                                 gyaw = yawOf(f2); local f0 = math.abs((gyaw - yaw + pi) % (2 * pi) - pi)
                                 local k = f0 > 1 and 0.15 or 1; g = g + f2 * math.min(v.Magnitude, hz * k * dt); yur = k
-                                gz.ph = (gz.ph or 0) + hz * k * dt / math.max(1, bz) * 1.5
+                                gz.ph = (gz.ph or 0) + (dizli(P) and hz * k * dt * pi / (2 * adim(P) * math.max(0.35, gz.yu or 0)) or hz * k * dt / math.max(1, bz) * 1.5)
                             end
                         end
                     end
@@ -1073,6 +1152,7 @@ do
                     o = (a - ilk.p) * q
                 end
                 if gezi then W, o = ID, V(0, math.abs(sin(gz.ph or 0)) * (gz.yu or 0) * P.bh * 0.06, 0) end
+                gz.R = nil; if gezi and dizli(P) then gz.R = yuru(P, gz.ph or 0, gz.yu or 0); o = V(0, -enAlt(P, gz.R, ID), 0) end   -- ayak ne batar ne havada kalir
                 if P.ozel then   -- el ve surpriz: kendi hareketleri var, beden egilmez
                     local v2 = V(h.Position.X, 0, h.Position.Z); oz.hiz = oz.p and (v2 - oz.p).Magnitude / math.max(dt, 1e-3) or 0; oz.p = v2; oz.hz2 = (oz.hz2 or 0) + (oz.hiz - (oz.hz2 or 0)) * math.min(1, 8 * dt); oz.hiz = gezi and (gz.yu or 0) * 12 or oz.hz2; oz.air = hv
                     W, o = ID, V(0, 0, 0)
@@ -1104,6 +1184,25 @@ do
                 S2.yaw = y0; S2.pos = T.Position; S2.av = don(T) * CFrame.Angles(0, -y0, 0)
             end
             S.mim = function(S2, dt)   -- true: uzuvlari ben ayarladim
+                if eklemli(P) and not S2.follow and not (S2.fixing and S2.mimB) then
+                    S2.mimB = nil; local a = S2.ar; local dz = P.har[8]; local v = a and a.v or 0; local dn2 = a and a.d or 0
+                    local he = S2.fixing and 0 or a and (math.abs(v) > 0.5 and math.clamp(math.abs(v) / 14, 0.35, 1) or dn2 ~= 0 and 0.3 or 0) or 0.3
+                    gz.su = (gz.su or 0) + (he - (gz.su or 0)) * math.min(1, (S2.fixing and 14 or 8) * dt)
+                    local yo = dz and adim(P) or P.bh * 0.55
+                    gz.sp = (gz.sp or 0) + (a and (math.abs(v) > 0.5 and math.clamp(v * pi / (2 * yo * math.max(0.35, gz.su)), -24, 24) or dn2 ~= 0 and 5 or 0) or 2) * dt
+                    local R = {}
+                    if gz.su > 0.02 then
+                        if dz then R = yuru(P, gz.sp, gz.su)
+                        else local x = 0.55 * sin(gz.sp) * gz.su; R = {[2] = A3(-x, 0, 0), [3] = A3(x, 0, 0), [4] = A3(x, 0, 0), [5] = A3(-x, 0, 0)}; for k = 6, 7 do if P.har[k] then R[k] = eklem(k, 0.4 * gz.su) end end end
+                    end
+                    for k = 1, 9 do local w = S2.fl[k]; if w then if k <= 5 then w.M = w.H * (R[k] or ID) * w.Hi
+                        else
+                            if not w.D then local d = P.har[k].d; w.D = BR * CFrame.new(d[1], d[2], d[3]); w.Di = w.D:Inverse() end
+                            local us = S2.fl[k - 4]; w.M = (us and us.M or ID) * w.D * (R[k] or ID) * w.Di
+                        end end end
+                    return true
+                end
+                gz.su = nil
                 if S2.fixing then   -- DUR: dik dur, kollar insin
                     if not S2.mimB then return false end
                     local e = math.min(1, 22 * dt)
@@ -1118,7 +1217,7 @@ do
                 for k = 1, P.ozel and 0 or 9 do local w = S2.fl[k]; if w then
                     local u = L2[k]; local R = u and u[1] and u[2] and don(u[2].CFrame:Inverse() * u[1].CFrame) or ID
                     local alt = L2[k + 4] and k >= 2 and k <= 5 and L2[k + 4][1]
-                    if alt and u[1] and u[2] then   -- R15: dirsek ve diz bukulmesi butun kola yayilir
+                    if alt and u[1] and u[2] and not S2.fl[k + 4] then   -- R15: dirsek ve diz bukulmesi butun kola yayilir
                         local g2 = u[2].CFrame
                         local a = (g2:PointToObjectSpace((alt.CFrame * CFrame.new(0, -alt.Size.Y / 2, 0)).Position) - g2:PointToObjectSpace((u[1].CFrame * CFrame.new(0, u[1].Size.Y / 2, 0)).Position))
                         local b = R.UpVector * -1
@@ -1131,17 +1230,23 @@ do
                     else
                         local us = S2.fl[k - 4]
                         if not w.D then local d = P.har[k].d; w.D = BR * CFrame.new(d[1], d[2], d[3]); w.Di = w.D:Inverse() end
-                        w.M = (us and us.M or ID) * w.D * R * w.Di
+                        w.R0 = u and u[1] and u[2] and eklem(k, one(R)) or dogal(k, L2[k - 4] and L2[k - 4][1] and L2[k - 4][2] and don(L2[k - 4][2].CFrame:Inverse() * L2[k - 4][1].CFrame) or ID)
+                        w.M = (us and us.M or ID) * w.D * w.R0 * w.Di
                     end
                 end end
                 if P.ozel then ozMim[P.ozel](S2, dt, P, jw, jR, oz) end
                 for k, w in pairs(P.ozel and {} or S2.fl) do
                     local R
-                    if gz.yu and k <= 5 then local a = sin(gz.ph or 0) * gz.yu; R = k == 1 and ID or A3((k == 2 or k == 5) and a * (k == 2 and not P.dort and 0.5 or 0.6) or -a * (k == 3 and not P.dort and 0.5 or 0.6), 0, 0) end
+                    if gz.R and k <= 5 then R = gz.R[k] or ID elseif gz.yu and k <= 5 then local a = sin(gz.ph or 0) * gz.yu; R = k == 1 and ID or A3((k == 2 or k == 5) and a * (k == 2 and not P.dort and 0.5 or 0.6) or -a * (k == 3 and not P.dort and 0.5 or 0.6), 0, 0) end
                     if k == 10 then R = A3(0, sin(os.clock() * (Y.gez and 9 or 5)) * 0.4, 0) end   -- kuyruk
                     if R then w.M = w.H * R * w.Hi end
-                    if jw > 0 and k <= 5 then local G = w.H * (jR[k] or ID) * w.Hi; w.M = jw >= 1 and G or w.M:Lerp(G, jw) end
+                    if jw > 0 and k <= 5 then w.M = w.H * (jw >= 1 and (jR[k] or ID) or (w.Hi * w.M * w.H):Lerp(jR[k] or ID, jw)) * w.Hi end   -- yalniz donus karisir: gecis aninda uzuv omuzdan ayrilmaz
                 end
+                if not P.ozel then for k = 6, 9 do local w, us = S2.fl[k], S2.fl[k - 4]; if w and w.D then   -- ustundeki uzuv son halini aldiktan sonra
+                    local R = gz.R and gz.R[k] or gz.yu and ID or w.R0 or ID
+                    if jw > 0 then R = jw >= 1 and (jR[k] or ID) or R:Lerp(jR[k] or ID, jw) end
+                    w.M = (us and us.M or ID) * w.D * R * w.Di
+                end end end
                 if S2.orT then
                     local e, Ti = yum(ob), S2.orT:Inverse()
                     for _, q in ipairs(M6) do local w = S2.fl[q.k]; if w then w.M = Ti * ucus(q, Tr * w.M * q.c, S2.mer, e) * q.ci end end
