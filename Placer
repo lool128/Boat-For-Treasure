@@ -9515,7 +9515,152 @@ end
     bt(wr, 0, 1, L("PENCEREY\u{0130} A\u{00C7}", "SHOW DRIVE WINDOW", "ABRIR VENTANA"), GRN, function() SR.hid = nil; if SR.hud then SR.hud() end; K.state() end)
     local sG = grid(sBox, 5)
     bt(row(sBox, 6, 30), 0, 1, L("KURDUKLARIMI S\u{0130}L", "DELETE MY DRIVE BUILDS", "BORRAR MIS CONSTRUCCIONES"), RED, function() K.del(ofTip("surus")) end)
-    SR.yuklendi = function() SR.yuklendi = nil; SR.embed(sBox, 7); K.state() end   -- surus parcasi inince
+    ;(function()   -- SERVO ILE SUR: sadece kendine, otomatik servo koy + WASD sur
+        local function partPP(m) return m and m.Parent and m:FindFirstChild("PPart") end
+        local function onMe(m, hrp)
+            for _, q in ipairs(m:GetDescendants()) do
+                if q:IsA("BasePart") then
+                    local ok, list = pcall(function() return q:GetConnectedParts(true) end)
+                    if ok and type(list) == "table" and table.find(list, hrp) then return true end
+                end
+            end
+            return false
+        end
+        local function myServos()
+            local f, l = WS:FindFirstChild("Blocks") and WS.Blocks:FindFirstChild(LP.Name), {}
+            if f then for _, c in ipairs(f:GetChildren()) do if c:IsA("Model") and c.Name == "Servo" and partPP(c) then l[#l + 1] = c end end end
+            return l
+        end
+        local DRV = {on = false, pad = {}, yaw = 0}
+        local dB
+        local lblRow = row(sBox, 8, 16)
+        local lbl = lab(lblRow, 0, 1, 10)
+        local function setLbl(t) lbl.Text = "  " .. t end
+        local function ctrl(on)
+            pcall(function()
+                local c = require(LP:WaitForChild("PlayerScripts", 1):WaitForChild("PlayerModule", 1)):GetControls()
+                if on then c:Enable() else c:Disable() end
+            end)
+        end
+        local function camTo(part) pcall(function() CAM().CameraSubject = part or hum() end) end
+        local drvStop, drvStart
+        drvStop = function(msg)
+            if not DRV.on then return end
+            DRV.on = false
+            if DRV.conn then DRV.conn:Disconnect() DRV.conn = nil end
+            for k in pairs(DRV.pad) do DRV.pad[k] = nil end
+            local h = DRV.hum
+            if h then pcall(function() h.PlatformStand = DRV.ps or false; h.WalkSpeed = DRV.ws or 16 end) DRV.hum = nil end
+            ctrl(true); camTo(nil)
+            pcall(function() hum():UnequipTools() end)
+            dB.Text = L("SERVO \u{0130}LE S\u{00DC}R", "DRIVE BY SERVO", "CONDUCIR CON SERVO"); dB.BackgroundColor3 = BLU
+            setLbl(msg or "")
+        end
+        local function placeServo()
+            local ch = LP.Character; local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+            if not (hrp and hum()) then setLbl(L("Karakter yok", "No character", "Sin personaje")) return nil end
+            for _, m in ipairs(myServos()) do if onMe(m, hrp) then return m end end   -- zaten bagli servo varsa onu kullan
+            if (tonumber(ownedOf("Servo")) or 0) < 1 then setLbl(L("Servo envanterde yok", "No Servo in inventory", "Sin Servo en el inventario")) return nil end
+            ensure("BuildingTool"); local rf = rfOf("BuildingTool")
+            if not rf then setLbl(L("BuildingTool yok", "No BuildingTool", "Sin BuildingTool")) return nil end
+            local f = WS:FindFirstChild("Blocks") and WS.Blocks:FindFirstChild(LP.Name)
+            local seen = {}; if f then for _, c in ipairs(f:GetChildren()) do seen[c] = true end end
+            local cf = CFrame.new(2, hrp.Size.Y / 2 + 1, -1) * CFrame.Angles(math.rad(90), 0, 0)
+            if not pcall(function() rf:InvokeServer("Servo", ownedOf("Servo"), hrp, cf, true) end) then setLbl(L("Koyma hatas\u{0131}", "Placement error", "Error al poner")) return nil end
+            local m, t0 = nil, os.clock()
+            while not m and os.clock() - t0 < 3 do
+                f = WS:FindFirstChild("Blocks") and WS.Blocks:FindFirstChild(LP.Name)
+                if f then for _, c in ipairs(f:GetChildren()) do if not seen[c] and c:IsA("Model") and c.Name == "Servo" then m = c break end end end
+                if not m then task.wait() end
+            end
+            if not m then setLbl(L("Servo g\u{00F6}r\u{00FC}nmedi", "Servo did not appear", "El Servo no apareci\u{00F3}")) return nil end
+            local t1, att = os.clock(), false
+            while os.clock() - t1 < 2 do if onMe(m, hrp) then att = true break end task.wait() end
+            if not att then setLbl(L("Servo k\u{00F6}ke ba\u{011F}lanmad\u{0131}", "Servo did not attach", "El Servo no se conect\u{00F3}")) end
+            return m
+        end
+        local function queueCtrl(m)
+            local ils = RepS:FindFirstChild("InputLocalScript"); local q = ils and ils:FindFirstChild("QueueBlocksRequest")
+            if not q then return false end
+            return pcall(function() q:FireServer({{[1] = m, [5] = LP.Character, [6] = true, [7] = false, [8] = true, [9] = false}}) end)
+        end
+        drvStart = function()
+            if DRV.on then return end
+            if SR.run or K.on then setLbl(L("\u{00D6}nce s\u{00FC}r\u{00FC}len\u{0131} durdur", "Stop the current drive first", "Primero detén lo que conduces")) return end
+            local m = placeServo()
+            if not (m and m.Parent) then return end
+            local pp = partPP(m)
+            if not pp then setLbl(L("S\u{00FC}r\u{00FC}lecek servo yok", "No Servo to drive", "Sin Servo para conducir")) return end
+            DRV.servo, DRV.trowel = m, false
+            local root = pp.AssemblyRootPart or pp
+            if root.Anchored or pp.Anchored then
+                ensure("PropertiesTool"); local prf = rfOf("PropertiesTool", "SetPropertieRF")
+                if prf then
+                    if pp.CanCollide then pcall(function() prf:InvokeServer("CanCollide", {m}) end) end
+                    if pp.Anchored then pcall(function() prf:InvokeServer("Anchored", {m}) end) end
+                end
+                local t0 = os.clock(); while pp.Anchored and os.clock() - t0 < 2 do task.wait(0.05) end
+                pcall(function() hum():UnequipTools() end)
+                queueCtrl(m); task.wait(0.35)
+                if pp.Anchored then DRV.trowel = true end
+            end
+            local h = hum()
+            local hrp = LP.Character:FindFirstChild("HumanoidRootPart")
+            local mine = hrp and onMe(m, hrp)
+            if mine and h then DRV.hum, DRV.ps, DRV.ws = h, h.PlatformStand, h.WalkSpeed; pcall(function() h.PlatformStand = true; h.WalkSpeed = 0 end) end
+            ctrl(false); camTo(pp)
+            local ref = DRV.trowel and pp or root
+            DRV.pos, DRV.rot, DRV.yaw, DRV.on = ref.Position, ref.CFrame - ref.Position, 0, true
+            if DRV.trowel then
+                task.spawn(function()
+                    local lastSent
+                    while DRV.on and DRV.trowel do
+                        local p3 = partPP(m); if not p3 then break end
+                        local want = CFrame.new(DRV.pos) * CFrame.Angles(0, DRV.yaw, 0) * DRV.rot
+                        if not lastSent or (want.Position - lastSent.Position).Magnitude > 0.05 or want.LookVector:Dot(lastSent.LookVector) < 0.9999 then
+                            ensure("TrowelTool"); local trf = rfOf("TrowelTool", "OperationRF")
+                            if not trf then drvStop(L("TrowelTool yok", "No TrowelTool", "Sin TrowelTool")) break end
+                            if pcall(function() trf:InvokeServer({m}, p3.CFrame, want, "Move") end) then lastSent = want end
+                        end
+                        task.wait(0.12)
+                    end
+                end)
+            end
+            dB.Text = L("DUR", "STOP", "PARAR"); dB.BackgroundColor3 = RED
+            setLbl((mine and L("S\u{00FC}r\u{00FC}l\u{00FC}yor (sana ba\u{011F}l\u{0131})", "Driving (attached to you)", "Conduciendo (unido a ti)") or L("S\u{00FC}r\u{00FC}l\u{00FC}yor (serbest)", "Driving (free)", "Conduciendo (libre)")))
+            DRV.conn = RunS.Heartbeat:Connect(function(dt)
+                if not DRV.on then return end
+                local p2 = partPP(m); if not p2 then drvStop(L("Servo yok oldu", "Servo is gone", "El Servo desapareci\u{00F3}")) return end
+                local r = p2.AssemblyRootPart or p2
+                if r.Anchored and not DRV.trowel then drvStop(L("Servo sabitlendi", "Servo got anchored", "El Servo se ancl\u{00F3}")) return end
+                dt = math.min(dt, 0.1)
+                local cam = CAM(); local lv = cam and cam.CFrame.LookVector or Vector3.new(0, 0, -1)
+                local fw = Vector3.new(lv.X, 0, lv.Z); fw = fw.Magnitude > 0.01 and fw.Unit or Vector3.new(0, 0, -1)
+                local rt = Vector3.new(-fw.Z, 0, fw.X)
+                local function dn(n) return DRV.pad[n] or (not UIS:GetFocusedTextBox() and UIS:IsKeyDown(Enum.KeyCode[n])) end
+                local v = Vector3.zero
+                if dn("W") then v = v + fw end
+                if dn("S") then v = v - fw end
+                if dn("D") then v = v + rt end
+                if dn("A") then v = v - rt end
+                if dn("Space") then v = v + Vector3.yAxis end
+                if dn("LeftControl") then v = v - Vector3.yAxis end
+                local q = (dn("Q") and 1 or 0) - (dn("E") and 1 or 0)
+                DRV.yaw = DRV.yaw + q * 2.2 * dt
+                if v.Magnitude > 0 then DRV.pos = DRV.pos + v.Unit * 45 * dt end
+                if DRV.trowel then return end
+                pcall(function()
+                    r.CFrame = CFrame.new(DRV.pos) * CFrame.Angles(0, DRV.yaw, 0) * DRV.rot
+                    r.AssemblyLinearVelocity = Vector3.zero
+                    r.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end)
+        end
+        dB = bt(row(sBox, 7, 30), 0, 1, L("SERVO \u{0130}LE S\u{00DC}R", "DRIVE BY SERVO", "CONDUCIR CON SERVO"), BLU, function()
+            if DRV.on then drvStop(L("Durduruldu", "Stopped", "Detenido")) else drvStart() end
+        end)
+    end)()
+    SR.yuklendi = function() SR.yuklendi = nil; SR.embed(sBox, 9); K.state() end   -- surus parcasi inince
     local cards = {}
     local function card(par, y, o)
         local b = Instance.new("TextButton", par); b.LayoutOrder = o; b.BackgroundColor3 = DRK; b.BorderSizePixel = 0; b.Text = ""; b.AutoButtonColor = true; corner(b, UDim.new(0, 8))
