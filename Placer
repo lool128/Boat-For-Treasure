@@ -11306,8 +11306,24 @@ notify(GENV.SPRB_T("n_ready"))-- ===== KONTROL SEKMESI (EK, bağımsız): servo(
         local list = targets()
         if #list == 0 then statusL.Text = L("Hedef yok", "No targets", "Sin objetivos"); return end
         running = true; ciz()
-        statusL.Text = string.format(L("%d hedef deneniyor...", "trying %d targets...", "probando %d objetivos..."), #list)
+        statusL.Text = L("Alet ele alınıyor...", "Equipping tool...", "Equipando herramienta...")
         task.spawn(function()
+            -- ÖNCE BuildingTool'u (ve diğer araçları) karaktere al: servo() bunu equip edilmiş bekliyor
+            pcall(function()
+                if GENV.SPRB_TOOLUP then GENV.SPRB_TOOLUP() end
+            end)
+            task.wait(0.2)
+            local hasBT = false
+            pcall(function()
+                hasBT = (LP.Character and LP.Character:FindFirstChild("BuildingTool")) ~= nil
+            end)
+            if not hasBT then
+                statusL.Text = L("BuildingTool bulunamadı / ele alınamadı", "BuildingTool not found / could not equip", "No se encontró / no se pudo equipar BuildingTool")
+                running = false; ciz()
+                return
+            end
+
+            statusL.Text = string.format(L("%d hedef deneniyor...", "trying %d targets...", "probando %d objetivos..."), #list)
             local ok, done = 0, 0
             for _, pl in ipairs(list) do
                 task.spawn(function()
