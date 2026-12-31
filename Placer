@@ -7977,7 +7977,17 @@ end
     K.after = function(y)
         local v = K.live[y.ad]; local st = v and v.st
         task.wait(0.2)
-        while gui.Parent and K.live[y.ad] == v and v.st == st and (building(y) or busy or (GENV.SPRB_FIN and os.clock() - GENV.SPRB_FIN < 120)) do task.wait(0.3) end
+        while gui.Parent and K.live[y.ad] == v and v.st == st and (building(y) or busy or (GENV.SPRB_FIN and os.clock() - GENV.SPRB_FIN < 120)) do
+            task.wait(0.3)
+            if v.tm and GENV.SPRB_SERVOSTOP and not busy and building(y) then   -- son birkac eksik gelmiyor: kuyruk burada takilip hareketi bekletmesin
+                task.wait(1)
+                if v.tm and GENV.SPRB_SERVOSTOP and not busy then
+                    local s = 0; for i = #queue, 1, -1 do local j = queue[i]; if j._recSt == st then if j.ghost then pcall(function() j.ghost:Destroy() end) end table.remove(queue, i); s = s + 1 end end
+                    GENV.SPRB_SERVOSTOP = nil; v.tm = {n = 3}
+                    log(string.format("HAZIR YAPI | %s | gelmeyen %d blok birakildi, yapi onlarsiz devam ediyor", y.baslik, s))
+                end
+            end
+        end
         if K.live[y.ad] ~= v or v.st ~= st or not gui.Parent then return end
         task.wait(0.3)
         aliveOf(y); K.lost(y)
@@ -7989,6 +7999,14 @@ end
                 if K.live[y.ad] ~= v or v.st ~= st or not gui.Parent then return end
             end
             v.ert = nil; K.mk = y.ad; if K.state then K.state() end
+            do   -- az malzemeli esyali parcalar once: sonra INF yapilinca bos kalmiyor
+                local nd, es, var = {}, {}, false
+                for _, b in ipairs(y.blocks) do if b.k and not isRegularBlock(b.n) then es[b.k] = true; var = true end end
+                for i, b in ipairs(y.blocks) do if b.k and es[b.k] and isRegularBlock(b.n) and not (v.c[i] and v.c[i].Parent) then nd[b.n] = (nd[b.n] or 0) + math.ceil(b.s[1] * b.s[2] * b.s[3] / 8) end end
+                for nm, k in pairs(nd) do if k > ownedOf(nm) - 8 then var = false end end
+                if var then local o1, r1 = pcall(K.sahne, y, v.base, true); if not o1 then log("HAZIR YAPI HATA (esyali parca): " .. tostring(r1)) end; v = K.live[y.ad] or v end
+                if GENV.SPRB_HALT then K.mk = nil return end
+            end
             local ok, r = pcall(K.sahne, y, v.base); K.mk = nil
             if not ok then log("HAZIR YAPI HATA (gec sahne): " .. tostring(r)); r = nil end
             v = K.live[y.ad] or v
@@ -8010,6 +8028,15 @@ end
             local tm = v.tm or {n = 0}
             if k > 0 and tm.n < 3 then
                 v.tm = {n = tm.n + 1}; v.st = nil
+                pcall(function()
+                    local tp = {}; for i in pairs(o) do local b = y.blocks[i]; if isRegularBlock(b.n) and b.n ~= "TitaniumBlock" then tp[b.n] = (tp[b.n] or 0) + math.ceil(b.s[1] * b.s[2] * b.s[3] / 8) end end
+                    if not next(tp) or busy then return end
+                    local h1 = handT(); busy = true; pcall(function() GENV.SPRB_TOOLUP(); GENV.SPRB_ToolCycle() task.wait(0.3) end); busy = false; toolsReady = false; parkT(h1)
+                    for nm, k in pairs(tp) do if GENV.SPRB_Avail(nm) < 1 and GENV.SPRB_Avail("TitaniumBlock") > k + 8 then
+                        local s = 0; for i in pairs(o) do if y.blocks[i].n == nm then y.blocks[i].n = "TitaniumBlock"; s = s + 1 end end
+                        log(string.format("HAZIR YAPI | %s | %s hepsi hareketli parcalarda (bos %d): eksik %d blok ayni renkte titanyumla kuruluyor", y.baslik, nm, GENV.SPRB_Avail(nm), s))
+                    end end
+                end)
                 log(string.format("HAZIR YAPI | %s | %d blok eksik kaldi, kendisi tamamliyor (tur %d) | %s", y.baslik, k, v.tm.n, table.concat(e, ", ")))
                 notify(k .. L(" blok eksik kald\u{0131}, tamaml\u{0131}yorum", " blocks missing, finishing them", " bloques faltan, complet\u{00E1}ndolos"))
                 K.kuyruk(y, v.base, o, nil, true) return
@@ -8136,29 +8163,32 @@ end
         if #l == 0 then return next(son) and son or nil end
         if not GENV.SPRB_HRK() then return nil end
         if gec then
+            if not busy then
+                local h1 = handT(); busy = true; pcall(function() GENV.SPRB_TOOLUP(); GENV.SPRB_ToolCycle() task.wait(0.3) end); busy = false; toolsReady = false; parkT(h1)
+            end
             local dg = {}; for nm, n in pairs(need) do if isRegularBlock(nm) and nm ~= "TitaniumBlock" and GENV.SPRB_Avail(nm) < n and GENV.SPRB_Avail("TitaniumBlock") > (need.TitaniumBlock or 0) + n then dg[nm] = n end end
             for nm, n in pairs(dg) do local k = 0; for _, g in ipairs(l) do for _, i in ipairs(g.b) do local b = y.blocks[i]; if b.n == nm then b.n = "TitaniumBlock"; k = k + 1 end end end
                 need[nm] = nil; need.TitaniumBlock = (need.TitaniumBlock or 0) + n; log(string.format("HAZIR YAPI | %s | %s bos degil: portalli parcalarda %d blok titanyumla kuruluyor", y.baslik, nm, k)) end
         end
-        local eks = {}
+        local eks, h0, cyc = {}, handT(), false
         for nm, n in pairs(need) do if isRegularBlock(nm) and GENV.SPRB_Avail(nm) < n and not busy then
-            local h0, a0 = handT(), GENV.SPRB_Avail(nm)
+            local a0 = GENV.SPRB_Avail(nm)
             busy = true; GENV.SPRB_NOTE = " " .. nm .. "..."
             pcall(function()
-                GENV.SPRB_TOOLUP(); GENV.SPRB_ToolCycle(); waitFor(function() return GENV.SPRB_Avail(nm) >= n end, 0.6)
+                if not cyc then cyc = true; GENV.SPRB_TOOLUP(); GENV.SPRB_ToolCycle(); waitFor(function() return GENV.SPRB_Avail(nm) >= n end, 0.6) end
                 local a1 = GENV.SPRB_Avail(nm)
                 if a1 < n and ownedOf(nm) > 0 then GENV.SPRB_RunInf(nm, n - math.max(0, a1), "SAHNE-INF"); waitFor(function() return GENV.SPRB_Avail(nm) >= n end, 2) end
             end)
-            busy = false; toolsReady = false; GENV.SPRB_NOTE = nil; parkT(h0)
+            busy = false; GENV.SPRB_NOTE = nil   -- arac birakilmaz: birakilinca uretilen fazla silinir
             log(string.format("HAZIR YAPI | %s | %s tamamlandi: %d -> %d (gereken %d)", y.baslik, nm, a0, GENV.SPRB_Avail(nm), n))
         end end
         for nm, n in pairs(need) do local av = GENV.SPRB_Avail(nm); if av < n then
-            if isRegularBlock(nm) then log(string.format("HAZIR YAPI | %s | hareketli parca icin %s yetmiyor (%d gerekli, %d var): eski yolla", y.baslik, nm, n, av)) return nil end
+            if isRegularBlock(nm) then log(string.format("HAZIR YAPI | %s | hareketli parca icin %s yetmiyor (%d gerekli, %d var): eski yolla", y.baslik, nm, n, av)); if cyc then toolsReady = false; parkT(h0) end return nil end
             eks[nm] = math.max(0, av); log(string.format("HAZIR YAPI | %s | %s: %d gerekli, %d var", y.baslik, nm, n, av))
         end end
-        if not waitFor(function() return (not busy and (yen or not GENV.SPRB_FIN and not SR.run)) or not gui.Parent end, yen and 5 or 120) or not gui.Parent then return nil end
-        local c = v2Ctx(); if not c then return nil end
-        local h, t0 = handT(), os.clock()
+        if not waitFor(function() return (not busy and (yen or not GENV.SPRB_FIN and not SR.run)) or not gui.Parent end, yen and 5 or 120) or not gui.Parent then if cyc and gui.Parent then toolsReady = false; parkT(h0) end return nil end
+        local c = v2Ctx(); if not c then if cyc then toolsReady = false; parkT(h0) end return nil end
+        local h, t0 = cyc and h0 or handT(), os.clock()
         busy = true; GENV.SPRB_HALT = nil; GENV.SPRB_NOTE = " " .. TX(y.baslik) .. "..."
         local out
         local ok, e = pcall(function()
