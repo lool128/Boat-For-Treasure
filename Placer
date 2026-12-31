@@ -34,6 +34,7 @@ GENV.SPRB_LTAB = {
     tab_soon = {"MAP", "MAP", "MAPA"},
     tab_yaz = {"YAZI", "TEXT", "TEXTO"},
     tab_rob = {"ROBOT", "ROBOT", "ROBOT"},
+    tab_nuk = {"N\u{00DC}K", "NUKE", "NUKE"},
     tab_items = {"E\u{015F}yalar", "Items", "Objetos"},
     soon_t = {"Sonraki g\u{00FC}ncellemede eklenecek", "Will be added in the next update", "Se a\u{00F1}adir\u{00E1} en la pr\u{00F3}xima actualizaci\u{00F3}n"},
     lang_rst = {"Dil se\u{00E7}imi s\u{0131}f\u{0131}rland\u{0131}, sonraki a\u{00E7}\u{0131}l\u{0131}\u{015F}ta tekrar sorulur", "Language choice reset, it will ask again next launch", "Idioma restablecido, se preguntar\u{00E1} de nuevo al abrir"},
@@ -4830,16 +4831,19 @@ local page5 = Instance.new("Frame", frame)
 page5.Name = "Page5"; page5.Size = page4.Size; page5.Position = page4.Position; page5.BackgroundTransparency = 1; page5.Visible = false
 local page6 = Instance.new("Frame", frame)
 page6.Name = "Page6"; page6.Size = page4.Size; page6.Position = page4.Position; page6.BackgroundTransparency = 1; page6.Visible = false
+local page7 = Instance.new("Frame", frame)
+page7.Name = "Page7"; page7.Size = page4.Size; page7.Position = page4.Position; page7.BackgroundTransparency = 1; page7.Visible = false
+GENV.SPRB_NUKPG = page7
 local tabBtns = {}
 local curTab, collapsed = 1, false
 local function setTab(n)
     curTab = n
-    page1.Visible = (n == 1 and not collapsed); page2.Visible = (n == 2 and not collapsed); page4.Visible = (n == 3 and not collapsed); page5.Visible = (n == 4 and not collapsed); page6.Visible = (n == 5 and not collapsed)
+    page1.Visible = (n == 1 and not collapsed); page2.Visible = (n == 2 and not collapsed); page4.Visible = (n == 3 and not collapsed); page5.Visible = (n == 4 and not collapsed); page6.Visible = (n == 5 and not collapsed); page7.Visible = (n == 6 and not collapsed)
     for i, b in ipairs(tabBtns) do b.BackgroundColor3 = (i == n) and Color3.fromRGB(60, 130, 90) or Color3.fromRGB(45, 48, 60) end
 end
-for i, key in ipairs({"tab_main", "tab_soon", "tab_drv", "tab_yaz", "tab_rob"}) do
+for i, key in ipairs({"tab_main", "tab_soon", "tab_drv", "tab_yaz", "tab_rob", "tab_nuk"}) do
     local tb = Instance.new("TextButton", frame)
-    tb.Size = UDim2.new(0, 37, 0, 22); tb.Position = UDim2.new(0, 3 + (i - 1) * 38, 0, 4); tb.TextScaled = true
+    tb.Size = UDim2.new(0, 31, 0, 22); tb.Position = UDim2.new(0, 3 + (i - 1) * 32, 0, 4); tb.TextScaled = true
     tb.TextColor3 = Color3.new(1, 1, 1); tb.Font = Enum.Font.Code; tb.TextSize = 12; tb.Text = GENV.SPRB_T(key)
     tb.MouseButton1Click:Connect(function() setTab(i) end)
     tabBtns[i] = tb
@@ -4866,7 +4870,7 @@ end)
 setTab(1)
 -- KUCULT / BUYUT (telefonda ekran yer kaplamasin diye)
 local colBtn = Instance.new("TextButton", frame)
-colBtn.Size = UDim2.new(0, 22, 0, 22); colBtn.Position = UDim2.new(0, 194, 0, 4)
+colBtn.Size = UDim2.new(0, 22, 0, 22); colBtn.Position = UDim2.new(0, 197, 0, 4)
 colBtn.BackgroundColor3 = Color3.fromRGB(110, 40, 40); colBtn.TextColor3 = Color3.new(1, 1, 1); colBtn.Font = Enum.Font.GothamBold; colBtn.TextSize = 14
 colBtn.Text = "-"
 colBtn.MouseButton1Click:Connect(function()
@@ -4876,6 +4880,633 @@ colBtn.MouseButton1Click:Connect(function()
     setTab(curTab)
 end)
 end
+-- ===== NUK SEKMESI (Page7): SPRB NUK, coklu oyuncu secimli surum =====
+;(function()
+    local page7 = GENV.SPRB_NUKPG
+    if not page7 then return end
+    if GENV.SPRB_NUKE_KAPAT then pcall(GENV.SPRB_NUKE_KAPAT) end   -- eski kopya varsa kapat
+    local L = GENV.SPRB_L
+    local Players = game:GetService("Players")
+    local UIS = game:GetService("UserInputService")
+    local WS = game:GetService("Workspace")
+    local GuiService = game:GetService("GuiService")
+    local LP = Players.LocalPlayer
+    local V, CF = Vector3.new, CFrame.new
+
+    local canli = true
+    local nukeActive = false
+    local nukeMode = "cursor" -- "cursor", "all", "char", "selected"
+    local selectedPlayers = {} -- [Player] = true
+    local slotTurrets = {}
+    local slotReloading = {}
+    local con = {}
+    local durum = ""
+
+    -- ===== Yardimci Fonksiyonlar =====
+    local function getRFs()
+        local ch = LP.Character
+        local bp = LP:FindFirstChild("Backpack")
+        if ch and bp then
+            for _, toolName in ipairs({ "BuildingTool", "DeleteTool", "DeletingTool" }) do
+                local t = bp:FindFirstChild(toolName)
+                if t then
+                    t.Parent = ch
+                end
+            end
+        end
+        local bt = (ch and ch:FindFirstChild("BuildingTool")) or (bp and bp:FindFirstChild("BuildingTool"))
+        local dt = (ch and (ch:FindFirstChild("DeleteTool") or ch:FindFirstChild("DeletingTool")))
+            or (bp and (bp:FindFirstChild("DeleteTool") or bp:FindFirstChild("DeletingTool")))
+        return bt and bt:FindFirstChild("RF"), dt and dt:FindFirstChild("RF")
+    end
+
+    local function blocksFolder()
+        local blocks = WS:FindFirstChild("Blocks") or WS:FindFirstChild("Block")
+        if not blocks then
+            return nil
+        end
+        local f = blocks:FindFirstChild(LP.Name) or (LP.DisplayName and blocks:FindFirstChild(LP.DisplayName))
+        if not f then
+            for _, ch in ipairs(blocks:GetChildren()) do
+                if ch.Name:lower() == LP.Name:lower() then
+                    f = ch
+                    break
+                end
+            end
+        end
+        return f
+    end
+
+    local function detectTurret()
+        local candidates = { "CannonTurret", "Cannon", "CannonEgg", "SnowballTurret" }
+        for _, name in ipairs(candidates) do
+            local cnt = 0
+            pcall(function()
+                local dataFolder = LP:FindFirstChild("Data")
+                local invVal = dataFolder and dataFolder:FindFirstChild(name)
+                if invVal then
+                    local okV, vV = pcall(function()
+                        return invVal.Value
+                    end)
+                    if okV and type(vV) == "number" and vV > 0 then
+                        cnt = vV
+                    elseif type(invVal) == "number" and invVal > 0 then
+                        cnt = invVal
+                    end
+                end
+            end)
+            if cnt and cnt > 0 then
+                return name, cnt
+            end
+        end
+        return "CannonTurret", 1
+    end
+
+    local function getPlayerZone()
+        local tc = LP.TeamColor
+        local z = tc and WS:FindFirstChild(tc.Name .. "Zone")
+        if z and z:IsA("BasePart") then
+            return z
+        end
+        for _, q in ipairs(WS:GetChildren()) do
+            local v = q:FindFirstChild("TeamColor")
+            if v and q:IsA("BasePart") and v.Value == tc then
+                return q
+            end
+        end
+        return WS:FindFirstChild("WhiteZone")
+    end
+
+    local function plotCenterCF(slot)
+        slot = slot or 1
+        local zone = getPlayerZone()
+        local zCF = (zone and zone.CFrame) or CF(-53.565689, -12.8, -345.506866)
+        local offsetX = 6 + ((slot - 1) * 5)
+        local localCF = CF(offsetX, 5.2, -36)
+        local worldCF = zCF:ToWorldSpace(localCF)
+        return zone, localCF, worldCF
+    end
+
+    -- ===== Ateslme ve Hedefleme =====
+    local function fireTurret(turret, spawnPos, targetPos)
+        if not (turret and turret.Parent) then
+            return false
+        end
+        local okF = false
+        pcall(function()
+            local seat = turret:FindFirstChild("Seat")
+            local ctrl = seat and seat:FindFirstChild("ControlTurretScript")
+            local fireRE = ctrl and ctrl:FindFirstChild("FireRE")
+            if fireRE then
+                fireRE:FireServer(spawnPos, targetPos)
+                okF = true
+            end
+        end)
+        if not okF then
+            pcall(function()
+                for _, desc in ipairs(turret:GetDescendants()) do
+                    if desc:IsA("RemoteEvent") and (desc.Name == "Fire" or desc.Name == "FireRE" or desc.Name == "Activate") then
+                        desc:FireServer(spawnPos, targetPos)
+                        okF = true
+                        break
+                    end
+                end
+            end)
+        end
+        if not okF then
+            pcall(function()
+                local cd = turret:FindFirstChildWhichIsA("ClickDetector", true)
+                if cd and fireclickdetector then
+                    fireclickdetector(cd)
+                    okF = true
+                end
+            end)
+        end
+        return okF
+    end
+
+    local dokun
+    local ana = GENV.SPRB_PFRM   -- Placer penceresi: imlec pencerenin ustundeyken hedef alinmaz
+    local function cursorHit()
+        local okC, pos = pcall(function()
+            local mousePos = dokun or UIS:GetMouseLocation()
+            if ana and ana.Visible then
+                local gi = GuiService:GetGuiInset()
+                local a, b = ana.AbsolutePosition, ana.AbsoluteSize
+                local x, y = mousePos.X - gi.X, mousePos.Y - gi.Y
+                if x >= a.X and x <= a.X + b.X and y >= a.Y and y <= a.Y + b.Y then
+                    return nil
+                end
+            end
+            local cam = WS.CurrentCamera
+            if not cam then
+                return nil
+            end
+            local unitRay = cam:ViewportPointToRay(mousePos.X, mousePos.Y)
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+
+            local ignoreList = {}
+            if LP.Character then
+                table.insert(ignoreList, LP.Character)
+            end
+            for _, obj in ipairs(WS:GetChildren()) do
+                local nm = obj.Name:lower()
+                if nm:find("zone") then
+                    local lk = obj:FindFirstChild("Lock")
+                    if lk then
+                        table.insert(ignoreList, lk)
+                        local pt = lk:FindFirstChild("Part")
+                        if pt then
+                            table.insert(ignoreList, pt)
+                        end
+                    end
+                elseif obj.Name == "Lock" then
+                    table.insert(ignoreList, obj)
+                end
+            end
+            params.FilterDescendantsInstances = ignoreList
+
+            local result = WS:Raycast(unitRay.Origin, unitRay.Direction * 10000, params)
+            if result then
+                return result.Position
+            end
+            return unitRay.Origin + unitRay.Direction * 1000
+        end)
+        if okC and pos then
+            return pos
+        end
+        local m = LP:GetMouse()
+        return (m and m.Hit) and m.Hit.Position or nil
+    end
+
+    local function temizleToplar()
+        task.spawn(function()
+            local _, deleteRF = getRFs()
+            if deleteRF then
+                for _, t in pairs(slotTurrets) do
+                    if t and t.Parent then
+                        pcall(function()
+                            deleteRF:InvokeServer(t)
+                        end)
+                    end
+                end
+            end
+            slotTurrets = {}
+            slotReloading = {}
+        end)
+    end
+
+    -- ===== Arayuz (Page7 icine) =====
+    local function yuv(o, r)
+        local c = Instance.new("UICorner")
+        c.CornerRadius = UDim.new(0, r)
+        c.Parent = o
+    end
+
+    local function yazi(t, x, y, w, h, b, r)
+        local o = Instance.new("TextLabel")
+        o.BackgroundTransparency = 1
+        o.Position = UDim2.new(0, x, 0, y)
+        o.Size = UDim2.new(0, w, 0, h)
+        o.Text = t
+        o.TextSize = b
+        o.Font = Enum.Font.GothamBold
+        o.TextColor3 = r or Color3.fromRGB(235, 238, 245)
+        o.TextXAlignment = Enum.TextXAlignment.Left
+        o.TextWrapped = true
+        o.Parent = page7
+        return o
+    end
+
+    local KOYU = Color3.fromRGB(46, 50, 64)
+    local YESIL = Color3.fromRGB(36, 150, 82)
+    local KIRMIZI = Color3.fromRGB(176, 52, 58)
+    local MAVI = Color3.fromRGB(59, 130, 246)
+
+    local function dugme(t, x, y, w, h, r, fn, parent)
+        local o = Instance.new("TextButton")
+        o.Position = UDim2.new(0, x, 0, y)
+        o.Size = UDim2.new(0, w, 0, h)
+        o.Text = t
+        o.TextSize = 12
+        o.Font = Enum.Font.GothamBold
+        o.TextColor3 = Color3.new(1, 1, 1)
+        o.BackgroundColor3 = r
+        o.BorderSizePixel = 0
+        o.AutoButtonColor = true
+        o.Parent = parent or page7
+        yuv(o, 8)
+        o.MouseButton1Click:Connect(function()
+            if fn then
+                fn()
+            end
+        end)
+        return o
+    end
+
+    yazi(L("SPRB N\u{00DC}K", "SPRB NUKE", "SPRB NUKE"), 14, 8, 272, 24, 16)
+
+    -- Oyuncu Secim Kutusu (ScrollingFrame)
+    local listeFrame = Instance.new("ScrollingFrame")
+    listeFrame.Position = UDim2.new(0, 14, 0, 148)
+    listeFrame.Size = UDim2.new(0, 272, 0, 150)
+    listeFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+    listeFrame.BorderSizePixel = 0
+    listeFrame.ScrollBarThickness = 4
+    listeFrame.Visible = false
+    listeFrame.Parent = page7
+    yuv(listeFrame, 8)
+
+    local listLayout = Instance.new("UIListLayout")
+    listLayout.Padding = UDim.new(0, 4)
+    listLayout.Parent = listeFrame
+
+    local listPad = Instance.new("UIPadding")
+    listPad.PaddingTop = UDim.new(0, 4)
+    listPad.PaddingBottom = UDim.new(0, 4)
+    listPad.PaddingLeft = UDim.new(0, 4)
+    listPad.PaddingRight = UDim.new(0, 4)
+    listPad.Parent = listeFrame
+
+    local lDur = yazi("", 14, 152, 272, 46, 12, Color3.fromRGB(160, 200, 255))
+
+    local function listeyiYenile()
+        for _, ch in ipairs(listeFrame:GetChildren()) do
+            if ch:IsA("TextButton") then
+                ch:Destroy()
+            end
+        end
+
+        local count = 0
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP then
+                count = count + 1
+                local secili = selectedPlayers[p] == true
+                local ad = (p.DisplayName ~= p.Name) and (p.DisplayName .. " (@" .. p.Name .. ")") or p.Name
+                local btn
+                btn = dugme(
+                    (secili and "\u{2713} " or "") .. ad,
+                    0,
+                    0,
+                    250,
+                    26,
+                    secili and MAVI or KOYU,
+                    function()
+                        if selectedPlayers[p] then
+                            selectedPlayers[p] = nil
+                        else
+                            selectedPlayers[p] = true
+                        end
+                        listeyiYenile()
+                    end,
+                    listeFrame
+                )
+                btn.TextXAlignment = Enum.TextXAlignment.Left
+                local pad = Instance.new("UIPadding")
+                pad.PaddingLeft = UDim.new(0, 8)
+                pad.Parent = btn
+            end
+        end
+        listeFrame.CanvasSize = UDim2.new(0, 0, 0, count * 30 + 8)
+    end
+
+    local dAc, bCursor, bAll, bSel, bChar
+    local function ciz()
+        dAc.Text = nukeActive and L("N\u{00DC}K DURDUR (F)", "STOP NUKE (F)", "PARAR NUKE (F)")
+            or L("N\u{00DC}K BA\u{015E}LAT (F)", "START NUKE (F)", "INICIAR NUKE (F)")
+        dAc.BackgroundColor3 = nukeActive and KIRMIZI or YESIL
+
+        bCursor.BackgroundColor3 = (nukeMode == "cursor") and MAVI or KOYU
+        bAll.BackgroundColor3 = (nukeMode == "all") and MAVI or KOYU
+        bSel.BackgroundColor3 = (nukeMode == "selected") and MAVI or KOYU
+        bChar.BackgroundColor3 = (nukeMode == "char") and MAVI or KOYU
+
+        if nukeMode == "selected" then
+            listeFrame.Visible = true
+            lDur.Position = UDim2.new(0, 14, 0, 304)
+            listeyiYenile()
+        else
+            listeFrame.Visible = false
+            lDur.Position = UDim2.new(0, 14, 0, 152)
+        end
+    end
+
+    local function kapat()
+        canli = false
+        nukeActive = false
+        temizleToplar()
+        for _, c in ipairs(con) do
+            pcall(function()
+                c:Disconnect()
+            end)
+        end
+        if GENV.SPRB_NUKE_KAPAT == kapat then
+            GENV.SPRB_NUKE_KAPAT = nil
+        end
+    end
+
+    local function baslatDurdur()
+        if nukeActive then
+            nukeActive = false
+            ciz()
+            temizleToplar()
+            durum = L("N\u{00FC}k durduruldu.", "Nuke stopped.", "Nuke detenido.")
+            return
+        end
+
+        local buildRF, deleteRF = getRFs()
+        if not buildRF then
+            durum = L("Hata: BuildingTool bulunamad\u{0131}!", "Error: BuildingTool missing!", "Error: Falta BuildingTool!")
+            return
+        end
+
+        local playerBlocks = blocksFolder()
+        if not playerBlocks then
+            durum = L("Hata: Blocks klas\u{00F6}r\u{00FC}n bulunamad\u{0131}!", "Error: Blocks folder missing!", "Error: Falta carpeta Blocks!")
+            return
+        end
+
+        local turretType, turretCount = detectTurret()
+        nukeActive = true
+        ciz()
+        durum = string.format(
+            L("N\u{00FC}k aktif (%s x%d)", "Nuke active (%s x%d)", "Nuke activo (%s x%d)"),
+            turretType,
+            turretCount
+        )
+
+        task.spawn(function()
+            local shotIndex = 0
+            local poolCapacity = math.clamp(turretCount, 1, 15)
+            slotTurrets = {}
+            slotReloading = {}
+
+            local function spawnSlot(slot)
+                if not nukeActive or not buildRF or not playerBlocks then
+                    return nil
+                end
+                local zone, localCF, worldCF = plotCenterCF(slot)
+                local bId = turretCount or 1
+                pcall(function()
+                    buildRF:InvokeServer(turretType, bId, zone, localCF, true, worldCF, false, true)
+                end)
+
+                local found = nil
+                local t0 = os.clock()
+                while not found and (os.clock() - t0 < 0.3) and nukeActive do
+                    for _, b in ipairs(playerBlocks:GetChildren()) do
+                        if b.Name == turretType or b.Name:find("Cannon") or b.Name:find("Turret") then
+                            local okP, piv = pcall(function()
+                                return b:GetPivot().Position
+                            end)
+                            if okP and piv and (piv - worldCF.Position).Magnitude < 4.5 then
+                                found = b
+                                break
+                            end
+                        end
+                    end
+                    if not found then
+                        task.wait(0.01)
+                    end
+                end
+                return found
+            end
+
+            for s = 1, poolCapacity do
+                if not nukeActive then
+                    break
+                end
+                local turr = spawnSlot(s)
+                if turr then
+                    slotTurrets[s] = turr
+                end
+                task.wait(0.01)
+            end
+
+            local currentSlot = 1
+            local shotInterval = math.clamp(0.10 / poolCapacity, 0.02, 0.05)
+
+            while nukeActive and canli do
+                for s = 1, poolCapacity do
+                    local t = slotTurrets[s]
+                    if (not t or not t.Parent) and not slotReloading[s] and nukeActive then
+                        slotReloading[s] = true
+                        task.spawn(function()
+                            local rep = spawnSlot(s)
+                            slotTurrets[s] = rep
+                            slotReloading[s] = false
+                        end)
+                    end
+                end
+
+                local targetPos = nil
+                if nukeMode == "all" then
+                    local targets = {}
+                    for _, p in ipairs(Players:GetPlayers()) do
+                        if p ~= LP then
+                            local chr = p.Character
+                            local hrp = chr and chr:FindFirstChild("HumanoidRootPart")
+                            if hrp then
+                                targets[#targets + 1] = { pos = hrp.Position }
+                            end
+                        end
+                    end
+                    if #targets > 0 then
+                        targetPos = targets[(shotIndex % #targets) + 1].pos
+                    end
+                elseif nukeMode == "selected" then
+                    local targets = {}
+                    for p, isSel in pairs(selectedPlayers) do
+                        if isSel and p and p.Parent == Players then
+                            local chr = p.Character
+                            local hrp = chr and chr:FindFirstChild("HumanoidRootPart")
+                            if hrp then
+                                targets[#targets + 1] = { pos = hrp.Position }
+                            end
+                        end
+                    end
+                    if #targets > 0 then
+                        targetPos = targets[(shotIndex % #targets) + 1].pos
+                    end
+                elseif nukeMode == "char" then
+                    local chr = LP.Character
+                    local hrp = chr and chr:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        targetPos = hrp.Position
+                    end
+                else
+                    targetPos = cursorHit()
+                end
+
+                if targetPos then
+                    local firedSlot = nil
+                    for offset = 0, poolCapacity - 1 do
+                        local s = ((currentSlot - 1 + offset) % poolCapacity) + 1
+                        local t = slotTurrets[s]
+                        if t and t.Parent and not slotReloading[s] then
+                            firedSlot = s
+                            break
+                        end
+                    end
+
+                    if firedSlot then
+                        local turretToFire = slotTurrets[firedSlot]
+                        slotReloading[firedSlot] = true
+                        shotIndex = shotIndex + 1
+                        local spawnPos = targetPos + V(0, 0.05, 0)
+                        fireTurret(turretToFire, spawnPos, targetPos)
+
+                        task.spawn(function()
+                            task.wait(0.08)
+                            if deleteRF and turretToFire and turretToFire.Parent then
+                                pcall(function()
+                                    deleteRF:InvokeServer(turretToFire)
+                                end)
+                            end
+                            task.wait(0.01)
+                            if nukeActive then
+                                local rep = nil
+                                local retries = 0
+                                while nukeActive and not rep and retries < 4 do
+                                    retries = retries + 1
+                                    rep = spawnSlot(firedSlot)
+                                    if not rep then
+                                        task.wait(0.03)
+                                    end
+                                end
+                                slotTurrets[firedSlot] = rep
+                            else
+                                slotTurrets[firedSlot] = nil
+                            end
+                            slotReloading[firedSlot] = false
+                        end)
+
+                        currentSlot = (firedSlot % poolCapacity) + 1
+                        task.wait(shotInterval)
+                    else
+                        task.wait(0.01)
+                    end
+                else
+                    task.wait(0.04)
+                end
+            end
+
+            temizleToplar()
+        end)
+    end
+
+    dAc = dugme("", 14, 42, 272, 38, YESIL, baslatDurdur)
+
+    yazi(L("Hedef Modu:", "Target Mode:", "Modo Objetivo:"), 14, 86, 272, 20, 12, Color3.fromRGB(180, 185, 200))
+
+    -- 4 mod dugmesi, sayfa genisligine esit bolunmus: Imlec, Herkes, Secili, Ben
+    bCursor = dugme(L("\u{0130}ML\u{00C7}", "CURSOR", "CURSOR"), 14, 110, 62, 30, MAVI, function()
+        nukeMode = "cursor"
+        ciz()
+    end)
+    bAll = dugme(L("HERKES", "ALL", "TODOS"), 84, 110, 62, 30, KOYU, function()
+        nukeMode = "all"
+        ciz()
+    end)
+    bSel = dugme(L("SE\u{00C7}\u{0130}L\u{0130}", "SELECT", "ELEGIR"), 154, 110, 62, 30, KOYU, function()
+        nukeMode = "selected"
+        ciz()
+    end)
+    bChar = dugme(L("BEN", "SELF", "YO"), 224, 110, 62, 30, KOYU, function()
+        nukeMode = "char"
+        ciz()
+    end)
+
+    ciz()
+
+    -- Oyuncu giris/cikis takibi
+    con[#con + 1] = Players.PlayerAdded:Connect(function()
+        if nukeMode == "selected" then
+            listeyiYenile()
+        end
+    end)
+    con[#con + 1] = Players.PlayerRemoving:Connect(function(p)
+        selectedPlayers[p] = nil
+        if nukeMode == "selected" then
+            listeyiYenile()
+        end
+    end)
+
+    -- Kisayol (F) ve Dokunmatik Destegi (F: sekme aciksa baslatir, calisiyorsa her yerden durdurur)
+    con[#con + 1] = UIS.InputBegan:Connect(function(i, g)
+        if g then
+            return
+        end
+        if i.KeyCode == Enum.KeyCode.F then
+            if nukeActive or page7.Visible then
+                baslatDurdur()
+            end
+        elseif i.UserInputType == Enum.UserInputType.MouseButton1 then
+            dokun = nil
+        elseif i.UserInputType == Enum.UserInputType.Touch then
+            local gi = GuiService:GetGuiInset()
+            dokun = Vector2.new(i.Position.X, i.Position.Y + gi.Y)
+        end
+    end)
+
+    GENV.SPRB_NUKE_KAPAT = kapat
+
+    task.spawn(function()
+        while canli do
+            if not page7.Parent then
+                kapat()
+                break
+            end
+            if lDur.Text ~= durum then
+                lDur.Text = durum
+            end
+            task.wait(0.15)
+        end
+    end)
+
+    durum = L("Haz\u{0131}r: Mod se\u{00E7} ve BA\u{015E}LAT'a bas.", "Ready: Select mode and START.", "Listo: Elige modo e INICIA.")
+end)()
 local lbl = Instance.new("TextLabel", frame.Page1)
 lbl.Size = UDim2.new(1, -8, 0, 24); lbl.Position = UDim2.new(0, 4, 0, 4); lbl.BackgroundTransparency = 1
 -- ana sayac cubugu: INF ilerlemesi (yesil) / parca ilerlemesi (mavi) yazinin arkasinda dolar
