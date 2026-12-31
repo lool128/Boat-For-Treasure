@@ -1,7 +1,7 @@
--- SPRB_Surus surum=15 api=1
+-- SPRB_Surus surum=16 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
-if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
+if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
 local GENV, LP, RepS, RunS, STAGE_Y, TOOLS, WS, conns, corner, ensure, findTool, groupAABB, gui, hum, infBlocks, log, mouse, notify, rfOf, trackedBy, v2Ctx, waitFor = A.GENV, A.LP, A.RepS, A.RunS, A.STAGE_Y, A.TOOLS, A.WS, A.conns, A.corner, A.ensure, A.findTool, A.groupAABB, A.gui, A.hum, A.infBlocks, A.log, A.mouse, A.notify, A.rfOf, A.trackedBy, A.v2Ctx, A.waitFor
 local X = A.X
 local D, L, UIS, V0, Y1, alive, anch, begin, box, clk, coll, delCars, draw, finish, groups, guard, hand, hrpOf, inPlot, modelOf, own, park, pick, putCars, repair, setSel = X.D, X.L, X.UIS, X.V0, X.Y1, X.alive, X.anch, X.begin, X.box, X.clk, X.coll, X.delCars, X.draw, X.finish, X.groups, X.guard, X.hand, X.hrpOf, X.inPlot, X.modelOf, X.own, X.park, X.pick, X.putCars, X.repair, X.setSel
@@ -173,7 +173,7 @@ do
             if not seen[r] then seen[r] = true; local rr = S.rel[r]; u[#u + 1] = rr and {r, rr, S.wg and S.wg[r]} or {q, rel, S.wg and S.wg[q]} end
         end end
         if S.free and D.S == S and not S.fixing and not S.stuck then for _, e in ipairs(u) do if e[1].Anchored then
-            S.stuck = true; log("YAPIYI SUR | surulen yapi sabit bir bloga yapisti: " .. tostring(e[1].Parent)); notify(L("Yap\u{0131} ba\u{015F}ka blo\u{011F}a yap\u{0131}\u{015F}t\u{0131}. DUR'a bas, sonra DEVAM", "Build stuck to another block. Press STOP, then RESUME", "Pegada a otro bloque. Termina y repite")) break
+            S.stuck = true; log("YAPIYI SUR | surulen yapi sabit bir bloga yapisti: " .. tostring(e[1].Parent)); notify(L("Yap\u{0131} ba\u{015F}ka blo\u{011F}a yap\u{0131}\u{015F}t\u{0131}. DUR'a bas, sonra DEVAM", "Build stuck to another block. Press STOP, then RESUME", "Pegada a otro bloque. Pulsa PARAR y luego SEGUIR")) break
         end end end
         S.u = u; S.tu = os.clock()
     end
@@ -337,7 +337,7 @@ do
             if not more then break end
         end
         models = {}; for i, p in ipairs(S.P) do models[i] = p.m end
-        for _, q in ipairs(A.queue) do if q.existing and S.byM[q.existing] then return nil, L("Bu yap\u{0131}n\u{0131}n kuyrukta i\u{015F}i var, bitsin", "This build has queued jobs", "Tiene trabajos en cola") end end
+        for _, q in ipairs(A.queue) do if q.existing and S.byM[q.existing] then return nil, L("Bu yap\u{0131}n\u{0131}n kuyrukta i\u{015F}i var, bitsin", "This build has queued jobs, wait", "Esta obra tiene trabajos en cola, espera") end end
         guard(S, true)
         local bcf, bsz = groupAABB(models)
         local F0 = CFrame.new(bcf.Position)
@@ -612,8 +612,8 @@ do
         S.pos = S.c0   -- arsaya alinmis yapi eski yerine doner
         S.tb = os.clock() - t0
         log(string.format("YAPIYI SUR | %d blok, %d ayri parca, %d tasiyici | %s | kontrol %s | %.2f sn", #S.P, #gs, #S.cars, lift and "arsa disindan alindi" or "arsa icinde", S.unsure and got and "BELIRSIZ (sahip gorunmuyor, kaymiyor)" or got and "ALINDI" or "ALINAMADI", S.tb))
-        if why or not got or D.halt then fix(S) return nil, why or (D.halt and "durduruldu") or L("Kontrol al\u{0131}namad\u{0131}, yap\u{0131} eski yerine konuyor", "No control, build locked in place", "Sin control, fijada"), S.bad end
-        if S.left > 0 then notify(S.left .. L(" blok al\u{0131}namad\u{0131}, yerinde kald\u{0131}. Kalan\u{0131} s\u{00FC}r\u{00FC}l\u{00FC}yor", " blocks stayed in place, driving the rest", " bloques quedaron, sigue el resto")) end
+        if why or not got or D.halt then fix(S) return nil, why or (D.halt and "durduruldu") or L("Kontrol al\u{0131}namad\u{0131}, yap\u{0131} eski yerine konuyor", "No control, putting the build back", "Sin control, vuelve a su sitio"), S.bad end
+        if S.left > 0 then notify(S.left .. L(" blok al\u{0131}namad\u{0131}, yerinde kald\u{0131}. Kalan\u{0131} s\u{00FC}r\u{00FC}l\u{00FC}yor", " blocks could not be taken and stayed. Driving the rest", " bloques no se pudieron tomar. Se conduce el resto")) end
         return S
     end
     -- alinamayan esya: sil ve devam et / vazgec
@@ -677,7 +677,7 @@ do
         local k = i.KeyCode == Enum.KeyCode.R and "R" or i.KeyCode == Enum.KeyCode.T and "T"
         if not k then return end
         local c = LP.Character
-        for _, t in ipairs(c and c:GetChildren() or {}) do if t:IsA("Tool") and t.Name:sub(1, 4) == "SPRB" then return end end   -- alet elde: tus aletin
+        for _, t in ipairs(c and c:GetChildren() or {}) do if t:IsA("Tool") and (t:GetAttribute("SPRBAlet") or t.Name:sub(1, 4) == "SPRB") then return end end   -- alet elde: tus aletin
         D.tilt(k)
     end))
     -- opt: follow | name | fl | to = {model, CFrame} (o blok oraya gelecek sekilde git ve sabitle)
@@ -1018,7 +1018,7 @@ do
         anch(k, false, S)
         log(string.format("SERVO INF | kopya servo yerinde %d/%d", #k, #need))
     end
-    D.start = function() local l = alive(D.list); if #l == 0 then notify(L("\u{00D6}nce YAPI SE\u{00C7}'e bas, yap\u{0131}na t\u{0131}kla", "Press SELECT, then click your build", "Pulsa ELEGIR y haz clic")) return end run(l) end
+    D.start = function() local l = alive(D.list); if #l == 0 then notify(L("\u{00D6}nce YAPI SE\u{00C7}'e bas, yap\u{0131}na t\u{0131}kla", "Press SELECT first, then click your build", "Pulsa ELEGIR y haz clic en tu obra")) return end run(l) end
     D.clk = clk
     D.go = function(l, o) setSel(l, true); run(alive(l), o) end   -- SURUS kartlari
     D.stop = function()   -- birak: oldugu yerde sabitlenir; donus: bitti mi
@@ -1091,14 +1091,14 @@ do
         local bK = bt(8, 148, 216, 28, "", Color3.fromRGB(28, 110, 150), function() D.tkAc() end); bK.TextSize = 12
         D.draw = function()
             if D.pbar then D.pbar() end
-            bK.Text = L("TELEK\u{0130}NEZ\u{0130}", "TELEKINESIS", "TELEQUINESIS") .. (D.tkOn and L(": A\u{00C7}IK", ": ON", ": SI") or ""); bK.BackgroundColor3 = D.tkOn and GRN or Color3.fromRGB(28, 110, 150)
-            bP.Text = D.pick and L("yap\u{0131}na t\u{0131}kla...", "click a build...", "clic...") or L("YAPI SE\u{00C7}", "SELECT", "ELEGIR"); bP.BackgroundColor3 = D.pick and GRN or BLU
+            bK.Text = L("TELEK\u{0130}NEZ\u{0130}", "TELEKINESIS", "TELEQUINESIS") .. (D.tkOn and L(": A\u{00C7}IK", ": ON", ": S\u{00CD}") or ""); bK.BackgroundColor3 = D.tkOn and GRN or Color3.fromRGB(28, 110, 150)
+            bP.Text = D.pick and L("yap\u{0131}na t\u{0131}kla...", "click your build...", "haz clic en tu obra...") or L("YAPI SE\u{00C7}", "SELECT", "ELEGIR"); bP.BackgroundColor3 = D.pick and GRN or BLU
             bY.Text = D.yon and L("Y\u{00F6}n: kamera", "Turn: camera", "Giro: c\u{00E1}mara") or L("Y\u{00F6}n: sabit", "Turn: fixed", "Giro: fijo")
             bG.Text = D.S and L("DUR", "STOP", "PARAR") or D.run and "..." or (D.P and not D.P.name) and L("DEVAM", "RESUME", "SEGUIR") or L("S\u{00DC}R", "DRIVE", "CONDUCIR"); bG.BackgroundColor3 = D.S and Color3.fromRGB(170, 100, 30) or GRN
             st.Text = D.S and L("S\u{00FC}r\u{00FC}l\u{00FC}yor: ", "Driving: ", "Conduciendo: ") .. #D.S.P .. L(" blok, ", " blocks, ", " bloques, ") .. #D.S.cars .. L(" ta\u{015F}\u{0131}y\u{0131}c\u{0131}", " carriers", " portadores")
-                or D.run and (A.busy and L("Placer\u{2019}\u{0131}n turu bitince al\u{0131}nacak...", "After the placer turn...", "Tras el turno...") or L("Bekle...", "Wait...", "Espera..."))
+                or D.run and (A.busy and L("Placer\u{2019}\u{0131}n turu bitince al\u{0131}nacak...", "Starts after the placer finishes its round...", "Empieza cuando el placer termine su ronda...") or L("Bekle...", "Wait...", "Espera..."))
                 or #D.list > 0 and #D.list .. L(" blok se\u{00E7}ili", " blocks selected", " bloques elegidos")
-                or L("YAPI SE\u{00C7}'e bas, yap\u{0131}na t\u{0131}kla", "Press SELECT, click your build", "Pulsa ELEGIR y haz clic")
+                or L("YAPI SE\u{00C7}'e bas, yap\u{0131}na t\u{0131}kla", "Press SELECT, click your build", "Pulsa ELEGIR y haz clic en tu obra")
         end
         draw()
     end
@@ -1147,11 +1147,11 @@ do
             bM.Text = L("G\u{00F6}vde: ", "Body: ", "Cuerpo: ") .. L(unpack(DEN[D.den]))
             ti.Text = P.name or L("Yap\u{0131}n", "Your build", "Tu construcci\u{00F3}n")
             local fo = go and S.follow == true
-            ss.Text = fo and L("Takip ediyor", "Following", "Siguiendo") or go and L("S\u{00FC}r\u{00FC}l\u{00FC}yor", "Driving", "Conduciendo") or D.run and L("Bekle...", "Wait...", "Espera...") or L("Durdu, sabit", "Stopped", "Parada")
+            ss.Text = fo and L("Takip ediyor", "Following", "Siguiendo") or go and L("S\u{00FC}r\u{00FC}l\u{00FC}yor", "Driving", "Conduciendo") or D.run and L("Bekle...", "Wait...", "Espera...") or L("Durdu, sabit", "Stopped, locked", "Parada, fija")
             for _, e in ipairs(K) do if e.c == KEY then e.b.Visible = not fo end end
             bB.Visible = not fo; hl.Visible = fo
             local ar = D.arb and not fo
-            bA.Text = L("ARABA MODU: ", "CAR MODE: ", "MODO COCHE: ") .. (D.arb and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO")); bA.BackgroundColor3 = D.arb and GRN or KEY
+            bA.Text = L("ARABA MODU: ", "CAR MODE: ", "MODO COCHE: ") .. (D.arb and L("A\u{00C7}IK", "ON", "S\u{00CD}") or L("KAPALI", "OFF", "NO")); bA.BackgroundColor3 = D.arb and GRN or KEY
             for _, e in ipairs(K) do
                 if e.n == "Space" then e.b.Text = ar and L("\u{00D6}N\u{00DC}\n\u{00C7}EV\u{0130}R", "TURN\nFRONT", "GIRAR\nFRENTE") or L("YUKARI", "UP", "SUBIR") elseif e.n == "LeftControl" then e.b.Visible = not ar
                 elseif e.n == "W" then e.b.Text = ar and L("GAZ", "GAS", "GAS") or L("\u{0130}LER\u{0130}", "FORWARD", "ADELANTE") end
@@ -1166,7 +1166,7 @@ do
             local ty, S = UIS:GetFocusedTextBox() ~= nil, D.S
             if not D.ft or os.clock() - D.ft > 0.5 then D.ft = os.clock()
                 if S and S.fz then local c, x = GENV.SPRB_FIZ.live(S.fz)
-                    fz.Text = c == 0 and L("Fizik: \u{00E7}ekme yok", "Physics: no pull", "F\u{00ED}sica: bien") or string.format(L("\u{00C7}EKME %d, %.0f stud", "PULL %d, %.0f studs", "TIR\u{00D3}N %d, %.0f"), c, x)
+                    fz.Text = c == 0 and L("Fizik: \u{00E7}ekme yok", "Physics: no pull", "F\u{00ED}sica: sin tirones") or string.format(L("\u{00C7}EKME %d, %.0f stud", "PULL %d, %.0f studs", "TIR\u{00D3}N %d, %.0f studs"), c, x)
                     fz.TextColor3 = c == 0 and Color3.fromRGB(151, 196, 89) or Color3.fromRGB(240, 120, 90)
                 else fz.Text = "" end
             end
@@ -1296,7 +1296,7 @@ do
             if tutan() then if cek then TK.d = enAz(D.S) + 4; TK.o = V0; TK.x, TK.y = 0, 0; TK.z = nil else TK.birak() end draw() return end
             if D.run then return end
             local m, l; if not (dugme and #D.list > 0) then m = hedefBlok() end
-            if m and oynayan(m) then notify(L("Bu, hareketli haritan\u{0131}n par\u{00E7}as\u{0131}. \u{00D6}nce HAREKET'i durdur", "This is part of the moving map. Stop MOTION first", "Es parte del mapa en movimiento. P\u{00E1}ralo antes")) return end
+            if m and oynayan(m) then notify(L("Bu, hareketli haritan\u{0131}n par\u{00E7}as\u{0131}. \u{00D6}nce HAREKET'i durdur", "This is part of the moving map. Stop MOTION first", "Es parte del mapa en movimiento. Para el MOVIMIENTO antes")) return end
             if m then l = D.sel[m] and alive(D.list) or cluster(m) elseif #D.list > 0 then l = alive(D.list) end   -- SECILI yapi varsa bakmadan da tutar
             if not l or #l == 0 then notify(L("Kendi yap\u{0131}na bak ya da \u{00F6}nce YAPI SE\u{00C7}", "Aim at your own build or SELECT one first", "Apunta a tu obra o pulsa ELEGIR")) return end
             if #l > ENC then notify(string.format(L("Bu yap\u{0131} \u{00E7}ok b\u{00FC}y\u{00FC}k: %d blok (en fazla %d)", "This build is too big: %d blocks (max %d)", "Obra demasiado grande: %d bloques (m\u{00E1}x. %d)"), #l, ENC)) return end
@@ -1360,7 +1360,7 @@ do
                         for _, m in ipairs(l) do local q = m.PPart.CFrame; esk[#esk + 1] = {m, q}; isl[#isl + 1] = {m, q + d} end
                     end end
                     log("TELEKINEZI | topla: " .. #al .. " parca, " .. #isl .. " blok"); git(isl)
-                    GENV.SPRB_TBAR(L("Topland\u{0131}. Be\u{011F}enmediysen geri koy", "Gathered. Not happy? Put them back", "Juntados. \u{00BF}Devolverlos?"), {{L("GER\u{0130} KOY", "PUT BACK", "DEVOLVER"), Color3.fromRGB(120, 60, 40), function() GENV.SPRB_TBAR(); local l = {}; for _, e in ipairs(esk) do if e[1].Parent then l[#l + 1] = e end end git(l) end}, {L("TAMAM", "OK", "LISTO"), Color3.fromRGB(70, 60, 62), function() GENV.SPRB_TBAR() end}})
+                    GENV.SPRB_TBAR(L("Topland\u{0131}. Be\u{011F}enmediysen geri koy", "Gathered. Not happy? Put them back", "Juntados. \u{00BF}No te gusta? Devu\u{00E9}lvelos"), {{L("GER\u{0130} KOY", "PUT BACK", "DEVOLVER"), Color3.fromRGB(120, 60, 40), function() GENV.SPRB_TBAR(); local l = {}; for _, e in ipairs(esk) do if e[1].Parent then l[#l + 1] = e end end git(l) end}, {L("TAMAM", "OK", "LISTO"), Color3.fromRGB(70, 60, 62), function() GENV.SPRB_TBAR() end}})
                 end},
                 {L("VAZGE\u{00C7}", "CANCEL", "CANCELAR"), Color3.fromRGB(70, 60, 62), function() GENV.SPRB_TBAR() end}})
         end
@@ -1425,7 +1425,7 @@ do
             bT.Text = S and L("BIRAK\nt\u{0131}k", "DROP\nclick", "SOLTAR\nclic") or D.run and "..." or L("TUT\nt\u{0131}k", "GRAB\nclick", "TOMAR\nclic"); bT.BackgroundColor3 = S and Color3.fromRGB(150, 55, 55) or Color3.fromRGB(45, 120, 70)
             bG.BackgroundColor3 = S and TK.z and Color3.fromRGB(90, 190, 230) or Color3.fromRGB(50, 110, 140)
             bV.Text = "WASD V\n" .. (TK.yapi and L("YAPI", "BUILD", "OBRA") or L("KARAKTER", "WALK", "ANDAR"))
-            bS.Text = D.pick and L("yap\u{0131}na t\u{0131}kla...", "click a build...", "clic...") or #D.list > 0 and not S and L("SE\u{00C7}\u{0130}L\u{0130}: ", "SELECTED: ", "ELEGIDOS: ") .. #D.list or L("YAPI SE\u{00C7}", "SELECT", "ELEGIR"); bS.BackgroundColor3 = D.pick and Color3.fromRGB(45, 120, 70) or Color3.fromRGB(50, 80, 130)
+            bS.Text = D.pick and L("yap\u{0131}na t\u{0131}kla...", "click your build...", "haz clic en tu obra...") or #D.list > 0 and not S and L("SE\u{00C7}\u{0130}L\u{0130}: ", "SELECTED: ", "ELEGIDOS: ") .. #D.list or L("YAPI SE\u{00C7}", "SELECT", "ELEGIR"); bS.BackgroundColor3 = D.pick and Color3.fromRGB(45, 120, 70) or Color3.fromRGB(50, 80, 130)
             bO.Text = L("BLOKLARIMI TOPLA", "GATHER BLOCKS", "JUNTAR BLOQUES")
             ne.Text = S and (TK.v and L("F\u{0131}rlat\u{0131}ld\u{0131}!", "Thrown!", "\u{00A1}Lanzada!") or TK.z and L("Donduruldu", "Frozen", "Congelada") or L("Tutuluyor: ", "Holding: ", "Sujetando: ") .. #S.P .. L(" blok", " blocks", " bloques")) or D.run and L("Al\u{0131}n\u{0131}yor...", "Taking...", "Tomando...") or L("Kendi yap\u{0131}na t\u{0131}kla ya da YAPI SE\u{00C7}", "Click your build or press SELECT", "Haz clic en tu obra o ELEGIR")
         end

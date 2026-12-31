@@ -1,7 +1,7 @@
--- SPRB_Labirent surum=15 api=1
+-- SPRB_Labirent surum=16 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
-if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
+if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
 local GENV, LP, RepS, RunS, STAGE_Y, TOOLS, corner, ensure, error, groupAABB, gui, log, notify, rfOf, trackedBy, v2Ctx, waitFor = A.GENV, A.LP, A.RepS, A.RunS, A.STAGE_Y, A.TOOLS, A.corner, A.ensure, A.error, A.groupAABB, A.gui, A.log, A.notify, A.rfOf, A.trackedBy, A.v2Ctx, A.waitFor
 local X = A.X
 local D, L, V0, anch, begin, coll, delCars, draw, finish, groups, guard, hand, hrpOf, own, park, pick, putCars, repair = X.D, X.L, X.V0, X.anch, X.begin, X.coll, X.delCars, X.draw, X.finish, X.groups, X.guard, X.hand, X.hrpOf, X.own, X.park, X.pick, X.putCars, X.repair
@@ -2386,7 +2386,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                 end
                 local ya; for _, b in pairs(G.yb) do if b.ben then ya = true end end
                 G.onc = {p = me.pos, y = oda_ and "aktarma (donus odasi)" or kuyu and "cukur" or ya and "Azrail (hareketli)" or nil}
-                if kuyu or oda_ then G.kt = G.kt or now; if now - G.kt > (oda_ and 7 or 4) then if not G.kl then G.kl = true; log("PORTAL CALISMADI | " .. tostring(G.onc.y) .. " (script isinlamaz, oyuncuya soylendi)") end; G.kt = now; yaz(oda_ and L("Portal almad\u{0131}: portal\u{0131}n \u{00FC}st\u{00FC}nde Z\u{0131}PLA", "Portal missed: JUMP on the portal", "El portal fall\u{00F3}: SALTA encima") or L("Bekle, Azrail geliyor", "Wait, the Reaper is coming", "Espera, la Muerte viene"), 4) end else G.kt = nil end
+                if kuyu or oda_ then G.kt = G.kt or now; if now - G.kt > (oda_ and 7 or 4) then if not G.kl then G.kl = true; log("PORTAL CALISMADI | " .. tostring(G.onc.y) .. " (script isinlamaz, oyuncuya soylendi)") end; G.kt = now; yaz(oda_ and L("Portal almad\u{0131}: portal\u{0131}n \u{00FC}st\u{00FC}nde ZIPLA", "Portal missed: JUMP on the portal", "El portal fall\u{00F3}: SALTA encima") or L("Bekle, Azrail geliyor", "Wait, the Reaper is coming", "Espera, la Muerte viene"), 4) end else G.kt = nil end
             end
             for _, q in ipairs(M.pp) do q.l = G.Wi * q.pos end
             if P.hrt and now - (G.ht or 0) > 0.4 then G.ht = now; for _, h in ipairs(P.hrt) do local n = 1; local l = {}; for _, q in ipairs(M.pp) do local i, j = (q.l.X - h.o) / h.C, (q.l.Z - h.o) / h.C; if i > 0 and j > 0 and i < h.N and j < h.N and q.l.Y > h.F0 - 50 and q.l.Y < h.F0 + 56 then if q == me then l[1] = {i, j} elseif n < 4 then n = n + 1; l[n] = {i, j} end end end

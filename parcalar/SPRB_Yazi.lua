@@ -1,7 +1,7 @@
--- SPRB_Yazi surum=8 api=1
+-- SPRB_Yazi surum=9 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
-if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
+if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
 local GENV, LP, WS, log = A.GENV, A.LP, A.WS, A.log
 local K, SR, L, HS = GENV.SPRB_PKT, GENV.SPRB_SUR, GENV.SPRB_L, game:GetService("HttpService")
 local UIS = game:GetService("UserInputService")
@@ -293,7 +293,7 @@ local FN = {
             for nm, k in pairs(ih) do local av = math.max(0, GENV.SPRB_Avail(nm))
                 if av < k and GENV.SPRB_RunInf then
                     log(string.format("YAZI | %s: %d gerekli, elde %d -> INF", nm, k, av))
-                    A.notify(string.format(L("%d blok eksik, INF ile \u{00FC}retiliyor", "%d blocks missing, making them with INF", "Faltan %d bloques, INF"), k - av))
+                    A.notify(string.format(L("%d blok eksik, INF ile \u{00FC}retiliyor", "%d blocks missing, making them with INF", "Faltan %d bloques, se crean con INF"), k - av))
                     A.busy = true; local ok, er = pcall(GENV.SPRB_RunInf, nm, k - av, "YAZI INF"); A.busy = false
                     if not ok then log("YAZI HATASI (INF): " .. tostring(er)) end
                     A.waitFor(function() return GENV.SPRB_Avail(nm) >= k or GENV.SPRB_HALT end, 4)
@@ -567,8 +567,8 @@ local FN = {
             local s = {}
             if d > 0.15 then n.kayik = n.kayik + 1; s[#s + 1] = string.format("%.1f stud ", d) .. L("kaym\u{0131}\u{015F}", "off", "movida") elseif don > 3 then n.kayik = n.kayik + 1; s[#s + 1] = string.format("%.0f\u{00B0} ", don) .. L("d\u{00F6}nm\u{00FC}\u{015F}", "turned", "girada") end
             local bf = w.pp.Size - e.s
-            if math.max(math.abs(bf.X), math.abs(bf.Y), math.abs(bf.Z)) > 0.06 then n.boy = n.boy + 1; s[#s + 1] = L("boyu yanl\u{0131}\u{015F} ", "wrong size ", "tama\u{00F1}o mal ") .. string.format("(%.1f %.1f %.1f)", w.pp.Size.X, w.pp.Size.Y, w.pp.Size.Z) end
-            local c = w.pp.Color; if not e.giz and math.abs(c.R - w.v.c.R) + math.abs(c.G - w.v.c.G) + math.abs(c.B - w.v.c.B) > 0.08 then n.renk = n.renk + 1; s[#s + 1] = L("rengi yanl\u{0131}\u{015F}", "wrong colour", "color mal") end
+            if math.max(math.abs(bf.X), math.abs(bf.Y), math.abs(bf.Z)) > 0.06 then n.boy = n.boy + 1; s[#s + 1] = L("boyu yanl\u{0131}\u{015F} ", "wrong size ", "tama\u{00F1}o incorrecto ") .. string.format("(%.1f %.1f %.1f)", w.pp.Size.X, w.pp.Size.Y, w.pp.Size.Z) end
+            local c = w.pp.Color; if not e.giz and math.abs(c.R - w.v.c.R) + math.abs(c.G - w.v.c.G) + math.abs(c.B - w.v.c.B) > 0.08 then n.renk = n.renk + 1; s[#s + 1] = L("rengi yanl\u{0131}\u{015F}", "wrong colour", "color incorrecto") end
             if w.pp.CanCollide and not Y.tk then n.carp = n.carp + 1 end
             if #s > 0 and #l < 12 then l[#l + 1] = harfAd(w.k) .. ": " .. table.concat(s, ", ") end
         end
@@ -610,12 +610,12 @@ local FN = {
             return table.unpack(r, 2, r.n)
         end
     end
-    arsada = asama(function() return L("Bloklar\u{0131} koyma ve boyutlama", "Placing and sizing blocks", "Poner bloques") end, function(add) return 1.5 + #add * 0.012 end, arsada)
+    arsada = asama(function() return L("Bloklar\u{0131} koyma ve boyutlama", "Placing and sizing blocks", "Poner y ajustar bloques") end, function(add) return 1.5 + #add * 0.012 end, arsada)
     gotur = asama(function() return L("Yeni harfleri yerine ta\u{015F}\u{0131}ma", "Moving new letters", "Mover letras nuevas") end, 1.5, gotur)
     harfTasi = asama(function() return L("Duran harfleri kayd\u{0131}rma", "Shifting old letters", "Desplazar letras") end, 2, harfTasi)
-    sil = asama(function() return L("Eski par\u{00E7}alar\u{0131} silme", "Deleting old pieces", "Borrar piezas") end, function(l) return 1 + #l * 0.01 end, sil)
-    ozellik = asama(function() return L("\u{00C7}arp\u{0131}\u{015F}ma ve saydaml\u{0131}k", "Collision and transparency", "Colisi\u{00F3}n") end, 1.5, ozellik)
-    dur = asama(function() return L("Takibi durdurma", "Stopping follow", "Parar") end, 2, dur)
+    sil = asama(function() return L("Eski par\u{00E7}alar\u{0131} silme", "Deleting old pieces", "Borrar piezas viejas") end, function(l) return 1 + #l * 0.01 end, sil)
+    ozellik = asama(function() return L("\u{00C7}arp\u{0131}\u{015F}ma ve saydaml\u{0131}k", "Collision and transparency", "Colisi\u{00F3}n y transparencia") end, 1.5, ozellik)
+    dur = asama(function() return L("Takibi durdurma", "Stopping follow", "Parar seguimiento") end, 2, dur)
     do   -- boya: akan renkte her 3 sn'de cagrilir, kayda yazilmaz
         local f = boya; boya = function() local t = os.clock(); local n = f(); if iz and Y.is and n > 0 then iz.as[#iz.as + 1] = {ad = L("Boyama", "Painting", "Pintar"), sn = os.clock() - t, lim = 1.5, ek = " (" .. n .. ")"} end return n end
     end
@@ -642,7 +642,7 @@ local FN = {
             f()
             task.spawn(function()
                 while Y.tk and not SR.S do task.wait(0.05) end
-                if SR.S then z.as[#z.as + 1] = {ad = L("Takibi ba\u{015F}latma (servo)", "Starting follow (servo)", "Iniciar (servo)"), sn = os.clock() - t, lim = 4}
+                if SR.S then z.as[#z.as + 1] = {ad = L("Takibi ba\u{015F}latma (servo)", "Starting follow (servo)", "Iniciar seguimiento (servo)"), sn = os.clock() - t, lim = 4}
                 else izOlay(L("Takip BA\u{015E}LAMADI", "Follow did NOT start", "NO empez\u{00F3} a seguir")); log("YAZI TAKIP | takip baslamadi") end
                 izYaz(z)
             end)
@@ -866,7 +866,7 @@ local FN = {
         local cz
         Y.rapCiz = function() rf.Visible = Y.rapAc and true or false; if Y.rapAc and not cz then cz = true; pcall(function() local z = IZ.kay[#IZ.kay]; rt.Text = z and izMetin(z) or Y.rapor() end); cz = nil end end
         local nt = lab(row(84), 0, 1, 10); nt.TextColor3 = C(150, 155, 170); nt.TextYAlignment = Enum.TextYAlignment.Top
-        local function ac(v) return v and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO") end
+        local function ac(v) return v and L("A\u{00C7}IK", "ON", "S\u{00CD}") or L("KAPALI", "OFF", "NO") end
         local son, sonP
         draw = function()
             local im = O.txt .. "|" .. O.tip .. "|" .. O.boy .. "|" .. O.kal .. "|" .. tostring(O.levha) .. O.blok .. tostring(O.canli)
@@ -892,7 +892,7 @@ local FN = {
             tR.Text = O.gec == 8 and (Y.ik and L("KEND\u{0130} GE\u{00C7}\u{0130}\u{015E}\u{0130}N: 2. rengi se\u{00E7}", "YOUR BLEND: pick colour 2", "TU DEGRADADO: color 2") or L("KEND\u{0130} GE\u{00C7}\u{0130}\u{015E}\u{0130}N: 1. rengi se\u{00E7}", "YOUR BLEND: pick colour 1", "TU DEGRADADO: color 1")) or L("TEK RENK", "ONE COLOUR", "UN COLOR")
             for i, b in ipairs(rk) do b.Text = O.gec == 0 and i == O.tek and "\u{2713}" or O.gec == 8 and (i == O.c1 and "1" or i == O.c2 and "2") or "" end
             bD.Text = O.yon == 1 and L("Ge\u{00E7}i\u{015F}: soldan sa\u{011F}a", "Blend: left to right", "Degradado: izq. a der.") or L("Ge\u{00E7}i\u{015F}: yukar\u{0131}dan a\u{015F}a\u{011F}\u{0131}", "Blend: top to bottom", "Degradado: arriba abajo")
-            bA.Text = L("Akan renk: ", "Flowing colour: ", "Color fluye: ") .. ac(O.akan); bA.BackgroundColor3 = O.akan and GRN or DRK
+            bA.Text = L("Akan renk: ", "Flowing colour: ", "Color que fluye: ") .. ac(O.akan); bA.BackgroundColor3 = O.akan and GRN or DRK
             bR.Text = (Y.rapAc and "\u{25BC} " or "\u{25BA} ") .. L("HATA RAPORU", "ERROR REPORT", "INFORME DE ERRORES") .. (IZ.kay[1] and IZ.kay[#IZ.kay].l and #IZ.kay[#IZ.kay].l > 0 and " (" .. #IZ.kay[#IZ.kay].l .. ")" or "")
             bR.BackgroundColor3 = IZ.kay[1] and #IZ.kay[#IZ.kay].l > 0 and RED or BLU
             bRk.Text = L("KOPYALA", "COPY", "COPIAR")

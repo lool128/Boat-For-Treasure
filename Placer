@@ -12,7 +12,7 @@ if GENV.SPRB_PLACERT and not GENV.SPRB_PlacerStop and GENV.SPRB_PLTH and corouti
 end
 if GENV.SPRB_PlacerStop or (GENV.SPRB_PLACERT and os.clock() - GENV.SPRB_PLACERT < 90) then
     local dl = GENV.SPRB_LANG or "tr"
-    pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB Placer", Duration = 6, Text = ({
+    pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Duration = 6, Text = ({
         tr = "Placer zaten a\u{00E7}\u{0131}k. Yeniden a\u{00E7}mak i\u{00E7}in \u{00F6}nce DURDUR + TEM\u{0130}ZLE'ye bas.", en = "Placer is already open. Press STOP + CLEAN first to reopen it.", es = "El Placer ya est\u{00E1} abierto. Pulsa DETENER + LIMPIAR para reabrirlo."})[dl]}) end)
     pcall(function() GENV.SPRB_PGUI.Enabled = true; GENV.SPRB_PFRM.Visible = true end)   -- gizlenmisse penceresini geri getir
     return
@@ -30,7 +30,7 @@ end
 GENV.SPRB_LTAB = {
     tab_main = {"BLOKLAR", "BLOCKS", "BLOQUES"},
     tab_drv = {"S\u{00DC}R\u{00DC}\u{015E}", "DRIVE", "CONDUCIR"},
-    tab_spd = {"Ayarlar", "Speed", "Ajustes"},
+    tab_spd = {"Ayarlar", "Settings", "Ajustes"},
     tab_soon = {"MAP", "MAP", "MAPA"},
     tab_yaz = {"YAZI", "TEXT", "TEXTO"},
     tab_rob = {"ROBOT", "ROBOT", "ROBOT"},
@@ -70,7 +70,7 @@ GENV.SPRB_LTAB = {
     n_sel = {"se\u{00E7}ili: %d", "selected: %d", "seleccionados: %d"},
     n_box = {"kutu: %d eklendi (toplam %d)", "box: %d added (total %d)", "caja: %d a\u{00F1}adidos (total %d)"},
     n_pgroup = {"par\u{00E7}a grubu se\u{00E7}ildi: %d par\u{00E7}a (tek blok gibi)", "piece group selected: %d pieces (as one block)", "grupo de piezas seleccionado: %d piezas (como un bloque)"},
-    n_ready = {"Placer haz\u{0131}r: malzeme se\u{00E7}, SPRB_Placer aletini ele al, t\u{0131}kla", "Placer ready: pick a material, equip the SPRB_Placer tool, click", "Placer listo: elige material, equipa la herramienta SPRB_Placer y haz clic"},
+    n_ready = {"Placer haz\u{0131}r: malzeme se\u{00E7}, Placer aletini ele al, t\u{0131}kla", "Placer ready: pick a material, hold the Placer tool, click", "Placer listo: elige material, toma la herramienta Placer y haz clic"},
 }
 GENV.SPRB_LANG = "tr"
 GENV.SPRB_LTAB.r_norf = {"rf yok", "no remote", "sin remoto"}
@@ -123,16 +123,17 @@ GENV.SPRB_MN = function(m)
     return e[idx] or m
 end
 -- uc dilli yazi: kaydedilir, dil degisince ekrandakiler cevrilir
-GENV.SPRB_LREG = {{"\u{25A0} DURDUR", "\u{25A0} STOP", "\u{25A0} DETENER"}, {"KUTU: A\u{00C7}IK", "BOX: ON", "CAJA: SI"}, {"KUTU: KAPALI", "BOX: OFF", "CAJA: NO"}, {"DEVAM ET", "CONTINUE", "CONTINUAR"}}
+GENV.SPRB_LREG = {{"\u{25A0} DURDUR", "\u{25A0} STOP", "\u{25A0} DETENER"}, {"KUTU: A\u{00C7}IK", "BOX: ON", "CAJA: S\u{00CD}"}, {"KUTU: KAPALI", "BOX: OFF", "CAJA: NO"}, {"DEVAM ET", "CONTINUE", "CONTINUAR"}}
 GENV.SPRB_LN = 0
 do
     local seen = {}
     GENV.SPRB_L = function(tr, en, es)
-        if type(tr) == "string" and not seen[tr] and GENV.SPRB_LN < 2500 then seen[tr] = true; GENV.SPRB_LN = GENV.SPRB_LN + 1; GENV.SPRB_LREG[#GENV.SPRB_LREG + 1] = {tr, en, es} end
+        local k = type(tr) == "string" and tr .. "\1" .. tostring(en) .. "\1" .. tostring(es)   -- ayni Turkce, farkli ceviri: ikisi de kaydedilir
+        if k and not seen[k] and GENV.SPRB_LN < 2500 then seen[k] = true; GENV.SPRB_LN = GENV.SPRB_LN + 1; GENV.SPRB_LREG[#GENV.SPRB_LREG + 1] = {tr, en, es} end
         return (GENV.SPRB_LANG == "en" and en) or (GENV.SPRB_LANG == "es" and es) or tr
     end
 end
-for _, e in ipairs({{"KISA", "SHORT", "CORTA"}, {"cok buyuk", "too big", "demasiado grande"}, {"dosyada bu yapi yok", "this build is not in the file", "esta obra no est\u{00E1} en el archivo"}, {"durduruldu", "stopped", "detenido"}, {"listede gecerli yapi yok", "no valid build in the list", "no hay obras v\u{00E1}lidas en la lista"}, {"gecerli yapi yok", "no valid build", "no hay obra v\u{00E1}lida"}, {"liste bicimi yanlis", "wrong list format", "formato de lista incorrecto"}, {"liste bos", "list is empty", "lista vac\u{00ED}a"}, {"Arsa yok", "No plot", "No hay parcela"}, {"Araclar eksik", "Tools missing", "Faltan herramientas"}, {"Hareketli parca yok", "No moving parts", "No hay partes m\u{00F3}viles"}, {"Tasiyici baglanmadi", "Carrier did not attach", "El soporte no se uni\u{00F3}"}, {"Kontrol alinamadi", "Could not take control", "No se pudo tomar el control"}, {"TAM", "FULL", "COMPLETA"}, {"site cevabi ", "site reply ", "respuesta del sitio "}, {"baglanti yok", "no connection", "sin conexi\u{00F3}n"}, {"10 sn cevap yok", "no reply for 10 s", "sin respuesta en 10 s"}, {"15 sn cevap yok", "no reply for 15 s", "sin respuesta en 15 s"}, {"dosya eksik ya da yanlis", "file missing or wrong", "archivo incompleto o incorrecto"}, {"placer eski", "placer is outdated", "placer anticuado"}, {"GitHub'daki %s eski", "%s on GitHub is outdated", "%s en GitHub est\u{00E1} anticuado"}, {"dosyada bu yapi yok", "build not in the file", "la construcci\u{00F3}n no est\u{00E1} en el archivo"}, {"cok buyuk", "too big", "demasiado grande"}, {"liste bicimi yanlis", "wrong list format", "formato de lista incorrecto"}, {"liste bos", "list is empty", "lista vac\u{00ED}a"}, {"listede gecerli yapi yok", "no valid build in the list", "sin construcciones v\u{00E1}lidas"}, {"gecerli yapi yok", "no valid build", "sin construcciones v\u{00E1}lidas"}, {"Araclar eksik", "Tools missing", "Faltan herramientas"}, {"Parcalar alinamadi", "Could not take the parts", "No se pudieron tomar las partes"}, {"Tasiyici baglanmadi", "Carrier did not attach", "El portador no se uni\u{00F3}"}, {"Kontrol alinamadi", "Could not get control", "No se obtuvo el control"}, {"tasiyici baglanmadi", "carrier did not attach", "el portador no se uni\u{00F3}"}, {"kontrol alinamadi", "could not get control", "no se obtuvo el control"}, {"arsaya alinamadi", "could not move to the plot", "no se pudo llevar a la parcela"}, {"Arsa yok", "No plot", "Sin parcela"}, {"Hareketli parca yok", "No moving part", "Sin partes m\u{00F3}viles"}, {"Renk s\u{0131}ras\u{0131}", "Color order", "Orden de colores"}, {"I\u{015F}\u{0131}klar\u{0131} yak", "Light them all", "Enciende las luces"}, {"D\u{00F6}nen heykeller", "Turning statues", "Estatuas giratorias"}, {"\u{015E}ifreli kap\u{0131}", "Code door", "Puerta con clave"}, {"A\u{011F}\u{0131}rl\u{0131}k karosu", "Weight tile", "Baldosa de peso"}, {"D\u{00F6}nen duvarlar", "Turning walls", "Muros giratorios"}, {"\u{0130}ki ki\u{015F}ilik kap\u{0131}", "Two-player door", "Puerta para dos"}, {"Bilmece odas\u{0131}", "Riddle room", "Sala de acertijos"}, {"I\u{015F}\u{0131}k ve ayna", "Light and mirrors", "Luz y espejos"}, {"Dev top", "Giant ball", "Bola gigante"}, {"K\u{0131}rm\u{0131}z\u{0131} \u{0131}\u{015F}\u{0131}k", "Red light", "Luz roja"}, {"G\u{00F6}r\u{00FC}nmez k\u{00F6}pr\u{00FC}", "Invisible bridge", "Puente invisible"}, {"Tek \u{00E7}izgi", "One line", "Una l\u{00ED}nea"}, {"Su borusu", "Water pipes", "Tubos de agua"}, {"Terazi", "Scales", "Balanza"}, {"Kovalamaca", "Chase", "Persecuci\u{00F3}n"}, {"K\u{00DC}\u{00C7}\u{00DC}K", "SMALL", "PEQUE\u{00D1}O"}, {"B\u{00DC}Y\u{00DC}K", "BIG", "GRANDE"}, {"DEVASA", "HUGE", "ENORME"}, {"2 KATLI", "2 FLOORS", "2 PISOS"}, {"KOLAY", "EASY", "F\u{00C1}CIL"}, {"NORMAL", "NORMAL", "NORMAL"}, {"Kule parkuru", "Tower Obby", "Obby de la Torre"}, {"Labirent", "Maze", "Laberinto"}, {"Parkur", "Obby", "Obby"}}) do GENV.SPRB_L(e[1], e[2], e[3]) end
+for _, e in ipairs({{"KISA", "SHORT", "CORTA"}, {"acilmadi: ", "did not open: ", "no se abri\u{00F3}: "}, {"sabit degil", "not anchored", "sin anclar"}, {"cok buyuk", "too big", "demasiado grande"}, {"dosyada bu yapi yok", "this build is not in the file", "esta obra no est\u{00E1} en el archivo"}, {"durduruldu", "stopped", "detenido"}, {"listede gecerli yapi yok", "no valid build in the list", "no hay obras v\u{00E1}lidas en la lista"}, {"gecerli yapi yok", "no valid build", "no hay obra v\u{00E1}lida"}, {"liste bicimi yanlis", "wrong list format", "formato de lista incorrecto"}, {"liste bos", "list is empty", "lista vac\u{00ED}a"}, {"Arsa yok", "No plot", "No hay parcela"}, {"Araclar eksik", "Tools missing", "Faltan herramientas"}, {"Hareketli parca yok", "No moving parts", "No hay partes m\u{00F3}viles"}, {"Tasiyici baglanmadi", "Carrier did not attach", "El soporte no se uni\u{00F3}"}, {"Kontrol alinamadi", "Could not take control", "No se pudo tomar el control"}, {"TAM", "FULL", "COMPLETA"}, {"site cevabi ", "site reply ", "respuesta del sitio "}, {"baglanti yok", "no connection", "sin conexi\u{00F3}n"}, {"10 sn cevap yok", "no reply for 10 s", "sin respuesta en 10 s"}, {"15 sn cevap yok", "no reply for 15 s", "sin respuesta en 15 s"}, {"dosya eksik ya da yanlis", "file missing or wrong", "archivo incompleto o incorrecto"}, {"placer eski", "placer is outdated", "placer anticuado"}, {"GitHub'daki %s eski", "%s on GitHub is outdated", "%s en GitHub est\u{00E1} anticuado"}, {"dosyada bu yapi yok", "build not in the file", "la construcci\u{00F3}n no est\u{00E1} en el archivo"}, {"cok buyuk", "too big", "demasiado grande"}, {"liste bicimi yanlis", "wrong list format", "formato de lista incorrecto"}, {"liste bos", "list is empty", "lista vac\u{00ED}a"}, {"listede gecerli yapi yok", "no valid build in the list", "sin construcciones v\u{00E1}lidas"}, {"gecerli yapi yok", "no valid build", "sin construcciones v\u{00E1}lidas"}, {"Araclar eksik", "Tools missing", "Faltan herramientas"}, {"Parcalar alinamadi", "Could not take the parts", "No se pudieron tomar las partes"}, {"Tasiyici baglanmadi", "Carrier did not attach", "El portador no se uni\u{00F3}"}, {"Kontrol alinamadi", "Could not get control", "No se obtuvo el control"}, {"tasiyici baglanmadi", "carrier did not attach", "el portador no se uni\u{00F3}"}, {"kontrol alinamadi", "could not get control", "no se obtuvo el control"}, {"arsaya alinamadi", "could not move to the plot", "no se pudo llevar a la parcela"}, {"Arsa yok", "No plot", "Sin parcela"}, {"Hareketli parca yok", "No moving part", "Sin partes m\u{00F3}viles"}, {"Renk s\u{0131}ras\u{0131}", "Color order", "Orden de colores"}, {"I\u{015F}\u{0131}klar\u{0131} yak", "Light them all", "Enciende las luces"}, {"D\u{00F6}nen heykeller", "Turning statues", "Estatuas giratorias"}, {"\u{015E}ifreli kap\u{0131}", "Code door", "Puerta con clave"}, {"A\u{011F}\u{0131}rl\u{0131}k karosu", "Weight tile", "Baldosa de peso"}, {"D\u{00F6}nen duvarlar", "Turning walls", "Muros giratorios"}, {"\u{0130}ki ki\u{015F}ilik kap\u{0131}", "Two-player door", "Puerta para dos"}, {"Bilmece odas\u{0131}", "Riddle room", "Sala de acertijos"}, {"I\u{015F}\u{0131}k ve ayna", "Light and mirrors", "Luz y espejos"}, {"Dev top", "Giant ball", "Bola gigante"}, {"K\u{0131}rm\u{0131}z\u{0131} \u{0131}\u{015F}\u{0131}k", "Red light", "Luz roja"}, {"G\u{00F6}r\u{00FC}nmez k\u{00F6}pr\u{00FC}", "Invisible bridge", "Puente invisible"}, {"Tek \u{00E7}izgi", "One line", "Una l\u{00ED}nea"}, {"Su borusu", "Water pipes", "Tubos de agua"}, {"Terazi", "Scales", "Balanza"}, {"Kovalamaca", "Chase", "Persecuci\u{00F3}n"}, {"K\u{00DC}\u{00C7}\u{00DC}K", "SMALL", "PEQUE\u{00D1}O"}, {"B\u{00DC}Y\u{00DC}K", "BIG", "GRANDE"}, {"DEVASA", "HUGE", "ENORME"}, {"2 KATLI", "2 FLOORS", "2 PISOS"}, {"KOLAY", "EASY", "F\u{00C1}CIL"}, {"NORMAL", "NORMAL", "NORMAL"}, {"Kule parkuru", "Tower Obby", "Obby de la Torre"}, {"Labirent", "Maze", "Laberinto"}, {"Parkur", "Obby", "Obby"}}) do GENV.SPRB_L(e[1], e[2], e[3]) end
 GENV.SPRB_T = function(k, ...)
     local e = GENV.SPRB_LTAB[k]
     local idx = (GENV.SPRB_LANG == "en" and 2) or (GENV.SPRB_LANG == "es" and 3) or 1
@@ -200,7 +201,7 @@ do
             return o
         end
         local GRY = Color3.fromRGB(165, 170, 185)
-        local ttl = el("TextLabel", 16, 10, W - 32, 26, 17); ttl.Text = "SPRB Placer"
+        local ttl = el("TextLabel", 16, 10, W - 32, 26, 17); ttl.Text = "Placer"
         local hL = el("TextLabel", 16, 42, W - 32, 16, 12, GRY)
         local LB, DB, RL = {}, {}, {}
         local sel, go = false, false
@@ -300,7 +301,8 @@ local function log(s)
     GENV.SPRB_LOGW = true
     task.delay(0.25, function() GENV.SPRB_LOGW = nil; pcall(function() if writefile then writefile("SPRB_placer_log.txt", table.concat(LOG, "\n")) end end) end)
 end
-local function notify(t) t = tostring(t); if GENV.SPRB_LANG ~= "tr" and GENV.SPRB_TRX then local ok, x = pcall(GENV.SPRB_TRX, t); if ok and x then t = x end end; pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = tostring(t), Duration = 2}) end) end
+GENV.SPRB_TRD = {["cok buyuk"] = "\u{00E7}ok b\u{00FC}y\u{00FC}k", ["dosyada bu yapi yok"] = "dosyada bu yap\u{0131} yok", ["listede gecerli yapi yok"] = "listede ge\u{00E7}erli yap\u{0131} yok", ["gecerli yapi yok"] = "ge\u{00E7}erli yap\u{0131} yok", ["liste bicimi yanlis"] = "liste bi\u{00E7}imi yanl\u{0131}\u{015F}", ["liste bos"] = "liste bo\u{015F}", ["Araclar eksik"] = "Ara\u{00E7}lar eksik", ["Hareketli parca yok"] = "Hareketli par\u{00E7}a yok", ["asiyici baglanmadi"] = "a\u{015F}\u{0131}y\u{0131}c\u{0131} ba\u{011F}lanmad\u{0131}", ["ontrol alinamadi"] = "ontrol al\u{0131}namad\u{0131}", ["Parcalar alinamadi"] = "Par\u{00E7}alar al\u{0131}namad\u{0131}", ["arsaya alinamadi"] = "arsaya al\u{0131}namad\u{0131}", ["site cevabi"] = "site cevab\u{0131}", ["baglanti yok"] = "ba\u{011F}lant\u{0131} yok", ["dosya eksik ya da yanlis"] = "dosya eksik ya da yanl\u{0131}\u{015F}", ["acilmadi: "] = "a\u{00E7}\u{0131}lmad\u{0131}: "}
+local function notify(t) t = tostring(t):gsub("SPRB[_ ]", ""); if GENV.SPRB_LANG == "tr" or not GENV.SPRB_LANG then for a, b in pairs(GENV.SPRB_TRD) do t = t:gsub(a, b) end end; if GENV.SPRB_LANG ~= "tr" and GENV.SPRB_TRX then local ok, x = pcall(GENV.SPRB_TRX, t); if ok and x then t = x end end; pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = tostring(t), Duration = 2}) end) end
 
 -- ===== yardimcilar =====
 local conns = {}
@@ -2053,7 +2055,7 @@ GENV.SPRB_SEC = function(queue, job, bn, bol)
             if bek > 0 then
                 log(string.format("  TUR KUCUK | %d/%d blok | bekleyen %d: malzeme yok %s, servo yok %d, ayni noktada %d", #list, bn, bek, #m > 0 and table.concat(m, ", ") or "0", sv2, ic))
                 if enM and not (st._uy and st._uy[enM]) and enN > 20 then st._uy = st._uy or {}; st._uy[enM] = true
-                    notify(string.format(GENV.SPRB_L("%s az kald\u{0131} (%d bo\u{015F}): turlar k\u{00FC}\u{00E7}\u{00FC}ld\u{00FC}", "%s is low (%d free): smaller rounds", "Queda poco %s (%d)"), enM, math.max(0, GENV.SPRB_Avail(enM)))) end
+                    notify(string.format(GENV.SPRB_L("%s az kald\u{0131} (%d bo\u{015F}): turlar k\u{00FC}\u{00E7}\u{00FC}ld\u{00FC}", "%s is low (%d free): smaller rounds", "Queda poco %s (%d libres): rondas m\u{00E1}s peque\u{00F1}as"), enM, math.max(0, GENV.SPRB_Avail(enM)))) end
             end
         end
     end)
@@ -2491,7 +2493,7 @@ GENV.SPRB_GOZCU = function(log, notify, L)
             task.wait(0.5)
         end
         local o2, r = pcall(ozet, true); if not o2 then log("GOZCU HATA: " .. tostring(r)); r = "?" end
-        notify(L("G\u{00D6}ZC\u{00DC} kapand\u{0131} | ", "WATCHER off | ", "VIG\u{00CD}A apagado | ") .. r .. " | SPRB_gozcu.txt"); if GENV.SPRB_GZ == G then GENV.SPRB_GZ = nil end
+        notify(L("G\u{00D6}ZC\u{00DC} kapand\u{0131} | ", "WATCHER off | ", "VIG\u{00CD}A apagado | ") .. r .. " | gozcu.txt"); if GENV.SPRB_GZ == G then GENV.SPRB_GZ = nil end
     end)
 end
 GENV.SPRB_IZVAR = function(pp, sv)   -- donus: izin var mi, ana parca kim, servo bagli mi
@@ -4523,7 +4525,13 @@ end
 
 -- ===== TOOL =====
 tool = Instance.new("Tool")
-tool.Name = "SPRB_Placer"; tool.RequiresHandle = false; tool.CanBeDropped = false
+GENV.SPRB_ALAD = function(t, k)   -- canta adi secilen dilde; oznitelik: bizim aletimiz
+    local e = ({placer = {"Placer", "Placer", "Placer"}, tasi = {"Ta\u{015F}\u{0131}", "Move", "Mover"}, boyut = {"Boyut", "Resize", "Tama\u{00F1}o"}, bagla = {"Ba\u{011F}la", "Bind", "Enlazar"}})[k or t:GetAttribute("SPRBAlet")]
+    if not e then return end
+    if k then t:SetAttribute("SPRBAlet", k) end
+    t.Name = GENV.SPRB_LANG == "en" and e[2] or GENV.SPRB_LANG == "es" and e[3] or e[1]
+end
+GENV.SPRB_ALAD(tool, "placer"); tool.RequiresHandle = false; tool.CanBeDropped = false
 tool.Parent = LP:FindFirstChild("Backpack") or LP:WaitForChild("Backpack")
 
 local mouse = LP:GetMouse()
@@ -4686,7 +4694,7 @@ local function doPlace()
         if GENV.SPRB_BOXGEN then notify(GENV.SPRB_L("KUTU zaten kuruluyor, bitmesini bekle ya da DURDUR'a bas", "BOX is already building, wait or press STOP", "La CAJA ya se construye, espera o pulsa DETENER")) return end
         if count > 10000 and not (GENV.SPRB_BOXCONF and os.clock() - GENV.SPRB_BOXCONF < 5) then
             GENV.SPRB_BOXCONF = os.clock()
-            notify(string.format(GENV.SPRB_L("%d blok! Onay i\u{00E7}in 5 sn i\u{00E7}inde tekrar t\u{0131}kla", "%d blocks! Click again within 5 s to confirm", "\u{00A1}%d bloques! Haz clic otra vez en 5 s"), count))
+            notify(string.format(GENV.SPRB_L("%d blok! Onay i\u{00E7}in 5 sn i\u{00E7}inde tekrar t\u{0131}kla", "%d blocks! Click again within 5 s to confirm", "\u{00A1}%d bloques! Haz clic otra vez en 5 s para confirmar"), count))
             return
         end
         GENV.SPRB_BOXCONF = nil
@@ -5145,7 +5153,7 @@ end
         return o
     end
 
-    yazi(L("SPRB N\u{00DC}K", "SPRB NUKE", "SPRB NUKE"), 14, 8, 272, 24, 16)
+    yazi(L("N\u{00DC}K", "NUKE", "NUKE"), 14, 8, 272, 24, 16)
 
     -- Oyuncu Secim Kutusu (ScrollingFrame)
     local listeFrame = Instance.new("ScrollingFrame")
@@ -5441,7 +5449,7 @@ end
     yazi(L("Hedef Modu:", "Target Mode:", "Modo Objetivo:"), 14, 86, 272, 20, 12, Color3.fromRGB(180, 185, 200))
 
     -- 4 mod dugmesi, sayfa genisligine esit bolunmus: Imlec, Herkes, Secili, Ben
-    bCursor = dugme(L("\u{0130}ML\u{00C7}", "CURSOR", "CURSOR"), 14, 110, 62, 30, MAVI, function()
+    bCursor = dugme(L("\u{0130}MLE\u{00C7}", "CURSOR", "CURSOR"), 14, 110, 62, 30, MAVI, function()
         nukeMode = "cursor"
         ciz()
     end)
@@ -5492,13 +5500,15 @@ end
 
     GENV.SPRB_NUKE_KAPAT = kapat
 
+    local sonDurum
     task.spawn(function()
         while canli do
             if not page7.Parent then
                 kapat()
                 break
             end
-            if lDur.Text ~= durum then
+            if sonDurum ~= durum then   -- yalniz yeni durumda yazilir: dil degisince ceviri kalir
+                sonDurum = durum
                 lDur.Text = durum
             end
             task.wait(0.15)
@@ -5627,8 +5637,8 @@ end
 local adornRoot = CoreGui
 pcall(function() if gethui then adornRoot = gethui() end end)
 local bp = LP:FindFirstChild("Backpack") or LP:WaitForChild("Backpack")
-local tMove = Instance.new("Tool"); tMove.Name = "SPRB_Tasi"; tMove.RequiresHandle = false; tMove.CanBeDropped = false; tMove.Parent = bp
-local tScale = Instance.new("Tool"); tScale.Name = "SPRB_Boyut"; tScale.RequiresHandle = false; tScale.CanBeDropped = false; tScale.Parent = bp
+local tMove = Instance.new("Tool"); GENV.SPRB_ALAD(tMove, "tasi"); tMove.RequiresHandle = false; tMove.CanBeDropped = false; tMove.Parent = bp
+local tScale = Instance.new("Tool"); GENV.SPRB_ALAD(tScale, "boyut"); tScale.RequiresHandle = false; tScale.CanBeDropped = false; tScale.Parent = bp
 local MOVE_STEPS, ANG_STEPS = {1, 0.5, 2, 4}, {15, 45, 90, 5}
 local moveStep, angStep, sizeStepVal = 1, 1, 1
 local MODES = {{id = "dondur", ad = GENV.SPRB_T("m_rot"), ic = "\u{21BB}"}, {id = "klon", ad = GENV.SPRB_T("m_clone"), ic = "\u{2750}"}, {id = "hareket", ad = GENV.SPRB_T("m_move"), ic = "\u{2725}"}}
@@ -6174,7 +6184,7 @@ LP.CharacterAdded:Connect(function()
         if t and t.Parent ~= bp2 and not (LP.Character and t.Parent == LP.Character) then pcall(function() t.Parent = bp2 end) end
     end
     toolsReady = false
-    log("yeniden dogdun: SPRB araclari cantaya geri kondu")
+    log("yeniden dogdun: araclar cantaya geri kondu")
 end)
 -- ===== COKLU SECME (Shift+tik ekle/cikar; Sag-tik surukle kutu secme; grup tasima) =====
 local UIS_ms = game:GetService("UserInputService")
@@ -6486,7 +6496,7 @@ end)
 
 GENV.SPRB_LTAB.mob_rot = {"D\u{00D6}ND\u{00DC}R (R)", "ROTATE (R)", "GIRAR (R)"}
 GENV.SPRB_LTAB.mob_m_off = {"\u{00C7}OKLU SE\u{00C7}\u{0130}M: KAPALI", "MULTI-SELECT: OFF", "SELECCI\u{00D3}N M\u{00DA}LTIPLE: NO"}
-GENV.SPRB_LTAB.mob_m_on = {"\u{00C7}OKLU SE\u{00C7}\u{0130}M: A\u{00C7}IK", "MULTI-SELECT: ON", "SELECCI\u{00D3}N M\u{00DA}LTIPLE: SI"}
+GENV.SPRB_LTAB.mob_m_on = {"\u{00C7}OKLU SE\u{00C7}\u{0130}M: A\u{00C7}IK", "MULTI-SELECT: ON", "SELECCI\u{00D3}N M\u{00DA}LTIPLE: S\u{00CD}"}
 GENV.SPRB_LTAB.mob_clr = {"TEM\u{0130}ZLE", "CLEAR", "LIMPIAR"}
 
 -- ===== TELEFON OLCEGI (sagdaki dugmeler ve nisangah kaldirildi; alet elde: tikla / dokun = koy) =====
@@ -6701,7 +6711,7 @@ end)()
             local d, n, t = ln:match("^(%d+)/(%d+) | ([%d%.]+) sn")
             if t then last = {d, n, tonumber(t)}; if d == n and (not best or tonumber(t) < best) then best = tonumber(t) end end
         end end end)
-        if not last then return L(" s\u{00FC}re yok: bas, kurulunca yazar", " no time yet: build it once", " sin tiempo") end
+        if not last then return L(" s\u{00FC}re yok: bas, kurulunca yazar", " no time yet: build it once", " a\u{00FA}n sin tiempo: constr\u{00FA}yela una vez") end
         return string.format(L(" son %.1f sn (%s/%s)%s", " last %.1f s (%s/%s)%s", " \u{00FA}ltimo %.1f s (%s/%s)%s"), last[3], last[1], last[2], best and string.format(L(" \u{2022} en iyi %.1f", " \u{2022} best %.1f", " \u{2022} mejor %.1f"), best) or "")
     end
     local function testDel()
@@ -6770,7 +6780,7 @@ end)()
         if #files == 0 then
             local e = Instance.new("TextLabel", recBox); e.Size = UDim2.new(1, 0, 0, 30); e.BackgroundTransparency = 1; e.TextWrapped = true
             e.Font = Enum.Font.Code; e.TextSize = 11; e.TextColor3 = Color3.fromRGB(170, 170, 180); e.TextXAlignment = Enum.TextXAlignment.Left
-            e.Text = L(" kay\u{0131}t yok: SPRB_YapiIzleyici ile yap\u{0131}y\u{0131} kaydet", " no saves: record a build with SPRB_YapiIzleyici", " sin registros")
+            e.Text = L(" kay\u{0131}t yok: Yap\u{0131} \u{0130}zleyici ile yap\u{0131}y\u{0131} kaydet", " no saves yet: record a build with the Build Recorder", " sin guardados: graba con el grabador")
         end
         for i, fn in ipairs(files) do
             local isT = false
@@ -6877,7 +6887,7 @@ end)()
                     table.sort(names)
                     log(string.format("EKSIK KONTROL | %s | toplam %d | EKSIK %d | RENGI FARKLI %d%s", fn, #data.blocks, nMiss, nCol,
                         #names > 0 and (" | eksikler: " .. table.concat(names, "; ", 1, math.min(#names, 60))) or ""))
-                    if nMiss + nCol == 0 then notify(L("eksik yok, renkler tamam", "nothing missing", "no falta nada")) return end
+                    if nMiss + nCol == 0 then notify(L("eksik yok, renkler tamam", "nothing missing, colors are right", "no falta nada, los colores est\u{00E1}n bien")) return end
                     -- eksikleri kur, rengi farkli olanlari boya
                     local jobs = recJobs(data, zone, miss)
                     for _, j in ipairs(jobs) do j.ghost = newGhost(j.worldCF, j.newSize or blockSize(j.name), nil, true); queue[#queue + 1] = j end
@@ -6916,7 +6926,7 @@ end)()
         while gui.Parent do
             local rs = GENV.SPRB_RECST
             if rs and not rs.said then info.Text = string.format(" %s: %d/%d  %%%d", rs.name, rs.done, rs.total, math.floor(rs.done / math.max(1, rs.total) * 100))
-            else info.Text = " " .. L("Kay\u{0131}tl\u{0131} yap\u{0131}lar: ayn\u{0131} yere kurulur", "Saved builds: rebuilt in place", "Construcciones guardadas") end
+            else info.Text = " " .. L("Kay\u{0131}tl\u{0131} yap\u{0131}lar: ayn\u{0131} yere kurulur", "Saved builds: rebuilt in place", "Construcciones guardadas: se ponen en el mismo sitio") end
             task.wait(0.5)
         end
     end)
@@ -7022,19 +7032,19 @@ end)()
         corner(x, UDim.new(0, 4)); x.MouseButton1Click:Connect(function() cb(x) end)
         return x
     end
-    b(L("  \u{25CF} KAYIT BA\u{015E}LAT (yeni konanlar)", "  \u{25CF} START RECORDING", "  \u{25CF} GRABAR"), Color3.fromRGB(50, 70, 110), 2, function(x)
+    b(L("  \u{25CF} KAYIT BA\u{015E}LAT (yeni konanlar)", "  \u{25CF} START RECORDING (new blocks)", "  \u{25CF} GRABAR (bloques nuevos)"), Color3.fromRGB(50, 70, 110), 2, function(x)
         recOn = not recOn
         if recOn then recStart() else recStop() end
-        x.Text = recOn and L("  \u{25A0} KAYIT DURDUR", "  \u{25A0} STOP RECORDING", "  \u{25A0} PARAR") or L("  \u{25CF} KAYIT BA\u{015E}LAT (yeni konanlar)", "  \u{25CF} START RECORDING", "  \u{25CF} GRABAR")
+        x.Text = recOn and L("  \u{25A0} KAYIT DURDUR", "  \u{25A0} STOP RECORDING", "  \u{25A0} PARAR") or L("  \u{25CF} KAYIT BA\u{015E}LAT (yeni konanlar)", "  \u{25CF} START RECORDING (new blocks)", "  \u{25CF} GRABAR (bloques nuevos)")
         x.BackgroundColor3 = recOn and Color3.fromRGB(150, 60, 60) or Color3.fromRGB(50, 70, 110)
     end)
-    b(L("  ANLIK KAYDET: arsadaki HEPS\u{0130} (.json + .Build)", "  SNAPSHOT: everything (.json + .Build)", "  GUARDAR: todo"), Color3.fromRGB(60, 130, 90), 3, function() snapshot(false) end)
-    b(L("  ANLIK KAYDET: sadece kay\u{0131}tta konanlar", "  SNAPSHOT: only recorded", "  GUARDAR: solo grabado"), Color3.fromRGB(60, 110, 90), 4, function() snapshot(true) end)
+    b(L("  ANLIK KAYDET: arsadaki HEPS\u{0130} (.json + .Build)", "  SNAPSHOT: EVERYTHING on plot (.json + .Build)", "  GUARDAR: TODO el terreno (.json + .Build)"), Color3.fromRGB(60, 130, 90), 3, function() snapshot(false) end)
+    b(L("  ANLIK KAYDET: sadece kay\u{0131}tta konanlar", "  SNAPSHOT: only recorded blocks", "  GUARDAR: solo lo grabado"), Color3.fromRGB(60, 110, 90), 4, function() snapshot(true) end)
     task.spawn(function()
         while gui.Parent do
             if page.Visible then
-                hdr.Text = string.format(L(" YAPI \u{0130}ZLEY\u{0130}C\u{0130} | kay\u{0131}t %s (dinleme yok, KAYDET'te tek tarama)", " RECORDER | rec %s (no listening)", " GRABADOR | %s"),
-                    recOn and L("A\u{00C7}IK", "ON", "SI") or L("kapal\u{0131}", "off", "no"))
+                hdr.Text = string.format(L(" YAPI \u{0130}ZLEY\u{0130}C\u{0130} | kay\u{0131}t %s (dinleme yok, KAYDET'te tek tarama)", " RECORDER | recording %s (no listening, one scan on SAVE)", " GRABADOR | grabaci\u{00F3}n %s (sin escucha, un escaneo al GUARDAR)"),
+                    recOn and L("A\u{00C7}IK", "ON", "S\u{00CD}") or L("kapal\u{0131}", "off", "no"))
             end
             if dirty then dirty = false; pcall(function() writefile("SPRB_yapi_izleme.txt", table.concat(RLOG, "\n")) end) end
             task.wait(3)
@@ -7146,7 +7156,7 @@ end)()
     }
     local cat = 1
     GENV.SPRB_ITEMVIEW = GENV.SPRB_ITEMVIEW or 3
-    local VIEWN = {L("G\u{00F6}r\u{00FC}n\u{00FC}m: FOTO", "View: PHOTO", "Vista: FOTO"), L("G\u{00F6}r\u{00FC}n\u{00FC}m: 3D (\u{00FC}st\u{00FC}ne gel)", "View: 3D (hover)", "Vista: 3D"), L("G\u{00F6}r\u{00FC}n\u{00FC}m: FOTO + 3D", "View: PHOTO + 3D", "Vista: FOTO + 3D")}
+    local VIEWN = {L("G\u{00F6}r\u{00FC}n\u{00FC}m: FOTO", "View: PHOTO", "Vista: FOTO"), L("G\u{00F6}r\u{00FC}n\u{00FC}m: 3D (\u{00FC}st\u{00FC}ne gel)", "View: 3D (hover)", "Vista: 3D (pasa por encima)"), L("G\u{00F6}r\u{00FC}n\u{00FC}m: FOTO + 3D", "View: PHOTO + 3D", "Vista: FOTO + 3D")}
 
     local box = Instance.new("Frame", page); box.BackgroundTransparency = 1; box.Size = UDim2.new(1, -8, 0, 212); box.Position = UDim2.new(0, 4, 0, 30)
     local head = Instance.new("Frame", box); head.BackgroundTransparency = 1; head.Size = UDim2.new(1, 0, 0, 24)
@@ -7313,9 +7323,9 @@ end)()
     rgt.MouseButton1Click:Connect(function() go(1) end)
     title.MouseButton1Click:Connect(function() go(1) end)
     local function setTxt()
-        ib.Text = L("1'lik e\u{015F}ya modu: ", "Single-item mode: ", "Modo objeto \u{00FA}nico: ") .. (GENV.SPRB_INVREF and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO"))
+        ib.Text = L("1'lik e\u{015F}ya modu: ", "Single-item mode: ", "Modo objeto \u{00FA}nico: ") .. (GENV.SPRB_INVREF and L("A\u{00C7}IK", "ON", "S\u{00CD}") or L("KAPALI", "OFF", "NO"))
         ibD.Text = L("E\u{015F}yan\u{0131}n envanteri 0 olunca ara\u{00E7}lar b\u{0131}rak\u{0131}l\u{0131}p al\u{0131}n\u{0131}r (envanter tazelenir). Tur eldeki say\u{0131} kadar olur (\u{00F6}r. 8'er 8'er), tek-tek moda d\u{00FC}\u{015F}mez.", "For low-count items the tools are re-equipped before each turn (inventory refresh). Turn size = what you have (e.g. 8 by 8); never falls to one-by-one.", "Con pocos objetos se re-equipan las herramientas antes de cada turno. El turno = lo que tienes (8 en 8).")
-        tkB.Text = L("E\u{015F}ya temas kilidi: ", "Item contact lock: ", "Bloqueo de contacto: ") .. (GENV.SPRB_ITEMLOCK and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO"))
+        tkB.Text = L("E\u{015F}ya temas kilidi: ", "Item contact lock: ", "Bloqueo de contacto: ") .. (GENV.SPRB_ITEMLOCK and L("A\u{00C7}IK", "ON", "S\u{00CD}") or L("KAPALI", "OFF", "NO"))
         tkD.Text = L("Sadece e\u{015F}yalar (blok de\u{011F}il): \u{00F6}nizleme oyundaki model olur, e\u{015F}ya komsuya dip dibe oturur ama i\u{00E7}ine girmez (0.01 stud). Ye\u{015F}il = temas, k\u{0131}rm\u{0131}z\u{0131} = yer dolu.", "Items only (not blocks): preview shows the real model; the item sits flush against neighbours without overlapping (0.01 stud). Green = contact, red = no room.", "Solo objetos: la vista previa muestra el modelo real; se coloca pegado sin solaparse. Verde = contacto, rojo = sin espacio.")
         vb.Text = VIEWN[GENV.SPRB_ITEMVIEW]
         vbD.Text = L("FOTO: oyunun ikonu. 3D: \u{00FC}st\u{00FC}ne gelince (telefonda dokununca) d\u{00F6}nen 3D g\u{00F6}r\u{00FC}n\u{00FC}m.", "PHOTO: game icon. 3D: spinning 3D view on hover (tap on phone).", "FOTO: icono del juego. 3D: vista 3D al pasar (tocar en m\u{00F3}vil).")
@@ -7770,7 +7780,7 @@ end)()
         D.run = true; D.halt = nil; D.cmd = nil; D.rep = {}; D.pick = nil; D.hid = nil; clk(); draw()
         GENV.SPRB_SURLK = true
         if not waitFor(function() return D.halt or not busy or GENV.SPRB_WIDLE end, 90) or D.halt then
-            GENV.SPRB_SURLK = nil; D.run = nil; clk(); draw(); notify(L("S\u{00FC}rme ba\u{015F}lamad\u{0131}: placer me\u{015F}gul", "Not started: placer busy", "No iniciado: ocupado")) return false
+            GENV.SPRB_SURLK = nil; D.run = nil; clk(); draw(); notify(L("S\u{00FC}rme ba\u{015F}lamad\u{0131}: placer me\u{015F}gul", "Driving did not start: placer is busy", "No se empez\u{00F3} a conducir: placer ocupado")) return false
         end
         return true
     end
@@ -7827,7 +7837,7 @@ end)()
         if g.to then table.remove(D.U); if GENV.SPRB_NEED("Surus") then D.surdur(alive(g.l), {to = g.to}) end return end
         local del, mv = {}, {}
         for _, e in ipairs(g.it) do if e[1].Parent then if e[2] then mv[#mv + 1] = e else del[#del + 1] = e[1] end end end
-        if #del > 50 and not (D.uc and os.clock() - D.uc < 5) then D.uc = os.clock(); notify(#del .. L(" blok silinecek! Onay i\u{00E7}in tekrar bas", " blocks will be deleted! Press again", " bloques se borrar\u{00E1}n! Pulsa otra vez")) return end
+        if #del > 50 and not (D.uc and os.clock() - D.uc < 5) then D.uc = os.clock(); notify(#del .. L(" blok silinecek! Onay i\u{00E7}in tekrar bas", " blocks will be deleted! Press again to confirm", " bloques se borrar\u{00E1}n. Pulsa otra vez para confirmar")) return end
         D.uc = nil; table.remove(D.U)
         if #del > 0 then
             local h = hand()
@@ -8025,6 +8035,8 @@ end)()
     local function conv(x)
         if cur[x] then return x end
         if ex[x] then return ex[x] end
+        local b1, b2 = x:match("^([^\n]+)\n([%d%.,x%% ]+)$")   -- "Boy" + alt satirda sayi
+        if b1 and (ex[b1] or cur[b1]) then return (cur[b1] and b1 or ex[b1]) .. "\n" .. b2 end
         for _, p in ipairs(pat) do
             local c = {x:match(p[1])}
             if #c == p[3] and c[1] then
@@ -8069,6 +8081,7 @@ end)()
         if y ~= x then o.Text = y end
     end
     local function hook(o)
+        if o:IsA("TextBox") then local x = o.PlaceholderText; local y = tr(x); if y ~= x then o.PlaceholderText = y end return end   -- kutunun ipucu yazisi
         if hooked[o] or not (o:IsA("TextLabel") or o:IsA("TextButton")) then return end
         hooked[o] = true
         o:GetPropertyChangedSignal("Text"):Connect(function() pcall(fix, o) end)
@@ -8087,6 +8100,7 @@ end)()
         for _, f in ipairs({GENV.SPRB_SUR and GENV.SPRB_SUR.draw or false, GENV.SPRB_SPDREF or false, GENV.SPRB_BATCHREF or false, GENV.SPRB_BOXREF or false}) do if f then pcall(f) end end
         if GENV.SPRB_PKT and GENV.SPRB_PKT.state then pcall(GENV.SPRB_PKT.state) end
         GENV.SPRB_LHOOK()
+        for _, c in ipairs({LP.Character or false, LP:FindFirstChild("Backpack") or false}) do if c then for _, t in ipairs(c:GetChildren()) do if t:IsA("Tool") and t:GetAttribute("SPRBAlet") then pcall(GENV.SPRB_ALAD, t) end end end end
         log("DIL | " .. l)
         notify(({tr = "Dil: T\u{00FC}rk\u{00E7}e", en = "Language: English", es = "Idioma: Espa\u{00F1}ol"})[l])
     end
@@ -8269,19 +8283,19 @@ end)()
         if p and p.surum < K.p.surum then
             log(string.format("YAPI LISTESI | internetteki liste eski (surum %d < %d), alinmadi", p.surum, K.p.surum))
             if draw then draw() end
-            if not quiet then notify(L("\u{0130}nternetteki liste eski, eldeki kullan\u{0131}l\u{0131}yor", "Online list is older, keeping current", "La lista online es m\u{00E1}s vieja")) end
+            if not quiet then notify(L("\u{0130}nternetteki liste eski, eldeki kullan\u{0131}l\u{0131}yor", "Online list is older, keeping current", "La lista online es m\u{00E1}s vieja, uso la actual")) end
             return
         end
         if p then
             pcall(function() writefile(yeni and FL or FC, txt) end)
             use(p, "internet")
             log(string.format("YAPI LISTESI | %s internetten %d yapi (surum %d)%s", yeni and "kucuk liste," or "eski liste,", #p.l, p.surum, p.bad > 0 and ", bozuk " .. p.bad .. " yapi alinmadi" or ""))
-            if not quiet then notify(L("Liste yenilendi: ", "List updated: ", "Lista: ") .. #p.l) end
+            if not quiet then notify(L("Liste yenilendi: ", "List updated: ", "Lista actualizada: ") .. #p.l) end
         else
             log("YAPI LISTESI | internetten alinamadi: " .. tostring(w) .. " -> " .. K.src .. " liste")
             if draw then draw() end
-            if #K.p.l == 0 then notify(L("Yap\u{0131} listesi al\u{0131}namad\u{0131}: ", "Could not get the build list: ", "Sin lista: ") .. tostring(w))
-            elseif not quiet then notify(L("Liste yenilenemedi, kay\u{0131}tl\u{0131} liste kullan\u{0131}l\u{0131}yor", "Could not update, using saved list", "Sin conexi\u{00F3}n, lista guardada")) end
+            if #K.p.l == 0 then notify(L("Yap\u{0131} listesi al\u{0131}namad\u{0131}: ", "Could not get the build list: ", "No se pudo obtener la lista: ") .. tostring(w))
+            elseif not quiet then notify(L("Liste yenilenemedi, kay\u{0131}tl\u{0131} liste kullan\u{0131}l\u{0131}yor", "Could not update, using saved list", "No se pudo actualizar, uso la lista guardada")) end
         end
     end
     -- yapinin kutusu (kayit eksenlerinde): alt orta nokta kurma noktasi olur
@@ -8502,7 +8516,7 @@ end
             local l, n = aliveOf(y); local v = K.live[y.ad]
             if n == 0 or not (v and v.base) then notify(L("\u{00D6}nce map'i kur", "Build the map first", "Construye el mapa primero")) return end
             waitFor(function() return not GENV.SPRB_FIN end, 90)
-            if building(y) then notify(L("Kurulum bitsin", "Wait for the build", "Espera")) return end
+            if building(y) then notify(L("Kurulum bitsin", "Wait for the build", "Espera a que termine la obra")) return end
             if SR.mv then SR.mvStop() end
             frameOf(y); K.lost(y)
             K.fixp(y)
@@ -8672,14 +8686,14 @@ end
                 notify(k .. L(" blok eksik kald\u{0131}, tamaml\u{0131}yorum", " blocks missing, finishing them", " bloques faltan, complet\u{00E1}ndolos"))
                 K.kuyruk(y, v.base, o, nil, true) return
             end
-            if k > 0 then log(string.format("HAZIR YAPI | %s | %d blok %d turda da tamamlanamadi | %s", y.baslik, k, tm.n, table.concat(e, ", "))); notify(k .. L(" blok hi\u{00E7} gelmedi. AYNI YERE KUR ile tekrar dene", " blocks never came. Press BUILD AT SAME SPOT", " bloques no llegaron. Pulsa MISMO LUGAR")) end
+            if k > 0 then log(string.format("HAZIR YAPI | %s | %d blok %d turda da tamamlanamadi | %s", y.baslik, k, tm.n, table.concat(e, ", "))); notify(k .. L(" blok hi\u{00E7} gelmedi. AYNI YERE KUR ile tekrar dene", " blocks never came. Press BUILD AT SAME SPOT to retry", " bloques no llegaron. Pulsa MISMO LUGAR para reintentar")) end
         end
         v = K.live[y.ad] or v; v.tm = nil
         if n < #y.blocks then log(string.format("HAZIR YAPI | %s | %d blok eksik", y.baslik, #y.blocks - n)) end
         if GENV.SPRB_ENV then pcall(GENV.SPRB_ENV.denet, y) end
         if n == 0 then return end
         if y.tip == "disari" and not GENV.SPRB_HALT then task.spawn(K.gecKontrol, y, v) end
-        if GENV.SPRB_HALT and n < #y.blocks then notify(L("Durduruldu. Devam i\u{00E7}in AYNI YERE KUR", "Stopped. Press BUILD AT SAME SPOT to go on", "Detenido. Pulsa MISMO LUGAR")) return end   -- yarim labirentte tuzak calismasin
+        if GENV.SPRB_HALT and n < #y.blocks then notify(L("Durduruldu. Devam i\u{00E7}in AYNI YERE KUR", "Stopped. Press BUILD AT SAME SPOT to go on", "Detenido. Pulsa MISMO LUGAR para seguir")) return end   -- yarim labirentte tuzak calismasin
         if y.har and #y.har > 0 and not K.moving(y) then K.motion(y) else local h = handT(); K.fixp(y); parkT(h) end
     end
     local function unk_(y) local bp = RepS:FindFirstChild("BuildingParts"); for _, e in ipairs(y.blocks) do if not (bp and bp:FindFirstChild(e.n)) then notify(L("Oyunda olmayan blok: ", "Unknown block: ", "Bloque desconocido: ") .. e.n) return true end end end
@@ -8712,7 +8726,7 @@ end
             local f = SR.uretici and SR.uretici[y.gen]; if not f then log("YAPI | uretici yok: " .. y.gen) return false end
             local t0, t = os.clock(), type(sd) == "table" and sd[1] or math.random(1, 1000000000)
             SR.yav = true; local ok, r = pcall(f, t, {tuz = y.tuz ~= false}); SR.yav = nil
-            if not ok or not r then log("YAPI | uretilemedi: " .. tostring(r)); notify(L("\u{00DC}retilemedi, tekrar dene", "Could not generate, try again", "No se pudo generar")) return false end
+            if not ok or not r then log("YAPI | uretilemedi: " .. tostring(r)); notify(L("\u{00DC}retilemedi, tekrar dene", "Could not generate, try again", "No se pudo generar, prueba otra vez")) return false end
             K.malz(r)
             y.blocks, y.har, y.gir, y.oyun, y.rel, y.sd = r.blocks, r.har, r.gir, r.oyun, nil, {t}
             log(string.format("YAPI | %s | tohum %d | %d blok, %d hareketli parca | %.2f sn", y.ad, t, #y.blocks, #y.har, os.clock() - t0))
@@ -8724,7 +8738,7 @@ end
         end
         local t0 = os.clock()
         local ok, r = pcall(SR.labUret, y.gen, y.tuz ~= false, sd[1], sd[2], sd[3])
-        if not ok or not r then log("LABIRENT | uretilemedi: " .. tostring(r)); notify(L("Labirent \u{00FC}retilemedi, tekrar dene", "Could not generate, try again", "No se pudo generar")) return false end
+        if not ok or not r then log("LABIRENT | uretilemedi: " .. tostring(r)); notify(L("Labirent \u{00FC}retilemedi, tekrar dene", "Could not generate the maze, try again", "No se pudo generar el laberinto, prueba otra vez")) return false end
         K.malz(r)
         y.blocks, y.har, y.gir, y.oyun, y.rel, y.sd = r.blocks, r.har, r.gir, r.oyun, nil, sd
         log(string.format("LABIRENT | %s | tohum %d | bulmacalar %s | gorunus %s | %d blok, %d hareketli parca | %.2f sn", y.ad, sd[1], table.concat(sd[2], ", "), (sd[3]:sub(1, 1) == "K" and "KALITELI" or "SADE") .. (sd[3]:find("A") and ", tavansiz" or ", tavanli"), #y.blocks, #y.har, os.clock() - t0))
@@ -8996,7 +9010,7 @@ end
         end
         for nm, n in pairs(need) do local av = GENV.SPRB_Avail(nm); if av < n then
             log(string.format("HAZIR YAPI | %s | %s: %d gerekli, bos %d -> INF ile tamamlanacak", y.baslik, nm, n, av))
-            notify(string.format(L("%s yetmiyor: %d laz\u{0131}m, sende %d. INF ile tamamlan\u{0131}yor", "%s: need %d, have %d. Filling with INF", "%s: faltan (%d, tienes %d). INF"), nm, n, math.max(0, av)))
+            notify(string.format(L("%s yetmiyor: %d laz\u{0131}m, sende %d. INF ile tamamlan\u{0131}yor", "%s: need %d, have %d. Filling with INF", "%s: necesitas %d, tienes %d. Se completa con INF"), nm, n, math.max(0, av)))
             return nil
         end end
         local t0 = os.clock()
@@ -9158,7 +9172,7 @@ end
         for _, y in ipairs(ys) do if building(y) then notify(L("\u{00D6}nce kurulum bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER")) return end for _, m in ipairs((aliveOf(y))) do l[#l + 1] = m end end
         if #l == 0 then notify(L("Silinecek yap\u{0131} yok", "Nothing to delete", "Nada que borrar")) return end
         if busy then notify(L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER")) return end
-        if #l > 50 and not (K.cf and os.clock() - K.cf < 5) then K.cf = os.clock(); notify(#l .. L(" blok silinecek! Onay i\u{00E7}in tekrar bas", " blocks will be deleted! Press again", " bloques se borrar\u{00E1}n! Pulsa otra vez")) return end
+        if #l > 50 and not (K.cf and os.clock() - K.cf < 5) then K.cf = os.clock(); notify(#l .. L(" blok silinecek! Onay i\u{00E7}in tekrar bas", " blocks will be deleted! Press again to confirm", " bloques se borrar\u{00E1}n. Pulsa otra vez para confirmar")) return end
         K.cf = nil
         if SR.run then for _, y in ipairs(ys) do if K.cur == y.ad then if not SR.stop() then return end break end end end
         for _, y in ipairs(ys) do local v = K.live[y.ad]; if v and v.S then for _, m in ipairs(v.S.cars) do if m.Parent then l[#l + 1] = m end end; if SR.hz == v.S then SR.hz = nil end; v.S = nil; v.its = nil; v.its2 = nil end end
@@ -9171,7 +9185,7 @@ end
         if #queue > 0 then worker() end   -- silerken eklenen is varsa devam
         for _, y in ipairs(ys) do aliveOf(y) end
         log(string.format("HAZIR YAPI | silinen %d blok, tamam %s", #l, tostring(ok)))
-        notify(ok and L("Silindi", "Deleted", "Borrado") or L("Bir k\u{0131}sm\u{0131} silinemedi", "Some were not deleted", "Algunos no se borraron"))
+        notify(ok and L("Silindi", "Deleted", "Borrado") or L("Bir k\u{0131}sm\u{0131} silinemedi", "Some could not be deleted", "Algunos no se pudieron borrar"))
         if K.state then K.state() end
     end
     -- ===== ARSA DISI: onizleme fareyi takip eder =====
@@ -9190,7 +9204,7 @@ end
         local p = PV; if not p or not p.base then return end
         local y, base = p.y, p.base
         if not p.hazir then
-            if not p.kur then p.kur = true; notify(L("Yer se\u{00E7}ildi. \u{0130}ndirme bitince kurulacak", "Spot chosen. It builds when the download ends", "Lugar elegido. Se construye al terminar")) end
+            if not p.kur then p.kur = true; notify(L("Yer se\u{00E7}ildi. \u{0130}ndirme bitince kurulacak", "Spot chosen. It builds when the download ends", "Lugar elegido. Se construye al terminar la descarga")) end
             return
         end
         stopPV()
@@ -9200,15 +9214,15 @@ end
     K.place = function(y)
         if PV then local same = PV.y == y; stopPV(); if same then return end end
         if unk(y) then return end
-        if building(y) or #aliveOf(y) > 0 then notify(L("Zaten kurulu. Ta\u{015F}\u{0131}mak i\u{00E7}in \u{00F6}nce S\u{0130}L", "Already built. DELETE it first", "Ya est\u{00E1}. BORRAR primero")) return end
-        if K.mk then notify(L("\u{00D6}nce di\u{011F}er yap\u{0131} haz\u{0131}rlans\u{0131}n, biraz bekle", "Another build is being prepared, wait a bit", "Otra construcci\u{00F3}n se prepara, espera")) return end
+        if building(y) or #aliveOf(y) > 0 then notify(L("Zaten kurulu. Ta\u{015F}\u{0131}mak i\u{00E7}in \u{00F6}nce S\u{0130}L", "Already built. To move it, DELETE it first", "Ya est\u{00E1} construido. Para moverlo, BORRA primero")) return end
+        if K.mk then notify(L("\u{00D6}nce di\u{011F}er yap\u{0131} haz\u{0131}rlans\u{0131}n, biraz bekle", "Another build is being prepared, wait a bit", "Otra construcci\u{00F3}n se est\u{00E1} preparando, espera un poco")) return end
         local iner = y.gen or (y.uz and #y.blocks == 0)
         local function getir()
             local t1 = os.clock(); K.yk = K.yk or {}
             if K.yk[y.ad] then waitFor(function() return not K.yk[y.ad] end, 60) return #y.blocks > 0 end
             K.yk[y.ad] = true; if K.state then K.state() end; task.wait(); local pk, ok = pcall(K.uret, y); K.yk[y.ad] = nil; if K.state then K.state() end
             log(string.format("YER SEC | %s hazirlik %.1f sn | %s", y.ad, os.clock() - t1, pk and tostring(ok) or "HATA " .. tostring(ok)))
-            if not pk then notify(L("Haz\u{0131}rlanamad\u{0131}, logu at", "Could not load, send the log", "No se pudo cargar")) end
+            if not pk then notify(L("Haz\u{0131}rlanamad\u{0131}, logu at", "Could not load, send the log", "No se pudo cargar, env\u{00ED}a el log")) end
             return pk and ok
         end
         if iner and not y.kb then if not getir() or PV then return end; iner = nil end
@@ -9265,7 +9279,7 @@ end
             if not yz2 then return end
             local n = #y.blocks > 0 and #y.blocks or y.nb or 0
             yz1.Text = string.format(L("%s  |  %.0f x %.0f stud  |  %d blok", "%s  |  %.0f x %.0f studs  |  %d blocks", "%s  |  %.0f x %.0f studs  |  %d bloques"), TX(y.baslik), p.box.X, p.box.Z, n)
-            yz2.Text = p.kur and L("Yer se\u{00E7}ildi, dosya inince kurulacak", "Spot chosen, builds when the file arrives", "Lugar elegido, se construye al terminar") or not p.hazir and L("Dosya iniyor... yerini \u{015F}imdiden se\u{00E7}ebilirsin", "Downloading... you can pick the spot now", "Descargando... ya puedes elegir") or L("HAZIR: t\u{0131}kla, buraya kurulsun", "READY: click to build here", "LISTO: haz clic para construir")
+            yz2.Text = p.kur and L("Yer se\u{00E7}ildi, dosya inince kurulacak", "Spot chosen, builds when the file arrives", "Lugar elegido, se construye al llegar el archivo") or not p.hazir and L("Dosya iniyor... yerini \u{015F}imdiden se\u{00E7}ebilirsin", "Downloading... you can pick the spot now", "Descargando... ya puedes elegir el lugar") or L("HAZIR: t\u{0131}kla, buraya kurulsun", "READY: click to build here", "LISTO: haz clic para construir")
             yz2.TextColor3 = (p.hazir and not p.kur) and Color3.fromRGB(110, 255, 140) or Color3.fromRGB(255, 220, 110)
         end
         durum()
@@ -9355,7 +9369,7 @@ end
             if y and not tasiVar(y) then return end
             local ok, e = pcall(asil, y); if ok then return end
             log("YER SEC HATASI | " .. tostring(y and y.ad) .. " | " .. tostring(e)); pcall(stopPV)
-            notify(L("Yer se\u{00E7} hata verdi, logu at", "Spot tool failed, send the log", "Fall\u{00F3}, env\u{00ED}a el log"))
+            notify(L("Yer se\u{00E7} hata verdi, logu at", "Spot tool failed, send the log", "Fall\u{00F3} al elegir lugar, env\u{00ED}a el log"))
         end
     end
     K.again = function(y)
@@ -9364,18 +9378,18 @@ end
         local _, n = aliveOf(y)
         if K.mk then return end
         if (y.gen or (y.uz and #y.blocks == 0)) and n == 0 then
-            if not (K.yer[y.ad] or y.yer) then notify(L("\u{00D6}nce YER SE\u{00C7} ile bir kez kur", "Use CHOOSE SPOT first", "Primero ELEGIR LUGAR")) return end
+            if not (K.yer[y.ad] or y.yer) then notify(L("\u{00D6}nce YER SE\u{00C7} ile bir kez kur", "Build it once with CHOOSE SPOT first", "Primero constr\u{00FA}yelo una vez con ELEGIR LUGAR")) return end
             K.mk = y.ad; if K.state then K.state() end; local ok = K.uret(y); K.mk = nil; if not ok then return end
         end
         frameOf(y)
-        if n >= #y.blocks then notify(L("Zaten kurulu", "Already built", "Ya est\u{00E1}")) return end
+        if n >= #y.blocks then notify(L("Zaten kurulu", "Already built", "Ya est\u{00E1} construido")) return end
         local v = K.live[y.ad]
         if v and v.base then   -- yarim kalmis: sadece eksikler
             local miss = {}; for i in ipairs(y.blocks) do if not v.c[i] then miss[i] = true end end
             stopPV(); queueAt(y, v.base, miss) return
         end
         local p = K.yer[y.ad] or y.yer
-        if not p then notify(L("\u{00D6}nce YER SE\u{00C7} ile bir kez kur", "Use CHOOSE SPOT first", "Primero ELEGIR LUGAR")) return end
+        if not p then notify(L("\u{00D6}nce YER SE\u{00C7} ile bir kez kur", "Build it once with CHOOSE SPOT first", "Primero constr\u{00FA}yelo una vez con ELEGIR LUGAR")) return end
         stopPV(); queueAt(y, CFrame.new(unpack(p)))
     end
     -- ISINLAN: ortaya en yakin, ustunde 7 stud bosluk olan zemin (cati varsa altindaki zemin)
@@ -9465,7 +9479,7 @@ end
     local r4 = row(mBox, 7, 28); r4.LayoutOrder = 7
     pcall(function() if isfile and isfile("SPRB_Placer_gizle.txt") then GENV.SPRB_GIZLE = readfile("SPRB_Placer_gizle.txt") ~= "0" end end)
     if GENV.SPRB_GIZLE == nil then GENV.SPRB_GIZLE = true end
-    local gB; local function gY() gB.Text = L("G\u{0130}ZLE: ", "HIDE: ", "OCULTAR: ") .. (GENV.SPRB_GIZLE and L("A\u{00C7}IK", "ON", "SI") or L("KAPALI", "OFF", "NO")) end
+    local gB; local function gY() gB.Text = L("G\u{0130}ZLE: ", "HIDE: ", "OCULTAR: ") .. (GENV.SPRB_GIZLE and L("A\u{00C7}IK", "ON", "S\u{00CD}") or L("KAPALI", "OFF", "NO")) end
     bt(r4, 0.72, 0.28, L("G\u{00D6}ZC\u{00DC}", "WATCHER", "VIG\u{00CD}A"), Color3.fromRGB(120, 80, 170), function() GENV.SPRB_GOZCU(GENV.SPRB_ENV.kayit, notify, L) end)
     bt(r4, 0.42, 0.3, L("ANKOR TEST\u{0130}", "ANCHOR TEST", "PRUEBA ANCLA"), Color3.fromRGB(40, 120, 150), function() GENV.SPRB_ENV.ankorTest() end)
     local r5 = row(mBox, 8, 28); r5.LayoutOrder = 8
@@ -9532,19 +9546,19 @@ end
             for i = 1, 4 do hB[i].Visible = vs[i] ~= nil; hB[i].Size = UDim2.new(1 / math.max(1, #vs), -4, 1, 0); hB[i].Position = UDim2.new((i - 1) / math.max(1, #vs), 1, 0, 0); if vs[i] then hB[i]:SetAttribute("h", vs[i]); hB[i].Text = TX(vs[i]); hB[i].BackgroundColor3 = ys.hal == vs[i] and GRN or DRK end end
             rT.Visible = ys ~= nil and (ys.tuz ~= nil or ys.har ~= nil)
             local gn = ys ~= nil and ys.gen ~= nil and ys.tuz ~= false and #ys.gen == 1; kB.Visible = gn
-            kB.Text = GENV.SPRB_SADE and L("SADE (hızlı)", "SIMPLE (fast)", "SIMPLE") or L("KALİTELİ", "DETAILED", "DETALLADO"); kB.BackgroundColor3 = GENV.SPRB_SADE and DRK or Color3.fromRGB(120, 80, 170)
+            kB.Text = GENV.SPRB_SADE and L("SADE (h\u{0131}zl\u{0131})", "SIMPLE (fast)", "SIMPLE (r\u{00E1}pido)") or L("KALİTELİ", "DETAILED", "DETALLADO"); kB.BackgroundColor3 = GENV.SPRB_SADE and DRK or Color3.fromRGB(120, 80, 170)
             vB.Visible = gn; vB.Text = GENV.SPRB_TAVSIZ and L("TAVAN KAPALI", "ROOF OFF", "SIN TECHO") or L("TAVAN A\u{00C7}IK", "ROOF ON", "CON TECHO"); vB.BackgroundColor3 = GENV.SPRB_TAVSIZ and DRK or Color3.fromRGB(50, 110, 150)
             local g4 = gn and 0.25 or 0.5; tB.Size = UDim2.new(g4, -4, 1, 0); kB.Size = UDim2.new(0.25, -4, 1, 0); kB.Position = UDim2.new(0.5, 1, 0, 0); mB.Size = UDim2.new(g4, -4, 1, 0); mB.Position = UDim2.new(gn and 0.75 or 0.5, 1, 0, 0)
             tB.Visible = ys ~= nil and ys.tuz ~= nil; mB.Visible = ys ~= nil and ys.har ~= nil
             if ys then
-                tB.Text = ys.tuz and L("TUZAK A\u{00C7}IK", "TRAPS ON", "TRAMPAS SI") or L("TUZAK KAPALI", "TRAPS OFF", "TRAMPAS NO"); tB.BackgroundColor3 = ys.tuz and Color3.fromRGB(150, 70, 30) or DRK
+                tB.Text = ys.tuz and L("TUZAK A\u{00C7}IK", "TRAPS ON", "TRAMPAS S\u{00CD}") or L("TUZAK KAPALI", "TRAPS OFF", "TRAMPAS NO"); tB.BackgroundColor3 = ys.tuz and Color3.fromRGB(150, 70, 30) or DRK
                 local on = K.moving(ys) and not SR.mv.pau
-                mB.Text = K.hm and "..." or on and L("HAREKET\u{0130} DURDUR", "STOP MOTION", "PARAR MOVIMIENTO") or L("HAREKET\u{0130} BA\u{015E}LAT", "START MOTION", "MOVIMIENTO"); mB.BackgroundColor3 = on and RED or GRN
+                mB.Text = K.hm and "..." or on and L("HAREKET\u{0130} DURDUR", "STOP MOTION", "PARAR MOVIMIENTO") or L("HAREKET\u{0130} BA\u{015E}LAT", "START MOTION", "INICIAR MOVIMIENTO"); mB.BackgroundColor3 = on and RED or GRN
             end
         end
         mT.Text = ys and L("Se\u{00E7}ili: ", "Selected: ", "Elegido: ") .. TX(ys.baslik) or L("Bir map se\u{00E7}", "Pick a map", "Elige un mapa")
         if ys and ys.hal then mT.Text = mT.Text .. " " .. TX(ys.hal) .. ((#ys.blocks > 0 or ys.nb) and " | " .. (#ys.blocks > 0 and #ys.blocks or ys.nb) .. L(" blok", " blocks", " bloques") or "") end
-        if #K.p.l == 0 then mT.Text = K.busy and L("Liste indiriliyor...", "Downloading list...", "Descargando...") or L("Liste yok, \u{21BB} bas", "No list, press \u{21BB}", "Sin lista, pulsa \u{21BB}") end
+        if #K.p.l == 0 then mT.Text = K.busy and L("Liste indiriliyor...", "Downloading list...", "Descargando lista...") or L("Liste yok, \u{21BB} bas", "No list, press \u{21BB}", "Sin lista, pulsa \u{21BB}") end
         if SR.labPanel and not K.pan then K.pan = SR.labPanel(mBox, 7) end
         if K.pan then K.pan.Visible = ys ~= nil and ys.gen ~= nil and ys.tuz ~= false and #ys.gen == 1 end
         bA.BackgroundColor3 = K.fol and DRK or GRN; bB.BackgroundColor3 = K.fol and GRN or DRK
@@ -9552,7 +9566,7 @@ end
         wr.Visible = (SR.P and SR.hid) and true or false
         local mt = matOf({tip = "surus"})
         local sm_ = SR.mod and SR.mod.Surus
-        sT.Text = not SR.go and (sm_ and sm_.bekle and L("S\u{00FC}r\u{00FC}\u{015F} indiriliyor...", "Downloading drive part...", "Descargando...") or L("S\u{00FC}r\u{00FC}\u{015F} hen\u{00FC}z inmedi", "Drive part not loaded yet", "A\u{00FA}n sin cargar")) or mt and L("Malzeme: ", "Material: ", "Material: ") .. mt or L("Malzeme: yap\u{0131}n\u{0131}n kendisi", "Material: original", "Material: original")
+        sT.Text = not SR.go and (sm_ and sm_.bekle and L("S\u{00FC}r\u{00FC}\u{015F} indiriliyor...", "Downloading drive part...", "Descargando la parte de conducir...") or L("S\u{00FC}r\u{00FC}\u{015F} hen\u{00FC}z inmedi", "Drive part not loaded yet", "La parte de conducir a\u{00FA}n no se carg\u{00F3}")) or mt and L("Malzeme: ", "Material: ", "Material: ") .. GENV.SPRB_MN((mt:gsub("Block$", ""))) or L("Malzeme: yap\u{0131}n\u{0131}n kendisi", "Material: original", "Material: original")
         R1.Text = K.busy and "..." or "\u{21BB}"; R2.Text = R1.Text
     end
     draw = function()
@@ -9703,7 +9717,7 @@ end)()
     local sendBind
     sendBind = function(models, tname, again)
         local ctl = B.ctl
-        if not (ctl and ctl.Parent) then notify(L("\u{00D6}nce kontrol se\u{00E7}", "Pick a controller first", "Elige control")) return 0 end
+        if not (ctl and ctl.Parent) then notify(L("\u{00D6}nce kontrol se\u{00E7}", "Pick a controller first", "Elige primero un control")) return 0 end
         local bt = findTool("BindTool")
         if not bt then log("BAGLA | BindTool yok") notify(GENV.SPRB_L("BindTool yok", "No BindTool", "Falta BindTool")) return 0 end
         ensure("BindTool"); task.wait(0.05)   -- SPRB_Bagla elde kalir
@@ -9766,10 +9780,10 @@ end)()
     -- BAGLA MODU acikken is bitince BindTool elde kalmasin (tiklar oyunun aracina gitmesin)
     local function dropTool() if not busy then pcall(function() local t = LP.Character:FindFirstChild("BindTool"); if t then t.Parent = LP.Backpack end end) end end
     local function bindSelected()
-        if B.run then notify(L("Ba\u{011F}lama s\u{00FC}r\u{00FC}yor, bekle", "Binding in progress", "Enlace en curso")) return end
-        if not (B.ctl and B.ctl.Parent) then notify(L("\u{00D6}nce kontrol se\u{00E7}", "Pick a controller first", "Elige control")) return end
+        if B.run then notify(L("Ba\u{011F}lama s\u{00FC}r\u{00FC}yor, bekle", "Binding in progress, wait", "Enlace en curso, espera")) return end
+        if not (B.ctl and B.ctl.Parent) then notify(L("\u{00D6}nce kontrol se\u{00E7}", "Pick a controller first", "Elige primero un control")) return end
         local by, nT = chosen()
-        if nT == 0 then notify(L("\u{00D6}nce e\u{015F}ya se\u{00E7}", "Pick items first", "Elige objetos")) return end
+        if nT == 0 then notify(L("\u{00D6}nce e\u{015F}ya se\u{00E7}", "Pick items first", "Elige primero los objetos")) return end
         B.run = true
         local tot = 0
         local ok, err = pcall(function() for tn, l in pairs(by) do tot = tot + sendBind(l, tn) end end)
@@ -9789,7 +9803,7 @@ end)()
         l.Font = Enum.Font.GothamBold; l.TextSize = size; l.TextColor3 = col; l.TextXAlignment = Enum.TextXAlignment.Left; l.TextTruncate = Enum.TextTruncate.AtEnd
         return l
     end
-    local ttl = label(4, 24, 13, Color3.fromRGB(150, 220, 150)); ttl.Text = L("\u{1F517} SPRB BA\u{011E}LA", "\u{1F517} SPRB BIND", "\u{1F517} SPRB ENLACE")
+    local ttl = label(4, 24, 13, Color3.fromRGB(150, 220, 150)); ttl.Text = L("\u{1F517} BA\u{011E}LA", "\u{1F517} BIND", "\u{1F517} ENLAZAR")
     local x = Instance.new("TextButton", bf); x.Size = UDim2.new(0, 24, 0, 22); x.Position = UDim2.new(1, -28, 0, 4); x.Text = "X"; x.BackgroundColor3 = Color3.fromRGB(110, 40, 40); x.TextColor3 = Color3.new(1, 1, 1); x.Font = Enum.Font.GothamBold; corner(x, UDim.new(0, 4))
     local function btn(y, txt, col, half)
         local b = Instance.new("TextButton", bf); b.BackgroundColor3 = col
@@ -9813,14 +9827,14 @@ end)()
     for i, d in ipairs({{"ters", "\u{25C0} " .. L("ters", "back", "atr\u{00E1}s")}, {"iki", L("ikisi", "both", "ambos")}, {"duz", L("d\u{00FC}z \u{25B6}", "fwd \u{25B6}", "adel. \u{25B6}")}}) do
         local b = btn(225, d[2], Color3.fromRGB(45, 48, 60)); b.Size = UDim2.new(1 / 3, -8, 0, 24); b.Position = UDim2.new((i - 1) / 3, 6, 0, 225); dirB[d[1]] = b
     end
-    local allL = label(253, 16, 11, Color3.fromRGB(190, 190, 200)); allL.Text = L("Arsadaki t\u{00FC}rler (t\u{0131}kla: hepsini ekle)", "Types on plot (click: add all)", "Tipos (clic: agregar todo)")
+    local allL = label(253, 16, 11, Color3.fromRGB(190, 190, 200)); allL.Text = L("Arsadaki t\u{00FC}rler (t\u{0131}kla: hepsini ekle)", "Types on plot (click: add all)", "Tipos en el terreno (clic: agregar todos)")
     local list = scroll(270, 62)
     local unB = btn(337, L("ba\u{011F}l\u{0131} olmayanlar\u{0131} se\u{00E7}", "select unbound items", "elegir no enlazados"), Color3.fromRGB(120, 80, 30)); unB.Size = UDim2.new(1, -16, 0, 22); unB.TextSize = 11
     local tkB = btn(364, "", Color3.fromRGB(60, 62, 74)); tkB.Size = UDim2.new(1, -16, 0, 26); tkB.TextTruncate = Enum.TextTruncate.AtEnd
     local goB = btn(396, L("\u{1F517} BA\u{011E}LA", "\u{1F517} BIND", "\u{1F517} ENLAZAR"), Color3.fromRGB(40, 120, 70), 1)
     local clrB = btn(396, L("TEM\u{0130}ZLE", "CLEAR", "LIMPIAR"), Color3.fromRGB(110, 60, 40), 2)
     local function setTxt()
-        ctlL.Text = (B.ctl and B.ctl.Parent) and (L("Kontrol: ", "Controller: ", "Control: ") .. B.ctl.Name) or L("Kontrol se\u{00E7}ilmedi (d\u{00FC}\u{011F}me/\u{015F}alter/koltu\u{011F}a t\u{0131}kla)", "No controller (click a button/switch/seat)", "Sin control (haz clic en uno)")
+        ctlL.Text = (B.ctl and B.ctl.Parent) and (L("Kontrol: ", "Controller: ", "Control: ") .. B.ctl.Name) or L("Kontrol se\u{00E7}ilmedi (d\u{00FC}\u{011F}me/\u{015F}alter/koltu\u{011F}a t\u{0131}kla)", "No controller (click a button/switch/seat)", "Sin control (haz clic en bot\u{00F3}n/palanca/asiento)")
         pick.BackgroundColor3 = GENV.SPRB_BINDPICK and Color3.fromRGB(150, 110, 40) or Color3.fromRGB(50, 70, 110)
         for k, b in pairs(dirB) do b.BackgroundColor3 = k == B.dir and Color3.fromRGB(60, 110, 190) or Color3.fromRGB(45, 48, 60) end
     end
@@ -9891,7 +9905,7 @@ end)()
     local function showLinks()
         clearLinks()
         for _, c in ipairs(linkF:GetChildren()) do if c:IsA("GuiObject") then c:Destroy() end end
-        if not (B.ctl and B.ctl.Parent) then linkT.Text = L("BA\u{011E}LI: \u{00F6}nce kontrol se\u{00E7}", "BOUND: pick a controller", "ENLAZADO: elige control") return end
+        if not (B.ctl and B.ctl.Parent) then linkT.Text = L("BA\u{011E}LI: \u{00F6}nce kontrol se\u{00E7}", "BOUND: pick a controller first", "ENLAZADO: elige primero un control") return end
         local ln, ov = links(B.ctl)
         local cnt, tot = {}, 0
         for m in pairs(ln) do
@@ -9932,12 +9946,12 @@ end)()
         GENV.SPRB_BINDPICK = nil
         bf.Visible = on == true
         if on then
-            notify(L("\u{00D6}nce d\u{00FC}\u{011F}meye, sonra e\u{015F}yalara t\u{0131}kla. \u{00C7}ift t\u{0131}k: hepsi, s\u{00FC}r\u{00FC}kle: kutu", "Bind mode: click = 1 item, double = all of type", "Clic = 1, doble = todo el tipo"))
+            notify(L("\u{00D6}nce d\u{00FC}\u{011F}meye, sonra e\u{015F}yalara t\u{0131}kla. \u{00C7}ift t\u{0131}k: hepsi, s\u{00FC}r\u{00FC}kle: kutu", "Click the button first, then the items. Double click: all of a type, drag: box", "Haz clic en el bot\u{00F3}n y luego en los objetos. Doble clic: todos, arrastra: caja"))
         else
             for _, s in ipairs(B.boxes) do pcall(function() s:Destroy() end) end
             B.boxes = {}; clearLinks()
         end
-        log("SPRB_BAGLA | " .. (on and "ACIK" or "KAPALI"))
+        log("BAGLA | " .. (on and "ACIK" or "KAPALI"))
         setTxt(); if on then refresh(); showLinks() end
     end
     -- Sensor / Gate / Delay: kontrol secili degilse kontrol olur, seciliyse baglanacak esya sayilir
@@ -9998,7 +10012,7 @@ end)()
                 end
             end
         end
-        refresh(); log("SPRB_BAGLA | kutu: " .. n .. " esya secildi"); notify(L("Se\u{00E7}ildi: ", "Selected: ", "Elegidos: ") .. n)
+        refresh(); log("BAGLA | kutu: " .. n .. " esya secildi"); notify(L("Se\u{00E7}ildi: ", "Selected: ", "Elegidos: ") .. n)
     end
     table.insert(conns, UIS.InputChanged:Connect(function(i)
         if not dn or GENV.SPRB_MOB or i.UserInputType ~= Enum.UserInputType.MouseMovement then return end
@@ -10020,7 +10034,7 @@ end)()
         pcall(function() if isfile and isfile(FN) then O.on = readfile(FN) == "1" end end)
         local function show()   -- SPRB_Bagla panelindeki tik
             local has = B.ctl and B.ctl.Parent
-            tkB.Text = " " .. (O.on and "\u{2611} " or "\u{2610} ") .. L("Koyunca ba\u{011F}la", "Bind when placed", "Enlazar al colocar") .. (not O.on and "" or O.run and " \u{2022} ..." or has and (" \u{2022} " .. O.n) or (" \u{2022} " .. L("kontrol bekliyor", "waiting", "esperando")))
+            tkB.Text = " " .. (O.on and "\u{2611} " or "\u{2610} ") .. L("Koyunca ba\u{011F}la", "Bind when placed", "Enlazar al colocar") .. (not O.on and "" or O.run and " \u{2022} ..." or has and (" \u{2022} " .. O.n) or (" \u{2022} " .. L("kontrol bekliyor", "waiting for a controller", "esperando un control")))
             tkB.BackgroundColor3 = O.on and Color3.fromRGB(40, 130, 80) or Color3.fromRGB(60, 62, 74)
         end
         O.show = show
@@ -10097,7 +10111,7 @@ end)()
     goB.MouseButton1Click:Connect(function() task.spawn(bindSelected) end)
     clrB.MouseButton1Click:Connect(function() B.sel = {}; B.items = {}; refresh() end)
     -- ALET: ele alininca panel acilir, birakilinca kapanir (secim durur)
-    local tb = Instance.new("Tool"); tb.Name = "SPRB_Bagla"; tb.RequiresHandle = false; tb.CanBeDropped = false; tb.ToolTip = "SPRB Bagla"
+    local tb = Instance.new("Tool"); GENV.SPRB_ALAD(tb, "bagla"); tb.RequiresHandle = false; tb.CanBeDropped = false; tb.ToolTip = ""
     tb.Parent = LP:FindFirstChild("Backpack") or LP:WaitForChild("Backpack", 5)
     GENV.SPRB_TBIND = tb
     tb.Equipped:Connect(function() setMode(true) end)
@@ -10204,7 +10218,7 @@ GENV.SPRB_HATON = GENV.SPRB_HATON ~= false
                         local k, col = 0, nil; pcall(function() col = RepS.BuildingParts[nm].PPart.Color end)
                         for _, j in ipairs(queue) do if j._recSt == st and not j.existing and j.name == nm then j.color = j.color or col; j.newSize = j.newSize or blockSize(nm); j.name = alt; k = k + 1 end end
                         log(string.format("MALZEME DEGISTI | %s bosalmiyor (%d bos): kalan %d blok %s ile konacak", nm, GENV.SPRB_Avail(nm), k, alt))
-                        notify(string.format(GENV.SPRB_L("%s bitti, kalan %d blok %s ile kuruluyor", "Out of %s: last %d blocks use %s", "Sin %s: %d bloques con %s"), GENV.SPRB_MN((nm:gsub("Block$", ""))), k, GENV.SPRB_MN((alt:gsub("Block$", "")))))
+                        notify(string.format(GENV.SPRB_L("%s bitti, kalan %d blok %s ile kuruluyor", "Out of %s: last %d blocks use %s", "Sin %s: los \u{00FA}ltimos %d bloques usan %s"), GENV.SPRB_MN((nm:gsub("Block$", ""))), k, GENV.SPRB_MN((alt:gsub("Block$", "")))))
                     end
                 elseif bos < hedef * esik and not dolu then
                     local ek, t0, a0 = math.ceil(hedef - math.max(0, bos)), os.clock(), GENV.SPRB_Avail(nm)
@@ -10523,7 +10537,7 @@ end)()
         if E.on then return end
         if busy or #queue > 0 or (GENV.SPRB_SUR and GENV.SPRB_SUR.run) then notify(L("\u{00D6}nce kurulum bitsin", "Wait for the build", "Espera a que termine")) return end
         E.on = true; E.son = {}; rows = {"ENVANTER TESTI | " .. os.date("%d.%m.%Y %H:%M:%S")}
-        notify(L("Envanter testi ba\u{015F}lad\u{0131}, 1 dakika kadar s\u{00FC}rer", "Inventory test started, about 1 minute", "Prueba iniciada, 1 minuto"))
+        notify(L("Envanter testi ba\u{015F}lad\u{0131}, 1 dakika kadar s\u{00FC}rer", "Inventory test started, about 1 minute", "Prueba de inventario iniciada, 1 minuto"))
         local ok, e = pcall(function()
             local _, u = oku("NeonBlock"); if not u then sat("DIKKAT: oyunun KULLANIMDA sayaci okunamadi; bos sayisi hep eldeki kadar gorunur") end
             dene("NeonBlock", true); if not GENV.SPRB_HALT then dene("TitaniumBlock", true) end
@@ -10539,7 +10553,7 @@ end)()
                 r.dis and string.format(" | disaridaki: %s, birak-al sonrasi %s | servo iade: %s", r.dis > 0 and "tutuluyor" or "serbest", r.disC > 0 and "tutuluyor" or "serbest", r.servoSon == 0 and "TAM" or r.servoSon .. " EKSIK") or ""))
         end end
         pcall(function() writefile(FN, table.concat(rows, "\n")) end)
-        notify(L("Envanter testi bitti: ", "Test done: ", "Prueba lista: ") .. FN)
+        notify(L("Envanter testi bitti: ", "Inventory test done: ", "Prueba de inventario lista: ") .. FN)
         E.on = nil
     end
     -- ===== neler dustu =====
@@ -10564,7 +10578,7 @@ end)()
     end
     -- ===== yapi bitince blok blok kontrol (hareketli parcalar haric) =====
     E.denet = function(y, soyle)
-        local v = K.live[y.ad]; if not (v and v.base and y.rel) then if soyle then notify(L("Bu yap\u{0131} kurulu de\u{011F}il", "Not built", "No construido")) end return end
+        local v = K.live[y.ad]; if not (v and v.base and y.rel) then if soyle then notify(L("Bu yap\u{0131} kurulu de\u{011F}il", "This build is not placed", "Esta obra no est\u{00E1} construida")) end return end
         local ek, ka, bo, se, ok, hr = 0, 0, 0, 0, 0, 0; local or_ = {}
         for i, b in ipairs(y.blocks) do
             if b.k then hr = hr + 1; local m = v.c[i]; if not (m and m.Parent) then ek = ek + 1 end
@@ -10822,7 +10836,7 @@ end)()
         end
         pcall(function() writefile("SPRB_ankor_testi.txt", table.concat(rows, "\n") .. (function() local q = {"", "", "tutma;servo_yeri;boy;sira;izin;ana_parca;servo_bagli;sonuc;sunucudaki_yer"}; for _, r in ipairs(SNV) do q[#q + 1] = table.concat({r.sr, r.sy, r.by, r.sira, r.izin and string.format("%.2f", r.izin) or "yok", r.kok, tostring(r.bag), r.son, r.yer}, ";") end return table.concat(q, "\n") end)()) end)
         pcall(GENV.SPRB_ANALIZ, log, "ANKOR TESTI")
-        notify(L("Ankor testi bitti: ", "Anchor test done: ", "Prueba lista: ") .. "SPRB_ankor_testi.txt")
+        notify(L("Ankor testi bitti: ", "Anchor test done: ", "Prueba de anclaje lista: ") .. "SPRB_ankor_testi.txt")
         E.on = nil
     end
     -- KONTROL TESTI: sunucuda kalan blogu bulmanin 3 yolu. 12 gercek blok yukari konur, servo onlara deyince yapismali
@@ -10831,7 +10845,7 @@ end)()
         if busy or #queue > 0 or (GENV.SPRB_SUR and GENV.SPRB_SUR.run) then notify(L("\u{00D6}nce kurulum bitsin", "Wait for the build", "Espera a que termine")) return end
         local c = v2Ctx(); if not c then notify(GENV.SPRB_T("n_noplot")) return end
         E.on = true; busy = true; GENV.SPRB_HALT = nil; rows = {"KONTROL TESTI | " .. os.date("%d.%m.%Y %H:%M:%S") .. string.format(" | ping %.0f ms", pingSec() * 1000)}
-        notify(L("Kontrol testi ba\u{015F}lad\u{0131}, 1 dakika s\u{00FC}rer", "Check test started, 1 minute", "Prueba iniciada, 1 minuto"))
+        notify(L("Kontrol testi ba\u{015F}lad\u{0131}, 1 dakika s\u{00FC}rer", "Check test started, 1 minute", "Prueba de control iniciada, 1 minuto"))
         local N, hep = 12, {}
         local function sat(x) rows[#rows + 1] = x; log("KONTROL TESTI | " .. x) end
         local function dur() return GENV.SPRB_HALT end
@@ -10885,7 +10899,7 @@ end)()
         pcall(sil, k); if dur() then sat("durduruldu") end
         pcall(function() writefile("SPRB_kontrol_testi.txt", table.concat(rows, "\n")) end)
         E.on = nil; busy = false; toolsReady = false; GENV.SPRB_NOTE = nil; pcall(GENV.SPRB_TOOLDOWN or function() end)
-        notify(L("Kontrol testi bitti: ", "Check test done: ", "Prueba lista: ") .. "SPRB_kontrol_testi.txt")
+        notify(L("Kontrol testi bitti: ", "Check test done: ", "Prueba de control lista: ") .. "SPRB_kontrol_testi.txt")
     end
     E.blokTest = function()
         if E.on then return end
@@ -10911,7 +10925,7 @@ end)()
         if not ok then sat("HATA: " .. tostring(e)) end
         sat("=== SONUC: " .. (#kot == 0 and (ok and not GENV.SPRB_HALT and "butun bloklar sunucuda da yerinde" or "tamamlanmadi") or "SORUNLU: " .. table.concat(kot, ", ")) .. " ===")
         pcall(function() writefile(FN, table.concat(rows, "\n")) end)
-        notify((#kot == 0 and L("Blok testi: hepsi yerinde. ", "Block test: all in place. ", "Prueba: todos en su sitio. ") or L("Blok testi: sorunlu boy var. ", "Block test: some sizes failed. ", "Prueba: algunos fallaron. ")) .. FN)
+        notify((#kot == 0 and L("Blok testi: hepsi yerinde. ", "Block test: all in place. ", "Prueba de bloques: todos en su sitio. ") or L("Blok testi: sorunlu boy var. ", "Block test: some sizes failed. ", "Prueba de bloques: algunos tama\u{00F1}os fallaron. ")) .. FN)
         E.on = nil
     end
 end)()
@@ -11059,7 +11073,7 @@ end]], tostring(game.GameId)))
     end
     if O.on then wr(FO, "1") end
     O.sira(); if not O.var then log("OTO AC | bu executor'da queue_on_teleport yok") end
-    local AD = {{{"BLOK KOY", "BLOKLAR sayfas\u{0131}ndan bir blok se\u{00E7}. SPRB_Placer aletini eline al, istedi\u{011F}in yere t\u{0131}kla.\nR: d\u{00F6}nd\u{00FC}r   T: yat\u{0131}r   Q / E: al\u{00E7}alt / y\u{00FC}kselt"}, {"PLACE BLOCKS", "Pick a block on the BLOCKS page. Hold the SPRB_Placer tool and click where you want it.\nR: rotate   T: tilt   Q / E: down / up"}, {"PONER BLOQUES", "Elige un bloque en BLOQUES. Toma la herramienta SPRB_Placer y haz clic donde quieras.\nR: girar   T: inclinar   Q / E: bajar / subir"}}, {{"HIZLI KOY", "SIRA: tek t\u{0131}kla yan yana blok koyar.\nKUTU: yazd\u{0131}\u{011F}\u{0131}n boyda alan\u{0131} doldurur.\nYanl\u{0131}\u{015F} m\u{0131} oldu? GER\u{0130} AL'a bas."}, {"BUILD FAST", "ROW: one click places blocks side by side.\nBOX: fills an area of the size you type.\nMistake? Press UNDO."}, {"R\u{00C1}PIDO", "FILA: un clic pone bloques en l\u{00ED}nea.\nCAJA: llena un \u{00E1}rea del tama\u{00F1}o que escribas.\n\u{00BF}Error? Pulsa DESHACER."}}, {{"HAZIR HAR\u{0130}TA KUR", "MAP sayfas\u{0131}ndan harita se\u{00E7}, varsa boyunu se\u{00E7}. YER SE\u{00C7}'e bas, yerini ayarla, KUR'a bas.\nEksik blok kald\u{0131}ysa YAPIYI DENETLE tamamlar."}, {"BUILD A MAP", "Pick a map on the MAP page, and its size if it has one. Press CHOOSE SPOT, aim, then press BUILD.\nCHECK BUILD fixes missing blocks."}, {"CONSTRUIR UN MAPA", "Elige un mapa en MAPA y su tama\u{00F1}o si tiene. Pulsa ELEGIR LUGAR, apunta y pulsa PONER.\nREVISAR completa los bloques que falten."}}, {{"LAB\u{0130}RENT", "3 bulmacay\u{0131} \u{00E7}\u{00F6}z, 3 k\u{00FC}reyi al. K\u{00FC}reler seni takip eder, \u{00F6}lsen de b\u{0131}rakmaz. Hepsini sand\u{0131}\u{011F}a g\u{00F6}t\u{00FC}r.\nTuza\u{011F}a basarsan Azrail seni ba\u{015F}a g\u{00F6}t\u{00FC}r\u{00FC}r."}, {"THE MAZE", "Solve 3 puzzles and take the 3 orbs. They follow you, even if you die. Bring them to the chest.\nStep on a trap and the Reaper takes you back."}, {"EL LABERINTO", "Resuelve 3 puzles y toma los 3 orbes. Te siguen aunque mueras. Ll\u{00E9}valos al cofre.\nSi pisas una trampa, la Muerte te devuelve."}}, {{"YAPINI S\u{00DC}R", "S\u{00DC}R\u{00DC}\u{015E} sayfas\u{0131}nda yap\u{0131}n\u{0131} se\u{00E7} ve s\u{00FC}r.\nBEN\u{0130} TAK\u{0130}P ET: yap\u{0131} arkandan gelir."}, {"DRIVE IT", "Select your build on the DRIVE page and drive it.\nFOLLOW ME: the build comes after you."}, {"CONDUCIR", "Elige tu obra en la p\u{00E1}gina CONDUCIR y man\u{00E9}jala.\nS\u{00CD}GUEME: la obra te sigue."}}, {{"B\u{0130}LMEN GEREKENLER", "\u{25A0} DURDUR her i\u{015F}i durdurur.\nSa\u{011F} \u{00FC}stte dil ve telefon / PC d\u{00FC}\u{011F}mesi var.\nBu anlat\u{0131}m\u{0131} ? d\u{00FC}\u{011F}mesinden yine a\u{00E7}abilirsin."}, {"GOOD TO KNOW", "\u{25A0} STOP stops any job.\nLanguage and phone / PC buttons are at the top right.\nOpen this guide again with the ? button."}, {"BUENO SABER", "\u{25A0} DETENER para cualquier tarea.\nArriba a la derecha: idioma y m\u{00F3}vil / PC.\nAbre esta gu\u{00ED}a otra vez con el bot\u{00F3}n ?."}}}
+    local AD = {{{"BLOK KOY", "BLOKLAR sayfas\u{0131}ndan bir blok se\u{00E7}. Placer aletini eline al, istedi\u{011F}in yere t\u{0131}kla.\nR: d\u{00F6}nd\u{00FC}r   T: yat\u{0131}r   Q / E: al\u{00E7}alt / y\u{00FC}kselt"}, {"PLACE BLOCKS", "Pick a block on the BLOCKS page. Hold the Placer tool and click where you want it.\nR: rotate   T: tilt   Q / E: down / up"}, {"PONER BLOQUES", "Elige un bloque en BLOQUES. Toma la herramienta Placer y haz clic donde quieras.\nR: girar   T: inclinar   Q / E: bajar / subir"}}, {{"HIZLI KOY", "SIRA: tek t\u{0131}kla yan yana blok koyar.\nKUTU: yazd\u{0131}\u{011F}\u{0131}n boyda alan\u{0131} doldurur.\nYanl\u{0131}\u{015F} m\u{0131} oldu? GER\u{0130} AL'a bas."}, {"BUILD FAST", "ROW: one click places blocks side by side.\nBOX: fills an area of the size you type.\nMistake? Press UNDO."}, {"R\u{00C1}PIDO", "FILA: un clic pone bloques en l\u{00ED}nea.\nCAJA: llena un \u{00E1}rea del tama\u{00F1}o que escribas.\n\u{00BF}Error? Pulsa DESHACER."}}, {{"HAZIR HAR\u{0130}TA KUR", "MAP sayfas\u{0131}ndan harita se\u{00E7}, varsa boyunu se\u{00E7}. YER SE\u{00C7}'e bas, yerini ayarla, KUR'a bas.\nEksik blok kald\u{0131}ysa YAPIYI DENETLE tamamlar."}, {"BUILD A MAP", "Pick a map on the MAP page, and its size if it has one. Press CHOOSE SPOT, aim, then press BUILD.\nCHECK BUILD fixes missing blocks."}, {"CONSTRUIR UN MAPA", "Elige un mapa en MAPA y su tama\u{00F1}o si tiene. Pulsa ELEGIR LUGAR, apunta y pulsa PONER.\nREVISAR completa los bloques que falten."}}, {{"LAB\u{0130}RENT", "3 bulmacay\u{0131} \u{00E7}\u{00F6}z, 3 k\u{00FC}reyi al. K\u{00FC}reler seni takip eder, \u{00F6}lsen de b\u{0131}rakmaz. Hepsini sand\u{0131}\u{011F}a g\u{00F6}t\u{00FC}r.\nTuza\u{011F}a basarsan Azrail seni ba\u{015F}a g\u{00F6}t\u{00FC}r\u{00FC}r."}, {"THE MAZE", "Solve 3 puzzles and take the 3 orbs. They follow you, even if you die. Bring them to the chest.\nStep on a trap and the Reaper takes you back."}, {"EL LABERINTO", "Resuelve 3 puzles y toma los 3 orbes. Te siguen aunque mueras. Ll\u{00E9}valos al cofre.\nSi pisas una trampa, la Muerte te devuelve."}}, {{"YAPINI S\u{00DC}R", "S\u{00DC}R\u{00DC}\u{015E} sayfas\u{0131}nda yap\u{0131}n\u{0131} se\u{00E7} ve s\u{00FC}r.\nBEN\u{0130} TAK\u{0130}P ET: yap\u{0131} arkandan gelir."}, {"DRIVE IT", "Select your build on the DRIVE page and drive it.\nFOLLOW ME: the build comes after you."}, {"CONDUCIR", "Elige tu obra en la p\u{00E1}gina CONDUCIR y man\u{00E9}jala.\nS\u{00CD}GUEME: la obra te sigue."}}, {{"B\u{0130}LMEN GEREKENLER", "\u{25A0} DURDUR her i\u{015F}i durdurur.\nSa\u{011F} \u{00FC}stte dil ve telefon / PC d\u{00FC}\u{011F}mesi var.\nBu anlat\u{0131}m\u{0131} ? d\u{00FC}\u{011F}mesinden yine a\u{00E7}abilirsin."}, {"GOOD TO KNOW", "\u{25A0} STOP stops any job.\nLanguage and phone / PC buttons are at the top right.\nOpen this guide again with the ? button."}, {"BUENO SABER", "\u{25A0} DETENER para cualquier tarea.\nArriba a la derecha: idioma y m\u{00F3}vil / PC.\nAbre esta gu\u{00ED}a otra vez con el bot\u{00F3}n ?."}}}
     table.insert(AD, #AD, {{"YAZI", "YAZI sayfas\u{0131}na yaz\u{0131}n\u{0131} yaz, YAP'a bas. Bloktan yaz\u{0131} kafan\u{0131}n \u{00FC}st\u{00FC}ne gelir ve seni takip eder.\nYaz\u{0131} tipi, renk ge\u{00E7}i\u{015F}i ve boy ayn\u{0131} sayfada."}, {"TEXT", "Type on the TEXT page and press BUILD. The block text comes above your head and follows you.\nFont, colour blend and size are on the same page."}, {"TEXTO", "Escribe en TEXTO y pulsa CREAR. El texto de bloques va sobre tu cabeza y te sigue.\nFuente, color y tama\u{00F1}o est\u{00E1}n en la misma p\u{00E1}gina."}})
     table.insert(AD, #AD, {{"ROBOT", "13 tane ayn\u{0131} boy blok koy, ROBOT sayfas\u{0131}nda ARSAMDAK\u{0130} HEPS\u{0130} ve KUR'a bas.\nRobot sen ne yaparsan onu yapar: y\u{00FC}r\u{00FC}r, z\u{0131}plar, dans eder."}, {"ROBOT", "Place 13 blocks of the same size, open the ROBOT page, press ALL ON MY PLOT and BUILD.\nThe robot copies you: it walks, jumps and dances."}, {"ROBOT", "Pon 13 bloques iguales, abre ROBOT y pulsa TODO MI TERRENO y CREAR.\nEl robot te imita: camina, salta y baila."}})
     for _, e in ipairs(AD) do for j = 1, 2 do L(e[1][j], e[2][j], e[3][j]) end end   -- dil degisince acik kart da cevrilir
@@ -11094,7 +11108,7 @@ end]], tostring(game.GameId)))
             il.Text = n < #AD and L("\u{0130}LER\u{0130}", "NEXT", "SIGUIENTE") or L("TAMAM", "DONE", "LISTO")
             ge.Visible = n > 1
             ot.Text = not O.var and L("Bu executor otomatik a\u{00E7}may\u{0131} desteklemiyor", "This executor does not support auto-open", "Este executor no permite apertura autom\u{00E1}tica")
-                or O.on and L("Sunucu de\u{011F}i\u{015F}ince otomatik a\u{00E7}: A\u{00C7}IK", "Auto-open after server change: ON", "Abrir al cambiar de servidor: SI")
+                or O.on and L("Sunucu de\u{011F}i\u{015F}ince otomatik a\u{00E7}: A\u{00C7}IK", "Auto-open after server change: ON", "Abrir al cambiar de servidor: S\u{00CD}")
                 or L("Sunucu de\u{011F}i\u{015F}ince otomatik a\u{00E7}: KAPALI", "Auto-open after server change: OFF", "Abrir al cambiar de servidor: NO")
             ot.BackgroundColor3 = O.var and O.on and BLU or DRK
         end

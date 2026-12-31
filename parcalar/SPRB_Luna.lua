@@ -1,4 +1,4 @@
--- SPRB_Luna surum=3 api=1
+-- SPRB_Luna surum=4 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
@@ -222,7 +222,7 @@ do
         local function guc()
             local p = P.guc; local e = yak(p.x, p.z + 2, 5.4)
             if GC.uc then if sg > GC.uc + 3.4 then GC.uc = nil; boyaL(p.l, 0, SON); GC.kim = nil end return end
-            if e and e.v.Y < 9.4 then if not GC.kim then GC.kim = e.q.p; GC.t = sg; G.yaz(L_("\u{0130}bre tepedeyken Z\u{0130}\u{00C7}LA!", "JUMP when the slider is at the top!", "\u{00A1}SALTA cuando est\u{00E9} arriba!"), 4) end
+            if e and e.v.Y < 9.4 then if not GC.kim then GC.kim = e.q.p; GC.t = sg; G.yaz(L_("\u{0130}bre tepedeyken ZIPLA!", "JUMP when the slider is at the top!", "\u{00A1}SALTA cuando est\u{00E9} arriba!"), 4) end
             elseif e and GC.kim and sg - GC.t > 0.6 then local g = 0.5 - 0.5 * cos((sg - GC.t) * 3.6); local n = max(1, min(12, floor(1 + g * 11.6))); GC.uc = sg; GC.n = n; G.yaz(e.q.p.Name .. ": " .. n .. "/12" .. (n == 12 and L_("  \u{0130}NANILMAZ G\u{00DC}\u{00C7}!", "  INCREDIBLE!", "  \u{00A1}INCRE\u{00CD}BLE!") or n > 7 and L_("  \u{00C7}ok iyi", "  Great", "  Muy bien") or ""), 4); log("LUNA | guc " .. n); boyaL(p.l, n, n == 12 and {255, 220, 60} or n > 7 and {90, 255, 120} or {255, 120, 60}); if n == 12 then G.fz = sa end
             elseif not e then GC.kim = nil end
         end

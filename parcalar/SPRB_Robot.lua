@@ -1,7 +1,7 @@
--- SPRB_Robot surum=14 api=1
+-- SPRB_Robot surum=15 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot; ben ne yaparsam onu yapar (yuru, zipla, dans)
 local A = ...
-if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
+if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
 local GENV, LP, WS, log, notify = A.GENV, A.LP, A.WS, A.log, A.notify
 local K, SR, L, UIS = GENV.SPRB_PKT, GENV.SPRB_SUR, GENV.SPRB_L, game:GetService("UserInputService")
 if not (K and K.yazi and K.yazi.isle) then log("ROBOT | placer eski, guncelle") return end
@@ -556,7 +556,7 @@ do
             S, enaz = sekilPlan(C2, tv, SEK[Y.sekil])
             if not S then return nil, enaz and L("Bu \u{015F}ekil i\u{00E7}in en az " .. enaz .. " blok koy", "This shape needs at least " .. enaz .. " blocks", "Esta forma necesita " .. enaz .. " bloques") or L("Bu \u{015F}ekil i\u{00E7}in ayn\u{0131} boydan daha \u{00E7}ok blok koy", "This shape needs more same-size blocks", "Faltan bloques del mismo tama\u{00F1}o"), bilgi end
         else S = vokselPlan(P, C2, tv, Y.kat > 0 and Y.kat or nil) end
-        if Y.sekil == 1 and Y.kat > 0 and not S then return nil, L("Bu bloklar tam oturmuyor, OTOMAT\u{0130}K se\u{00E7}", "These blocks do not fit exactly, use AUTO", "No encajan, usa AUTO"), bilgi end
+        if Y.sekil == 1 and Y.kat > 0 and not S then return nil, L("Bu bloklar tam oturmuyor, OTOMAT\u{0130}K se\u{00E7}", "These blocks do not fit exactly, use AUTO", "Estos bloques no encajan, usa AUTO"), bilgi end
         if Y.sekil == 1 and Y.kat == 0 and (not S or S.pu < 0.8) then   -- cok karisik boylar ya da az blok: sira sira dizerek de dene
             local us, gor = {}, {}
             local function uk(u) local q = math.floor(u * 10 + 0.5); if u >= 0.4 and u <= 120 and not gor[q] then gor[q] = true; us[#us + 1] = u end end
@@ -574,7 +574,7 @@ do
                 nefes(#C2 * 200)
             end
         end
-        if not S then return nil, L("Bu bloklardan robot \u{00E7}\u{0131}kmad\u{0131}", "No robot from these blocks", "No sale un robot"), bilgi end
+        if not S then return nil, L("Bu bloklardan robot \u{00E7}\u{0131}kmad\u{0131}", "These blocks cannot make a robot", "Con estos bloques no sale un robot"), bilgi end
         local G, it = S.G, {}
         if S.uz then G = {}; for i, R in ipairs(S.uz) do G[i == 2 and "kafa" or i] = R end end
         do   -- yuz belli olsun: gozler ve agiz kafadan en farkli renkteki (ayni boy) bloklarla yer degistirir
@@ -709,7 +709,7 @@ do
     function onKapat() if PV then pcall(function() PV:Destroy() end); PV = nil end end
     local function yerBul(P)   -- arsada bos yer. donus: taban (dunya)
         local c = A.v2Ctx(); if not c then return nil, L("Arsa yok", "No plot", "Sin parcela") end
-        if P.box.X > c.zone.Size.X - 6 or P.box.Z > c.zone.Size.Z - 6 then return nil, L("Robot arsaya s\u{0131}\u{011F}m\u{0131}yor", "Robot does not fit the plot", "El robot no cabe") end
+        if P.box.X > c.zone.Size.X - 6 or P.box.Z > c.zone.Size.Z - 6 then return nil, L("Robot arsaya s\u{0131}\u{011F}m\u{0131}yor", "Robot does not fit the plot", "El robot no cabe en el terreno") end
         local l = K.yazi.yer({box = P.box}, c.zone)
         return c.zone.CFrame * CFrame.new(l.Position - V((P.a.X + P.b.X) / 2, P.a.Y, (P.a.Z + P.b.Z) / 2)), nil, c.zone
     end
@@ -1635,7 +1635,7 @@ do
                 local c = A.v2Ctx(); if not c then return end
                 local js = {}
                 for m, q in pairs(Y.eski or {}) do local pp = m.Parent and m:FindFirstChild("PPart"); if pp then local b = (pp.Size - q.s).Magnitude > 0.05; js[#js + 1] = {name = m.Name, worldCF = q.cf, zone = c.zone, keepServo = false, _m = m} end end
-                if #js == 0 then notify(L("Geri al\u{0131}nacak robot yok", "No robot to undo", "No hay robot")) return end
+                if #js == 0 then notify(L("Geri al\u{0131}nacak robot yok", "No robot to undo", "No hay robot que deshacer")) return end
                 GENV.SPRB_HALT = nil
                 local k = js
                 if SR.tasi then local hd = {}; for _, j in ipairs(js) do hd[j._m] = j.worldCF end; local no = {}; for _, m in ipairs(SR.tasi(hd, L("GER\u{0130} AL", "UNDO", "DESHACER"))) do no[m] = true end; k = {}; for _, j in ipairs(js) do if no[j._m] then k[#k + 1] = j end end end
@@ -1751,7 +1751,7 @@ do
                 task.wait(0.3)
                 local ok, P, w2, bg = pcall(yap, Y.l)
                 Y.hes = im; Y.hesap = nil
-                Y.son = ok and {n = P and P.n, sv = P and P.sv, sap = P and P.sap, kat = P and P.kat and #P.kat, R = P and P.R, bilgi = P and P.bilgi or bg, w = not P and w2 or nil} or {w = L("Hesap hatas\u{0131}: ", "Error: ", "Error: ") .. tostring(P)}
+                Y.son = ok and {n = P and P.n, sv = P and P.sv, sap = P and P.sap, kat = P and P.kat and #P.kat, R = P and P.R, bilgi = P and P.bilgi or bg, w = not P and w2 or nil} or {w = L("Hesap hatas\u{0131}: ", "Calculation error: ", "Error de c\u{00E1}lculo: ") .. tostring(P)}
                 if not ok then log("ROBOT HATASI (hesap): " .. tostring(P)) end
                 draw()
             end)
@@ -1767,8 +1767,8 @@ do
             or (Y.hesap or not Y.son) and L("Hesaplan\u{0131}yor... ", "Calculating... ", "Calculando... ") .. n
             or Y.son.w and n .. L(" blok se\u{00E7}ili\n", " blocks selected\n", " bloques elegidos\n") .. Y.son.w
             or n .. L(" bloktan ", " blocks, ", " bloques, ") .. Y.son.n .. L(" tanesi kullan\u{0131}l\u{0131}yor", " used", " usados") .. (Y.son.kat and "  \u{2022}  " .. Y.son.kat .. L(" kat", " layers", " capas") or "")
-                .. "\n" .. (function() local g, v = math.min(Y.son.n or 6, 300), GENV.SPRB_SERVOVAR(); return "Servo: " .. g .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < g and (GENV.SPRB_CARN("Servo")) < 1 and L(" (en az 1 servon olmal\u{0131})", " (you need at least 1)", " (necesitas 1)") or v < g and L(" (INF v2 tamamlar)", " (INF v2 fills)", " (INF v2)") or "") end)()
-                .. (Y.sapka > 0 and Y.sekil < 5 and not Y.son.sap and "\n" .. L("\u{015E}apka i\u{00E7}in birka\u{00E7} blok daha koy", "Add a few more blocks for the hat", "Faltan bloques para el sombrero") or "")
+                .. "\n" .. (function() local g, v = math.min(Y.son.n or 6, 300), GENV.SPRB_SERVOVAR(); return "Servo: " .. g .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < g and (GENV.SPRB_CARN("Servo")) < 1 and L(" (en az 1 servon olmal\u{0131})", " (you need at least 1)", " (necesitas al menos 1)") or v < g and L(" (INF v2 tamamlar)", " (INF v2 fills)", " (INF v2 completa)") or "") end)()
+                .. (Y.sapka > 0 and Y.sekil < 5 and not Y.son.sap and "\n" .. L("\u{015E}apka i\u{00E7}in birka\u{00E7} blok daha koy", "Add a few more blocks for the hat", "Pon algunos bloques m\u{00E1}s para el sombrero") or "")
         if Y.sayfa == 1 then
             bH.Text = L("ARSAMDAK\u{0130} HEPS\u{0130}", "ALL ON MY PLOT", "TODO MI TERRENO")
             bS.Text = Y.pick and L("SE\u{00C7}\u{0130}M A\u{00C7}IK", "SELECTING", "ELIGIENDO") or L("TEK TEK SE\u{00C7}", "PICK BY HAND", "ELEGIR A MANO"); bS.BackgroundColor3 = Y.pick and ORG or DRK

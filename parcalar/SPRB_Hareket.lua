@@ -1,7 +1,7 @@
--- SPRB_Hareket surum=4 api=1
+-- SPRB_Hareket surum=5 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
-if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "SPRB", Text = "Once SPRB_Placer_v7b.lua acilmali", Duration = 8}) end) return end
+if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
 local GENV, LP, RepS, RunS, STAGE_Y, TOOLS, corner, ensure, error, groupAABB, gui, log, notify, rfOf, trackedBy, v2Ctx, waitFor = A.GENV, A.LP, A.RepS, A.RunS, A.STAGE_Y, A.TOOLS, A.corner, A.ensure, A.error, A.groupAABB, A.gui, A.log, A.notify, A.rfOf, A.trackedBy, A.v2Ctx, A.waitFor
 local X = A.X
 local D, L, V0, anch, begin, coll, delCars, draw, finish, groups, guard, hand, hrpOf, own, park, pick, putCars, repair = X.D, X.L, X.V0, X.anch, X.begin, X.coll, X.delCars, X.draw, X.finish, X.groups, X.guard, X.hand, X.hrpOf, X.own, X.park, X.pick, X.putCars, X.repair
