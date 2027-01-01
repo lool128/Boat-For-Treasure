@@ -1,9 +1,9 @@
--- SPRB_Yazi surum=9 api=1
+-- MRLUK_Yazi surum=9 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. YAZI sekmesi: blokla yazi, BENI TAKIP ET
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
 local GENV, LP, WS, log = A.GENV, A.LP, A.WS, A.log
-local K, SR, L, HS = GENV.SPRB_PKT, GENV.SPRB_SUR, GENV.SPRB_L, game:GetService("HttpService")
+local K, SR, L, HS = GENV.MRLUK_PKT, GENV.MRLUK_SUR, GENV.MRLUK_L, game:GetService("HttpService")
 local UIS = game:GetService("UserInputService")
 if not (K and K.yazi) then log("YAZI | placer eski, guncelle") return end
 do
@@ -47,7 +47,7 @@ local FN = {
     }
     local PAL = {C(255, 255, 255), C(20, 20, 24), C(235, 40, 40), C(255, 130, 25), C(255, 220, 40), C(60, 210, 70), C(20, 120, 60), C(60, 210, 235), C(45, 95, 240), C(140, 60, 230), C(255, 95, 190), C(120, 75, 40)}
     -- ===== AYARLAR =====
-    local FA = "SPRB_Yazi.json"
+    local FA = "MRLUK_Yazi.json"
     local O = {txt = "", tip = 1, boy = 3, kal = 0.25, gec = 1, c1 = 3, c2 = 9, tek = 1, yon = 1, blok = "Neon", levha = false, takip = true, bak = 1, yer = 1, yuk = 2, don = 0, canli = false, akan = false}
     pcall(function() if isfile(FA) then local d = HS:JSONDecode(readfile(FA)); for k, v in pairs(O) do if type(d[k]) == type(v) then O[k] = d[k] end end end end)
     local function sinir(v, a, b, d) return (type(v) == "number" and v == v) and math.clamp(v, a, b) or d end
@@ -77,7 +77,7 @@ local FN = {
     local kay = 0
     local function kaydet() kay = kay + 1; local n = kay; task.delay(1, function() if n == kay then pcall(function() writefile(FA, HS:JSONEncode(O)) end) end end) end
     local Y = {p = {}, faz = 0}   -- p: anahtar -> {m = model, e = parca, c = renk}
-    GENV.SPRB_YAZI = Y
+    GENV.MRLUK_YAZI = Y
     Y.O = O; Y.TIP = TIP; Y.GEC = GEC
     -- ===== YERLESIM: yazi -> parcalar. Sola dayali: sona harf eklenince eskiler yerinden oynamaz =====
     local function genis() local c = A.v2Ctx(); return c and math.min(c.zone.Size.X, c.zone.Size.Z) - 12 or 88 end
@@ -203,7 +203,7 @@ local FN = {
     local function kendi()   -- script yeniden acildiysa eski yazinin bloklari (sadece silmek icin)
         local l, r = {}, A.infBlocks(); if not r then return l end
         local has = {}; for _, v in pairs(Y.p) do has[v.m] = true end
-        for _, m in ipairs(r:GetChildren()) do if not has[m] and m:GetAttribute("SPRBYazi") then l[#l + 1] = m end end
+        for _, m in ipairs(r:GetChildren()) do if not has[m] and m:GetAttribute("MRLUKYazi") then l[#l + 1] = m end end
         return l
     end
     local function dz(v) v = Vector3.new(v.X, 0, v.Z); return v.Magnitude > 0.01 and v.Unit or Vector3.new(0, 0, -1) end
@@ -254,12 +254,12 @@ local FN = {
             if u and #ms > 0 then   -- yeni ve kayan harfler servoyla yerine ucar, sonra takip surer
                 local rel, vardi = {}, false; for _, v in pairs(Y.p) do rel[v.m] = v.e.cf end
                 ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz, hedef = {cf0 = u.B, rel = rel, duz = true, bitti = function(S2) if not S2.fixing then vardi = true; if (S2.left or 0) > 0 then u.ek = S2.left; SR.stop() elseif u.son then u.son() end end end}})
-                if u.ek and not GENV.SPRB_HALT then   -- servoyla gelmeyen parca: Move Tool yerine koyar, takip surer
+                if u.ek and not GENV.MRLUK_HALT then   -- servoyla gelmeyen parca: Move Tool yerine koyar, takip surer
                     log("YAZI | servoyla gelmeyen " .. u.ek .. ": Move Tool ile tamamlaniyor"); local B2; for _, v in pairs(Y.p) do if v.m.Parent and SR.sonP and SR.sonP[v.m] then B2 = v.m.PPart.CFrame * v.e.cf:Inverse() break end end
                     Y.yedek(B2 or u.B); if u.son then u.son() end
                     ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz})
                 end
-                if ok and not vardi and not GENV.SPRB_HALT and SR.eksik then   -- servo yetmedi: Move Tool yedek
+                if ok and not vardi and not GENV.MRLUK_HALT and SR.eksik then   -- servo yetmedi: Move Tool yedek
                     log("YAZI | servo yetmedi, harfler Move Tool ile"); Y.yedek(u.B); if u.son then u.son() end
                     ok, e = pcall(SR.go, ms, {name = L("YAZI", "TEXT", "TEXTO"), follow = true, yz = yz})
                 end
@@ -270,7 +270,7 @@ local FN = {
     end
     -- ===== KURMA =====
     local function levhaBlok(need)   -- levha icin elde olan ilk siradan blok
-        for _, n in ipairs({"Plastic", "SmoothWood", "Wood", "Concrete", "Stone", O.blok}) do if GENV.SPRB_Avail(n .. "Block") >= need then return n .. "Block" end end
+        for _, n in ipairs({"Plastic", "SmoothWood", "Wood", "Concrete", "Stone", O.blok}) do if GENV.MRLUK_Avail(n .. "Block") >= need then return n .. "Block" end end
         return O.blok .. "Block"
     end
     local function abs3(c, s) local r, u, l = c.RightVector, c.UpVector, c.LookVector
@@ -290,20 +290,20 @@ local FN = {
         do   -- blok yetmiyorsa eksigi bastan tek seferde INF uretir
             local ih = {}
             for _, e in ipairs(add) do if not e.lev then ih[e.n] = (ih[e.n] or 0) + math.max(1, math.ceil(e.s.X * e.s.Y * e.s.Z / 8 - 0.001)) end end
-            for nm, k in pairs(ih) do local av = math.max(0, GENV.SPRB_Avail(nm))
-                if av < k and GENV.SPRB_RunInf then
+            for nm, k in pairs(ih) do local av = math.max(0, GENV.MRLUK_Avail(nm))
+                if av < k and GENV.MRLUK_RunInf then
                     log(string.format("YAZI | %s: %d gerekli, elde %d -> INF", nm, k, av))
                     A.notify(string.format(L("%d blok eksik, INF ile \u{00FC}retiliyor", "%d blocks missing, making them with INF", "Faltan %d bloques, se crean con INF"), k - av))
-                    A.busy = true; local ok, er = pcall(GENV.SPRB_RunInf, nm, k - av, "YAZI INF"); A.busy = false
+                    A.busy = true; local ok, er = pcall(GENV.MRLUK_RunInf, nm, k - av, "YAZI INF"); A.busy = false
                     if not ok then log("YAZI HATASI (INF): " .. tostring(er)) end
-                    A.waitFor(function() return GENV.SPRB_Avail(nm) >= k or GENV.SPRB_HALT end, 4)
+                    A.waitFor(function() return GENV.MRLUK_Avail(nm) >= k or GENV.MRLUK_HALT end, 4)
                 end
             end
         end
         local got, eks = {}, 0
         for s0 = 1, #add, 200 do
             Y.ilr = #add > 200 and math.floor((s0 - 1) / #add * 100) or nil
-            if GENV.SPRB_HALT and s0 > 1 then eks = eks + #add - s0 + 1 break end
+            if GENV.MRLUK_HALT and s0 > 1 then eks = eks + #add - s0 + 1 break end
             local y = {ad = "yazi_g", baslik = "YAZI", tip = "surus", blocks = {}, rel = {}, box = box, org = Vector3.new(0, 0, 0)}
             local g = {}
             for i = s0, math.min(#add, s0 + 199) do
@@ -313,7 +313,7 @@ local FN = {
                 y.blocks[j] = {n = e.n, s = {e.s.X, e.s.Y, e.s.Z}, c = b3(renk(e, P)), lcf = {e.cf:GetComponents()}}; y.rel[j] = e.cf
             end
             local r = K.yazi.kur(y, zl) or {}
-            for j, e in ipairs(g) do local m = r[j]; if m and m.Parent and m:FindFirstChild("PPart") then got[e] = m; pcall(function() m:SetAttribute("SPRBYazi", e.k) end) else eks = eks + 1 end end
+            for j, e in ipairs(g) do local m = r[j]; if m and m.Parent and m:FindFirstChild("PPart") then got[e] = m; pcall(function() m:SetAttribute("MRLUKYazi", e.k) end) else eks = eks + 1 end end
         end
         Y.ilr = nil
         return got, c.zone.CFrame * zl, eks
@@ -329,7 +329,7 @@ local FN = {
     end
     local function sil(l)
         if #l == 0 then return true end
-        A.ensure("DeleteTool"); GENV.SPRB_V2.delete(A.v2Ctx(), l)
+        A.ensure("DeleteTool"); GENV.MRLUK_V2.delete(A.v2Ctx(), l)
         return A.waitFor(function() for _, m in ipairs(l) do if m.Parent then return false end end return true end, 5 + #l * 0.02)
     end
     -- arsada kurulan yeni harfleri havadaki yazinin yanina gotur (donmeden, sadece kayma)
@@ -406,12 +406,12 @@ local FN = {
         end
         local n = 0
         for _, t in ipairs(l) do Y.p[t.k] = nil end
-        for _, t in ipairs(l) do if yerde(t) then t.v.e = t.e; Y.p[t.e.k] = t.v; pcall(function() t.v.m:SetAttribute("SPRBYazi", t.e.k) end) else n = n + 1; t.kotu = true end end
+        for _, t in ipairs(l) do if yerde(t) then t.v.e = t.e; Y.p[t.e.k] = t.v; pcall(function() t.v.m:SetAttribute("MRLUKYazi", t.e.k) end) else n = n + 1; t.kotu = true end end
         return n
     end
     local function yerles(l)   -- kayan harflerin kaydi yeni yerine gecer
         for _, t in ipairs(l) do Y.p[t.k] = nil end
-        for _, t in ipairs(l) do t.v.e = t.e; Y.p[t.e.k] = t.v; pcall(function() t.v.m:SetAttribute("SPRBYazi", t.e.k) end) end
+        for _, t in ipairs(l) do t.v.e = t.e; Y.p[t.e.k] = t.v; pcall(function() t.v.m:SetAttribute("MRLUKYazi", t.e.k) end) end
     end
     Y.yedek = function(B)   -- butun parcalari olmasi gereken yere Move Tool ile (ayni miktar kayanlar tek istekte, istekler ust uste)
         local rf = A.rfOf("TrowelTool", "OperationRF"); if not rf then return end
@@ -429,7 +429,7 @@ local FN = {
         local want = {}; for _, e in ipairs(P.it) do want[e.k] = e end
         local B, art, n = nil, {}, 0
         for _, m in ipairs(l) do
-            local pp, k = m:FindFirstChild("PPart"), m:GetAttribute("SPRBYazi"); local e = want[k]
+            local pp, k = m:FindFirstChild("PPart"), m:GetAttribute("MRLUKYazi"); local e = want[k]
             if pp and e and not Y.p[k] then
                 local b = pp.CFrame * e.cf:Inverse()
                 if not B then B = b end
@@ -525,7 +525,7 @@ local FN = {
             if Y.is or A.busy or SR.run then A.notify(L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER")) return end
             Y.is = true; if draw then draw() end
             local ok, e = pcall(function()
-                if not GENV.SPRB_NEED("Surus") then return end
+                if not GENV.MRLUK_NEED("Surus") then return end
                 local P, B = Y.P, simdi(); local M = CFrame.new(P.cx, P.by, 0)
                 local _, ms = sayac(); local ev; for _, v in pairs(Y.p) do ev = v break end
                 if B and ev then SR.go(ms, {name = L("YAZI", "TEXT", "TEXTO"), to = {ev.m, B * M * CFrame.Angles(0, math.rad(a), 0) * M:Inverse() * ev.e.cf}}) end
@@ -540,7 +540,7 @@ local FN = {
     local IZ = {kay = {}}   -- son 10 kayit (metin)
     Y.IZ = IZ
     local iz   -- suren kayit
-    local FR = "SPRB_Yazi_rapor.txt"
+    local FR = "MRLUK_Yazi_rapor.txt"
     local function saat() local ok, s = pcall(os.date, "%H:%M:%S"); return ok and tostring(s) or string.format("%.0f", os.clock()) end
     local function izOlay(s) if iz and #iz.ol < 40 then iz.ol[#iz.ol + 1] = string.format("%.1f sn: %s", os.clock() - iz.t0, s) end end
     local function harfAd(k) if k:match("^L|.*|%a+$") then return L("arka levha", "back plate", "placa") end local a, _, _, q = ayir(k); if not a then return k end local c = a:match("^(.[\128-\191]*)|") or "?"; return "\"" .. c .. "\" " .. L("par\u{00E7}a ", "piece ", "pieza ") .. q end
@@ -688,8 +688,8 @@ local FN = {
             repeat
                 Y.yine = nil
                 local ok, r, w = pcall(function()
-                    if not GENV.SPRB_HRK or not GENV.SPRB_NEED("Surus") then return nil, L("Par\u{00E7}a inmedi", "Module not loaded", "M\u{00F3}dulo no cargado") end
-                    if A.busy or GENV.SPRB_PREINF then return nil, L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER") end
+                    if not GENV.MRLUK_HRK or not GENV.MRLUK_NEED("Surus") then return nil, L("Par\u{00E7}a inmedi", "Module not loaded", "M\u{00F3}dulo no cargado") end
+                    if A.busy or GENV.MRLUK_PREINF then return nil, L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER") end
                     local P = plan(O.txt)
                     if P.harf == 0 then
                         local n, ms = sayac()
@@ -697,10 +697,10 @@ local FN = {
                         return true
                     end
                     if SR.run and not Y.tk then if not dur() then return nil, L("Durdurulamad\u{0131}", "Could not stop", "No se pudo parar") end end
-                    Y.el = K.yazi.el(); GENV.SPRB_HALT = nil
+                    Y.el = K.yazi.el(); GENV.MRLUK_HALT = nil
                     local a, b = uygula(P)
                     Y.kilit = nil; A.busy = false
-                    if a and O.takip and not Y.tk and not GENV.SPRB_HALT then takip() end
+                    if a and O.takip and not Y.tk and not GENV.MRLUK_HALT then takip() end
                     return a, b
                 end)
                 Y.kilit = nil
@@ -751,7 +751,7 @@ local FN = {
     local function onKur()
         onKapat()
         local P = plan(O.txt); if P.harf == 0 then return end
-        local f = Instance.new("Folder"); f.Name = "SPRB_YaziOn"; f.Parent = WS:FindFirstChild("SPRB_Ghosts") or WS
+        local f = Instance.new("Folder"); f.Name = "MRLUK_YaziOn"; f.Parent = WS:FindFirstChild("MRLUK_Ghosts") or WS
         local pr, cf = {}, {}
         for i, e in ipairs(P.it) do if not e.giz then
             local g = Instance.new("Part"); g.Anchored = true; g.CanCollide = false; g.CanQuery = false; g.CanTouch = false; g.CastShadow = false
@@ -798,7 +798,7 @@ local FN = {
             O.takip = not O.takip; kaydet(); draw()
             if sayac() == 0 then return end
             if not O.takip then if Y.tk then dur() end
-            elseif not Y.tk then if A.busy then A.notify(L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER")) return end if not GENV.SPRB_NEED("Surus") then return end if SR.run then dur() end takip() end
+            elseif not Y.tk then if A.busy then A.notify(L("\u{00D6}nce koyma bitsin ya da DURDUR", "Wait or press STOP", "Espera o DETENER")) return end if not GENV.MRLUK_NEED("Surus") then return end if SR.run then dur() end takip() end
         end)
         local bC = bt(r2, 0.5, 0.5, "", DRK, function() O.canli = not O.canli; draw(); if O.canli and O.txt ~= "" then Y.degT = os.clock(); Y.deg = true end end)
         local r3 = row(28); local tB = {}
@@ -874,7 +874,7 @@ local FN = {
             local n = sayac()
             local nh = #harfler(O.txt)
             st.Text = Y.is and L("Yap\u{0131}l\u{0131}yor...", "Building...", "Creando...") .. (Y.ilr and " %" .. Y.ilr or "")
-                or nh .. L(" harf", " letters", " letras") .. "   " .. L("Gereken blok: ", "Blocks needed: ", "Bloques: ") .. #sonP.it .. "   " .. L("Sende: ", "You have: ", "Tienes: ") .. math.max(0, GENV.SPRB_Avail(O.blok .. "Block"))
+                or nh .. L(" harf", " letters", " letras") .. "   " .. L("Gereken blok: ", "Blocks needed: ", "Bloques: ") .. #sonP.it .. "   " .. L("Sende: ", "You have: ", "Tienes: ") .. math.max(0, GENV.MRLUK_Avail(O.blok .. "Block"))
                     .. (sonP.yok > 0 and "\n" .. sonP.yok .. L(" harf yaz\u{0131}lam\u{0131}yor: ", " characters not supported: ", " letras no disponibles: ") .. table.concat(sonP.yl, " ") or #sonP.it > 700 and "\n" .. L("\u{00C7}ok blok: kurmak uzun s\u{00FC}rer", "Many blocks: takes longer", "Muchos bloques: tarda m\u{00E1}s") or Y.tk and "\n" .. L("Seni takip ediyor", "Following you", "Te sigue") or n > 0 and "\n" .. L("Yerinde duruyor", "Standing still", "Est\u{00E1} quieto") or "")
             bY.Text = Y.is and "..." or n > 0 and L("G\u{00DC}NCELLE", "UPDATE", "ACTUALIZAR") or L("YAP", "BUILD", "CREAR")
             tb.PlaceholderText = L("Yaz\u{0131}n\u{0131} buraya yaz...", "Type your text here...", "Escribe tu texto aqu\u{00ED}...")
@@ -887,7 +887,7 @@ local FN = {
             bB.Text = O.bak == 1 and L("Bakt\u{0131}\u{011F}\u{0131} yer: kameram", "Faces: my camera", "Mira: mi c\u{00E1}mara") or L("Bakt\u{0131}\u{011F}\u{0131} yer: karakter y\u{00F6}n\u{00FC}", "Faces: character way", "Mira: como mi personaje")
             bL.Text = L("Arka levha: ", "Back plate: ", "Placa: ") .. ac(O.levha); bL.BackgroundColor3 = O.levha and GRN or DRK
             bZ.Text = math.floor(O.don + 0.5) .. "\u{00B0}" .. (O.don ~= 0 and L("  (s\u{0131}f\u{0131}rla)", "  (reset)", "  (cero)") or "")
-            tM.Text = L("Blok: ", "Block: ", "Bloque: ") .. GENV.SPRB_MN(O.blok)
+            tM.Text = L("Blok: ", "Block: ", "Bloque: ") .. GENV.MRLUK_MN(O.blok)
             for i, e in ipairs(gB) do e.s.Enabled = i == O.gec end
             tR.Text = O.gec == 8 and (Y.ik and L("KEND\u{0130} GE\u{00C7}\u{0130}\u{015E}\u{0130}N: 2. rengi se\u{00E7}", "YOUR BLEND: pick colour 2", "TU DEGRADADO: color 2") or L("KEND\u{0130} GE\u{00C7}\u{0130}\u{015E}\u{0130}N: 1. rengi se\u{00E7}", "YOUR BLEND: pick colour 1", "TU DEGRADADO: color 1")) or L("TEK RENK", "ONE COLOUR", "UN COLOR")
             for i, b in ipairs(rk) do b.Text = O.gec == 0 and i == O.tek and "\u{2713}" or O.gec == 8 and (i == O.c1 and "1" or i == O.c2 and "2") or "" end
@@ -920,7 +920,7 @@ local FN = {
         end)
         gradCiz(); draw()
     end
-    GENV.SPRB_YAZI = Y
+    GENV.MRLUK_YAZI = Y
 end
 return true
 -- SON Yazi

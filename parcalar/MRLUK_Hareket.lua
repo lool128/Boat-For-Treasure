@@ -1,4 +1,4 @@
--- SPRB_Hareket surum=5 api=1
+-- MRLUK_Hareket surum=5 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
@@ -30,7 +30,7 @@ do
         am = am or 1
         return CFrame.new(ox * am, oy * am, oz * am) * CFrame.fromAxisAngle(Vector3.new(e.a[1], e.a[2], e.a[3]).Unit, th * am)
     end
-    GENV.SPRB_MOT = mot
+    GENV.MRLUK_MOT = mot
     local Players = game:GetService("Players")
     -- ===== LABIRENT URETICI: her kurulumda baska yol, baska tuzak yeri, baska 3 bulmaca =====
     local floor, max, min, abs, rad, tan, cos, sin = math.floor, math.max, math.min, math.abs, math.rad, math.tan, math.cos, math.sin
@@ -248,7 +248,7 @@ do
         return G
     end
     -- ===== OYUN: kayit noktasi, kureler, bulmacalar, kacis kosusu, el, sandik, odul, sure =====
-    local FA = "SPRB_Labirent_ayar.json"
+    local FA = "MRLUK_Labirent_ayar.json"
     local HS = game:GetService("HttpService")
     local AY = {firlat = 170, donme = 1, ziplat = 110, kapan = 1, acik = 3, can8 = 8, canhiz = 1, gor = 100}
     local REK = {}
@@ -416,7 +416,7 @@ do
         if #its == 0 then return end
         local mine = {}; for _, it in ipairs(its) do mine[it] = true; it.cars = {} end
         local pool = {}; S.used = 0
-        for _, e in ipairs(GENV.SPRB_POOL()) do for _ = 1, math.min(e.free, 1200) do pool[#pool + 1] = e end end
+        for _, e in ipairs(GENV.MRLUK_POOL()) do for _ = 1, math.min(e.free, 1200) do pool[#pool + 1] = e end end
         local function grp() local r = {}; for _, g in ipairs(groups(S)) do if g.P[1] and mine[g.P[1].it] then r[#r + 1] = g end end return r end
         local function carsOf() for _, it in ipairs(its) do it.cars = {} end; local no = false; for _, g in ipairs(grp()) do if g.car then for _, m in ipairs(g.cars) do table.insert(g.P[1].it.cars, m) end else no = true end end return not no end
         local function putAll(need)
@@ -437,7 +437,7 @@ do
             local ok = {}; for _, l in ipairs({M.its, tum}) do for _, it in ipairs(l) do for _, m in ipairs(it.cars or {}) do ok[m] = true end end end; for _, it in ipairs(its) do for _, m in ipairs(it.cars) do ok[m] = true end end
             local d, k = {}, {}
             for _, m in ipairs(S.cars) do if ok[m] then k[#k + 1] = m elseif m.Parent then d[#d + 1] = m; S.isCar[m] = nil end end
-            S.cars = k; if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, d) end
+            S.cars = k; if #d > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, d) end
         end
         do
             local bad, ok, gr = {}, {}, grp()
@@ -452,13 +452,13 @@ do
                 log("HAREKET | parcasina yapismayan " .. #sil .. " blok silindi: " .. table.concat(s, ", "))
                 for _, it in ipairs(its) do for i = #it.P, 1, -1 do if no[it.P[i]] then table.remove(it.P, i) end end end
                 for i = #S.P, 1, -1 do if no[S.P[i]] then table.remove(S.P, i) end end
-                ensure("DeleteTool"); GENV.SPRB_V2.delete(c, sil)
+                ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, sil)
             end
             local l = {}; for it in pairs(bad) do l[#l + 1] = it end
             if #l > 0 then dropIt(l, "tasiyici baglanmadi"); for _, it in ipairs(l) do for q = #its, 1, -1 do if its[q] == it then table.remove(its, q) end end end end
         end
         local nc = {}; for _, it in ipairs(its) do for _, m in ipairs(it.cars) do nc[#nc + 1] = m end end
-        pcall(GENV.SPRB_HIDECAR, nc, S.pRF)
+        pcall(GENV.MRLUK_HIDECAR, nc, S.pRF)
         do local cc = {}; for _, m in ipairs(nc) do local pp = m:FindFirstChild("PPart"); if pp and pp.CanCollide and not m.Name:find("Wheel") then cc[#cc + 1] = m end end; if #cc > 0 then coll(S, cc); task.wait(0.4) end end
     end
     local function parcaAl(S, it)   -- parca listesi
@@ -501,11 +501,11 @@ do
             local no, hepsi, sil = {}, {}, {}
             for _, it in ipairs(l) do for _, p in ipairs(it.P) do if it.stg then sil[#sil + 1] = p.m else hepsi[#hepsi + 1] = p end end end
             if #hepsi > 0 then anch(hepsi, true, S) end   -- tek istekte
-            if #sil > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, sil) end   -- arsada kurulup tutmayan: dakikalarca duzeltme yok
+            if #sil > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, sil) end   -- arsada kurulup tutmayan: dakikalarca duzeltme yok
             for _, it in ipairs(l) do
                 no[it] = true; it.go = nil
                 local d = {}; for _, m in ipairs(it.cars or {}) do if m.Parent then d[#d + 1] = m end; S.isCar[m] = nil; for i, k in ipairs(S.cars) do if k == m then table.remove(S.cars, i) break end end end
-                if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, d) end
+                if #d > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, d) end
                 it.cars = {}
                 for _, p in ipairs(it.P) do S.byM[p.m] = nil; local te = trackedBy[p.m]; if te then te.paused = false end end
                 if not it.stg then repair(S, it.P, function(p) return p.cf end) end
@@ -527,7 +527,7 @@ do
         end
         for i, b in ipairs(bat) do
             if D.halt then break end
-            GENV.SPRB_NOTE = string.format(" %d/%d", i, #bat)
+            GENV.MRLUK_NOTE = string.format(" %d/%d", i, #bat)
             move(b.l, b.sh)
         end
         for _ = 1, M.tam and 1 or 3 do   -- gelmeyenler tek tek, sirayla (tamir varsa bosuna beklenmez)
@@ -550,9 +550,9 @@ do
             end
             if #l == 0 or D.halt then break end
             log(string.format("HAREKET | birbirine kaynamis %d parca ayriliyor (tur %d)", #l, tur))
-            for i, it in ipairs(l) do if D.halt then break end GENV.SPRB_NOTE = string.format(" %d/%d", i, #l); slots(c, {it}, dl); move({it}, it.sh) end
+            for i, it in ipairs(l) do if D.halt then break end GENV.MRLUK_NOTE = string.format(" %d/%d", i, #l); slots(c, {it}, dl); move({it}, it.sh) end
         end
-        GENV.SPRB_NOTE = nil
+        GENV.MRLUK_NOTE = nil
         do local l = {}; for _, it in ipairs(its) do if not at(it) then l[#l + 1] = it end end if #l > 0 then dropIt(l, "arsaya alinamadi") end end
         local nb = 0; for _, it in ipairs(its) do nb = nb + #it.P end
         log(string.format("HAREKET | %s | sahnede %d/%d parca (%d blok) | %d bolge, %d istek | %.1f sn", M.nm, #its, n0, nb, #bat, nreq, os.clock() - t0))
@@ -597,8 +597,8 @@ do
         local M = {ad = ad, nm = nm, its = {}}
         local n0 = #its
         local ok, res = pcall(function()
-            local c = v2Ctx(); if not c or not GENV.SPRB_V2 then return "Arsa yok" end
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            local c = v2Ctx(); if not c or not GENV.MRLUK_V2 then return "Arsa yok" end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             local S = o.S or yeniS(c); S.t0 = t0
             M.S = S; S.pRF = rfOf("PropertiesTool", "SetPropertieRF")
             M.ham = {}; for _, it in ipairs(its) do if it.k then M.ham[it.k] = it.ms end end
@@ -612,7 +612,7 @@ do
             for tur = 1, 2 do   -- tutmayip silinen parcalar yeniden kurulur
                 local l = o.tamir and not D.halt and o.tamir(tur)
                 if not l or #l == 0 then break end
-                if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+                if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
                 for _, it in ipairs(l) do parcaAl(S, it); if it.k then M.ham[it.k] = it.ms end end
                 local n1 = #l; local e2 = mvTake(M, l)
                 log(string.format("PARCA TAMIRI | %d/%d parca yeniden alindi%s", e2 and 0 or #l, n1, e2 and " | " .. e2 or ""))
@@ -622,7 +622,7 @@ do
             if o.oyun then local k, g = pcall(oyunKur, M, o.oyun, o.W, o); if k then M.G = g else log("OYUN HATASI (kurma): " .. tostring(g)) end end
             M.on = true; M.wt = os.clock()
         end)
-        GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        GENV.MRLUK_SURLK = nil; GENV.MRLUK_NOTE = nil
         local err = not ok and tostring(res) or res
         if err then log("HAREKET | baslamadi: " .. tostring(err)); notify(L("Hareket ba\u{015F}lamad\u{0131}: ", "Motion failed: ", "Sin movimiento: ") .. tostring(err)); if M.S then pcall(function() if M.S.free then anch(M.S.P, true, M.S) end if M.hold then M.hold:Disconnect(); M.hold = nil end delCars(M.S); repair(M.S, M.S.P, function(p) return p.cf end) end) end mvEnd(M) end
         park(h0); finish(); draw()
@@ -633,12 +633,12 @@ do
         if D.mv ~= M or not begin() then return end
         local h0 = hand()
         local ok, e = pcall(function()
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             for _, it in ipairs(l) do it.go = nil; it.stg = nil; it.u = {}; it.rel = {}; it.chk = nil; for i, o in ipairs(M.its) do if o == it then table.remove(M.its, i) break end end anch(it.P, true, M.S); for _, p in ipairs(it.P) do M.S.tried[p] = nil end end
             log("HAREKET | tasiyicisi kaybolan " .. #l .. " parca yeniden aliniyor")
             local r = mvTake(M, l); if r then log("HAREKET | yeniden alinamadi: " .. r) end
         end)
-        GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        GENV.MRLUK_SURLK = nil; GENV.MRLUK_NOTE = nil
         if not ok then log("HAREKET HATASI (yenile): " .. tostring(e)) end
         park(h0); finish(); draw()
     end
@@ -647,7 +647,7 @@ do
         if D.mv ~= M or not M.on or not begin() then return false end
         local h0, S, n = hand(), M.S, 0
         local ok, e = pcall(function()
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             local d, eski = {}, {}
             for i = #M.its, 1, -1 do local it = M.its[i]; if ks[it.k] then
                 table.remove(M.its, i); eski[it.k] = it; it.go = nil
@@ -656,7 +656,7 @@ do
             end end
             for i = #S.P, 1, -1 do if ks[S.P[i].it.k] then table.remove(S.P, i) end end
             M.ru = true; M.byk = M.byk or {}; for k, it in pairs(eski) do M.byk[k] = it end
-            if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(S.c, d) end
+            if #d > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(S.c, d) end
             local l = kur() or {}
             for i, it in ipairs(l) do
                 local o = M.byk[it.k]
@@ -664,12 +664,12 @@ do
                 parcaAl(S, it); if it.k and M.ham then M.ham[it.k] = it.ms end
             end
             if #l == 0 then return end
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             M.tam = true; local r = mvTake(M, l); M.tam = nil
             n = r and 0 or #l
             log(string.format("PARCA TAMIRI | oyun surerken %d parca geri geldi%s", n, r and " | " .. r or ""))
         end)
-        M.tam = nil; GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        M.tam = nil; GENV.MRLUK_SURLK = nil; GENV.MRLUK_NOTE = nil
         if not ok then log("HAREKET HATASI (ekle): " .. tostring(e)) end
         park(h0); finish(); draw()
         return n > 0
@@ -683,12 +683,12 @@ do
     D.mvStop = function(kill)   -- kill: bloklar silinecek, sabitlemeye gerek yok
         local M = D.mv; if not M then return true end
         if not M.on then D.halt = true return false end
-        if kill then mvEnd(M); local l = {}; for _, m in ipairs(M.S.cars) do if m.Parent then l[#l + 1] = m end end if #l > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(M.S.c, l) end return true end
+        if kill then mvEnd(M); local l = {}; for _, m in ipairs(M.S.cars) do if m.Parent then l[#l + 1] = m end end if #l > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(M.S.c, l) end return true end
         if D.S then notify(L("\u{00D6}nce s\u{00FC}rmeyi durdur", "Stop driving first", "Para de conducir")) return false end
         if not begin() then return false end
         local h0, S = hand(), M.S
         local ok, e = pcall(function()
-            if not A.busy then GENV.SPRB_TOOLUP() end
+            if not A.busy then GENV.MRLUK_TOOLUP() end
             M.rest = true; task.wait(0.7)
             do
                 local t1 = os.clock()

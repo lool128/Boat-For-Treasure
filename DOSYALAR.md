@@ -5,7 +5,7 @@
 | Yer | Ne |
 |---|---|
 | `Placer` | Ana script. Çalıştırılacak tek dosya bu |
-| `SPRB_liste.json` | Yapı listesi. Placer açılınca sadece bu iner |
+| `MRLUK_liste.json` | Yapı listesi. Placer açılınca sadece bu iner |
 | `parcalar/` | Hareket, sürüş, yazı, robot, labirent, satranç ve büyük sahneler. Gerekince iner |
 | `yapilar/` | Hazır yapıların blokları. Her yapı ayrı dosya, tıklayınca iner |
 
@@ -16,9 +16,9 @@
 | Yapı | Blok | Dosya |
 |---|---|---|
 | Labirent (KÜÇÜK) | 75 | `yapilar/labirent.json` |
-| Labirent (BÜYÜK) | her seferinde değişir | `parcalar/SPRB_Labirent.lua` |
-| Labirent (DEVASA) | her seferinde değişir | `parcalar/SPRB_Labirent.lua` |
-| Labirent (2 KATLI) | her seferinde değişir | `parcalar/SPRB_Labirent.lua` |
+| Labirent (BÜYÜK) | her seferinde değişir | `parcalar/MRLUK_Labirent.lua` |
+| Labirent (DEVASA) | her seferinde değişir | `parcalar/MRLUK_Labirent.lua` |
+| Labirent (2 KATLI) | her seferinde değişir | `parcalar/MRLUK_Labirent.lua` |
 | Obby (KÜÇÜK) | 110 | `yapilar/obby.json` |
 | Parkur (BÜYÜK) | 121 | `yapilar/parkur_b.json` |
 | Parkur (DEVASA) | 257 | `yapilar/parkur_d.json` |
@@ -29,12 +29,12 @@
 | Uzay Üssü | 531 | `yapilar/uzay_ussu.json` |
 | Batık Gemi | 886 | `yapilar/batik_gemi.json` |
 | Yanardağ | 945 | `yapilar/yanardag.json` |
-| Dev Lunapark | 3.876 | `parcalar/SPRB_Luna.lua` |
-| Satranç | 1.110 | `parcalar/SPRB_Satranc.lua` |
-| ??? GİZLİ YAPI | 11.760 | `parcalar/SPRB_Gizli.lua` |
-| Kraken Fırtınası | 5.990 | `parcalar/SPRB_Kraken.lua` |
-| ??? GİZLİ YAPI 2 | 13.080 | `parcalar/SPRB_Gizli2.lua` |
-| ??? GİZLİ YAPI 3 | 6.480 | `parcalar/SPRB_Gizli3.lua` |
+| Dev Lunapark | 3.876 | `parcalar/MRLUK_Luna.lua` |
+| Satranç | 1.110 | `parcalar/MRLUK_Satranc.lua` |
+| ??? GİZLİ YAPI | 11.760 | `parcalar/MRLUK_Gizli.lua` |
+| Kraken Fırtınası | 5.990 | `parcalar/MRLUK_Kraken.lua` |
+| ??? GİZLİ YAPI 2 | 13.080 | `parcalar/MRLUK_Gizli2.lua` |
+| ??? GİZLİ YAPI 3 | 6.480 | `parcalar/MRLUK_Gizli3.lua` |
 
 ## Sürüş yapıları
 

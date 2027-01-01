@@ -1,4 +1,4 @@
--- SPRB_Labirent surum=16 api=1
+-- MRLUK_Labirent surum=16 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
@@ -30,7 +30,7 @@ do
         am = am or 1
         return CFrame.new(ox * am, oy * am, oz * am) * CFrame.fromAxisAngle(Vector3.new(e.a[1], e.a[2], e.a[3]).Unit, th * am)
     end
-    GENV.SPRB_MOT = mot
+    GENV.MRLUK_MOT = mot
     local Players = game:GetService("Players")
     -- ===== LABIRENT URETICI: her kurulumda baska yol, baska tuzak yeri, baska 3 bulmaca =====
     local floor, max, min, abs, rad, tan, cos, sin = math.floor, math.max, math.min, math.abs, math.rad, math.tan, math.cos, math.sin
@@ -1041,7 +1041,7 @@ do
         Y.add(x, y, z, 41, 9.6, 0.8, {16, 16, 22}, nil, {k = k})
         for _, y0 in ipairs({0, 180}) do
             local T0 = Y.T; Y.T = T0 * CFrame.new(x, y, z) * RY(y0)
-            local yz = GENV.SPRB_LANG == "en" and "GO DOWN" or GENV.SPRB_LANG == "es" and "BAQA" or "ASAGI JN"; local px = -(#yz - 1) * 2.45
+            local yz = GENV.MRLUK_LANG == "en" and "GO DOWN" or GENV.MRLUK_LANG == "es" and "BAQA" or "ASAGI JN"; local px = -(#yz - 1) * 2.45
             for ch in yz:gmatch(".") do
                 if HRF[ch] then for _, q in ipairs(HRF[ch]) do Y.add(px, q[2], 0.5, q[3], q[4], 0.5, {255, 230, 40}, q[5] and RZ(q[5]) or nil, {k = k, n = NE}, nil) ; Y.b[#Y.b].lcf = {(Y.T * CFrame.new(px + q[1], q[2], 0.5) * (q[5] and RZ(q[5]) or I0)):GetComponents()} end end
                 px = px + 4.9
@@ -2103,7 +2103,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         return r
     end
     -- ===== OYUN: kayit noktasi, kureler, bulmacalar, kacis kosusu, el, sandik, odul, sure =====
-    local FA = "SPRB_Labirent_ayar.json"
+    local FA = "MRLUK_Labirent_ayar.json"
     local HS = game:GetService("HttpService")
     local AY = {firlat = 170, donme = 1, ziplat = 110, kapan = 1, acik = 3, can8 = 8, canhiz = 1, gor = 100}
     local REK = {}
@@ -2190,7 +2190,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             b.Text = M.pau and L("Durdu", "Paused", "En pausa") or now < (G.msgT or 0) and G.msg or L("d\u{00FC}\u{015F}me ", "falls ", "ca\u{00ED}das ") .. G.dus .. (rk and L("  rekor ", "  record ", "  r\u{00E9}cord ") .. sureYaz(rk) or "")
             x.Text = M.pau and L("DEVAM", "RESUME", "SEGUIR") or L("DURDUR", "PAUSE", "PARAR"); x.BackgroundColor3 = M.pau and Color3.fromRGB(45, 120, 70) or Color3.fromRGB(150, 55, 55)
         end
-        pcall(GENV.SPRB_DRAG, w, "kule")
+        pcall(GENV.MRLUK_DRAG, w, "kule")
         G.son = function() pcall(function() w:Destroy() end) end
         return G
     end
@@ -2691,13 +2691,13 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             iki = {"\u{0130}ki mavi karoya da 10 saniye i\u{00E7}inde bas. Tek ba\u{015F}\u{0131}naysan birine bas, ko\u{015F}arak \u{00F6}b\u{00FC}r\u{00FC}ne git.", "Press both blue tiles within 10 seconds. Alone? Press one and run to the other.", "Pisa las dos losas azules en 10 segundos. Si est\u{00E1}s solo, corre de una a otra."},
             bilmece = {"\u{00DC}\u{00E7} heykelden biri FARKLI: rengi, g\u{00F6}z\u{00FC} ya da omzu. Onun arkas\u{0131}ndaki kap\u{0131}dan ge\u{00E7}. Yanl\u{0131}\u{015F} kap\u{0131}n\u{0131}n arkas\u{0131} \u{00E7}ukur.", "One of the three statues is DIFFERENT: colour, eyes or shoulder. Take the door behind it. The others hide a pit.", "Una estatua es DISTINTA: color, ojos u hombro. Usa la puerta tras ella. Las otras esconden un pozo."},
         }
-        local kr = Instance.new("Frame", gui); kr.Name = "SPRB_Kart"; kr.Size = UDim2.new(0, 330, 0, 104); kr.Position = UDim2.new(0.5, -165, 0, 62); kr.BackgroundColor3 = Color3.fromRGB(20, 22, 30); kr.BackgroundTransparency = 0.08; kr.BorderSizePixel = 0; kr.Visible = false; corner(kr, UDim.new(0, 10))
+        local kr = Instance.new("Frame", gui); kr.Name = "MRLUK_Kart"; kr.Size = UDim2.new(0, 330, 0, 104); kr.Position = UDim2.new(0.5, -165, 0, 62); kr.BackgroundColor3 = Color3.fromRGB(20, 22, 30); kr.BackgroundTransparency = 0.08; kr.BorderSizePixel = 0; kr.Visible = false; corner(kr, UDim.new(0, 10))
         local cz_ = Instance.new("Frame", kr); cz_.Size = UDim2.new(0, 5, 1, -16); cz_.Position = UDim2.new(0, 6, 0, 8); cz_.BorderSizePixel = 0; corner(cz_, UDim.new(0, 3))
         local function kt(y, h, sz, f) local t = Instance.new("TextLabel", kr); t.BackgroundTransparency = 1; t.Position = UDim2.new(0, 20, 0, y); t.Size = UDim2.new(1, -30, 0, h); t.Font = f; t.TextSize = sz; t.TextColor3 = Color3.new(1, 1, 1); t.TextXAlignment = Enum.TextXAlignment.Left; t.TextYAlignment = Enum.TextYAlignment.Top; t.TextWrapped = true; t.Text = "" return t end
         local ka, kb = kt(8, 20, 15, Enum.Font.GothamBold), kt(31, 68, 12, Enum.Font.Gotham)
-        local sr = Instance.new("TextButton", gui); sr.Name = "SPRB_Soru"; sr.Size = UDim2.new(0, 46, 0, 46); sr.Position = UDim2.new(0.5, 156, 0, 8); sr.BackgroundColor3 = Color3.fromRGB(70, 110, 210); sr.BorderSizePixel = 0; sr.Font = Enum.Font.GothamBold; sr.TextSize = 24; sr.TextColor3 = Color3.new(1, 1, 1); sr.Text = "?"; sr.Visible = false; corner(sr, UDim.new(0, 10))
-        local bn = Instance.new("TextLabel", gui); bn.Name = "SPRB_Bolge"; bn.BackgroundTransparency = 1; bn.Size = UDim2.new(1, 0, 0, 60); bn.Position = UDim2.new(0, 0, 0.2, 0); bn.Font = Enum.Font.GothamBold; bn.TextSize = 40; bn.TextTransparency = 1; bn.TextStrokeTransparency = 1; bn.Text = ""
-        local kz = Instance.new("Frame", gui); kz.Name = "SPRB_Kirmizi"; kz.Size = UDim2.new(1, 0, 1, 80); kz.Position = UDim2.new(0, 0, 0, -40); kz.BackgroundColor3 = Color3.fromRGB(255, 30, 30); kz.BackgroundTransparency = 1; kz.BorderSizePixel = 0; kz.Active = false; kz.ZIndex = 0
+        local sr = Instance.new("TextButton", gui); sr.Name = "MRLUK_Soru"; sr.Size = UDim2.new(0, 46, 0, 46); sr.Position = UDim2.new(0.5, 156, 0, 8); sr.BackgroundColor3 = Color3.fromRGB(70, 110, 210); sr.BorderSizePixel = 0; sr.Font = Enum.Font.GothamBold; sr.TextSize = 24; sr.TextColor3 = Color3.new(1, 1, 1); sr.Text = "?"; sr.Visible = false; corner(sr, UDim.new(0, 10))
+        local bn = Instance.new("TextLabel", gui); bn.Name = "MRLUK_Bolge"; bn.BackgroundTransparency = 1; bn.Size = UDim2.new(1, 0, 0, 60); bn.Position = UDim2.new(0, 0, 0.2, 0); bn.Font = Enum.Font.GothamBold; bn.TextSize = 40; bn.TextTransparency = 1; bn.TextStrokeTransparency = 1; bn.Text = ""
+        local kz = Instance.new("Frame", gui); kz.Name = "MRLUK_Kirmizi"; kz.Size = UDim2.new(1, 0, 1, 80); kz.Position = UDim2.new(0, 0, 0, -40); kz.BackgroundColor3 = Color3.fromRGB(255, 30, 30); kz.BackgroundTransparency = 1; kz.BorderSizePixel = 0; kz.Active = false; kz.ZIndex = 0
         sr.MouseButton1Click:Connect(function() if G.kart and os.clock() < G.kart then G.kart = nil else G.kart = os.clock() + 12 end end)
         local isr
         G.kartSil = function() for _, e in ipairs({kr, sr, bn, kz}) do pcall(function() e:Destroy() end) end if isr then pcall(function() isr:Destroy() end) end end
@@ -2711,7 +2711,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             -- ipucu: 60 sn cozulmezse ilk basilacak yer parlar (sadece sende)
             local px, pz; if O and O.ipk and now - O.gt > 60 then local k, a, b = pcall(O.ipk); if k then px, pz = a, b end end
             if px then
-                if not isr then isr = Instance.new("Part"); isr.Name = "SPRB_Ipucu"; isr.Anchored = true; isr.CanCollide = false; isr.CanTouch = false; isr.CanQuery = false; isr.Material = Enum.Material.Neon; isr.Color = Color3.fromRGB(120, 255, 160); isr.Size = Vector3.new(1.6, 9, 1.6); isr.Parent = game:GetService("Workspace")
+                if not isr then isr = Instance.new("Part"); isr.Name = "MRLUK_Ipucu"; isr.Anchored = true; isr.CanCollide = false; isr.CanTouch = false; isr.CanQuery = false; isr.Material = Enum.Material.Neon; isr.Color = Color3.fromRGB(120, 255, 160); isr.Size = Vector3.new(1.6, 9, 1.6); isr.Parent = game:GetService("Workspace")
                     yaz(L("\u{0130}pucu: ye\u{015F}il \u{0131}\u{015F}\u{0131}\u{011F}\u{0131}n oldu\u{011F}u yerden ba\u{015F}la", "Hint: start at the green light", "Pista: empieza en la luz verde"), 5) end
                 isr.CFrame = W * O.F * CFrame.new(px * O.S, 12 + math.sin(now * 4), pz * O.S) * CFrame.Angles(0, now * 2, 0); isr.Transparency = 0.35
             elseif isr then isr:Destroy(); isr = nil end
@@ -2726,7 +2726,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         -- tavan golge yapmasin (kendi ekraninda): iceri isik girer
         task.spawn(function() for _, b in ipairs(P.tvL or {}) do local m = o.c and o.c[b]; if m then pcall(function() for _, q in ipairs(m:GetDescendants()) do if q:IsA("BasePart") then q.CastShadow = false end end end) end end end)
         -- ---- kucuk pencere
-        local w = Instance.new("Frame", gui); w.Name = "SPRB_Labirent"; w.Size = UDim2.new(0, 300, 0, 46); w.Position = UDim2.new(0.5, -150, 0, 8); w.BackgroundColor3 = Color3.fromRGB(22, 24, 31); w.BackgroundTransparency = 0.1; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 8))
+        local w = Instance.new("Frame", gui); w.Name = "MRLUK_Labirent"; w.Size = UDim2.new(0, 300, 0, 46); w.Position = UDim2.new(0.5, -150, 0, 8); w.BackgroundColor3 = Color3.fromRGB(22, 24, 31); w.BackgroundTransparency = 0.1; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 8))
         local function lb(y, s, c) local t = Instance.new("TextLabel", w); t.BackgroundTransparency = 1; t.Position = UDim2.new(0, 8, 0, y); t.Size = UDim2.new(1, -86, 0, 19); t.Font = Enum.Font.GothamBold; t.TextSize = s; t.TextColor3 = c; t.TextXAlignment = Enum.TextXAlignment.Left; t.TextTruncate = Enum.TextTruncate.AtEnd; t.Text = "" return t end
         local a, b = lb(4, 12, Color3.new(1, 1, 1)), lb(23, 11, Color3.fromRGB(255, 220, 110))
         local x = Instance.new("TextButton", w); x.Size = UDim2.new(0, 70, 0, 30); x.Position = UDim2.new(1, -77, 0, 8); x.BorderSizePixel = 0; x.Font = Enum.Font.GothamBold; x.TextSize = 11; x.TextColor3 = Color3.new(1, 1, 1); corner(x, UDim.new(0, 6))
@@ -2737,7 +2737,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             b.Text = M.pau and L("Tuzaklar durdu", "Traps paused", "Trampas en pausa") or now < (G.msgT or 0) and G.msg or rk and L("Rekor ", "Record ", "R\u{00E9}cord ") .. sureYaz(rk) or L("3 bulmaca, 3 k\u{00FC}re, 1 sand\u{0131}k", "3 puzzles, 3 orbs, 1 chest", "3 puzles, 3 orbes, 1 cofre")
             x.Text = M.pau and L("DEVAM", "RESUME", "SEGUIR") or L("DURDUR", "PAUSE", "PARAR"); x.BackgroundColor3 = M.pau and Color3.fromRGB(45, 120, 70) or Color3.fromRGB(150, 55, 55)
         end
-        pcall(GENV.SPRB_DRAG, w, "labirent")
+        pcall(GENV.MRLUK_DRAG, w, "labirent")
         G.son = function() pcall(function() w:Destroy() end) end
         return G
     end
@@ -2888,7 +2888,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         if #its == 0 then return end
         local mine = {}; for _, it in ipairs(its) do mine[it] = true; it.cars = {} end
         local pool = {}; S.used = 0
-        for _, e in ipairs(GENV.SPRB_POOL()) do for _ = 1, math.min(e.free, 1200) do pool[#pool + 1] = e end end
+        for _, e in ipairs(GENV.MRLUK_POOL()) do for _ = 1, math.min(e.free, 1200) do pool[#pool + 1] = e end end
         local function grp() local r = {}; for _, g in ipairs(groups(S)) do if g.P[1] and mine[g.P[1].it] then r[#r + 1] = g end end return r end
         local function carsOf() for _, it in ipairs(its) do it.cars = {} end; local no = false; for _, g in ipairs(grp()) do if g.car then for _, m in ipairs(g.cars) do table.insert(g.P[1].it.cars, m) end else no = true end end return not no end
         local function putAll(need)
@@ -2909,7 +2909,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             local ok = {}; for _, l in ipairs({M.its, tum}) do for _, it in ipairs(l) do for _, m in ipairs(it.cars or {}) do ok[m] = true end end end; for _, it in ipairs(its) do for _, m in ipairs(it.cars) do ok[m] = true end end
             local d, k = {}, {}
             for _, m in ipairs(S.cars) do if ok[m] then k[#k + 1] = m elseif m.Parent then d[#d + 1] = m; S.isCar[m] = nil end end
-            S.cars = k; if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, d) end
+            S.cars = k; if #d > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, d) end
         end
         do
             local bad, ok, gr = {}, {}, grp()
@@ -2924,13 +2924,13 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                 log("HAREKET | parcasina yapismayan " .. #sil .. " blok silindi: " .. table.concat(s, ", "))
                 for _, it in ipairs(its) do for i = #it.P, 1, -1 do if no[it.P[i]] then table.remove(it.P, i) end end end
                 for i = #S.P, 1, -1 do if no[S.P[i]] then table.remove(S.P, i) end end
-                ensure("DeleteTool"); GENV.SPRB_V2.delete(c, sil)
+                ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, sil)
             end
             local l = {}; for it in pairs(bad) do l[#l + 1] = it end
             if #l > 0 then dropIt(l, "tasiyici baglanmadi"); for _, it in ipairs(l) do for q = #its, 1, -1 do if its[q] == it then table.remove(its, q) end end end end
         end
         local nc = {}; for _, it in ipairs(its) do for _, m in ipairs(it.cars) do nc[#nc + 1] = m end end
-        pcall(GENV.SPRB_HIDECAR, nc, S.pRF)
+        pcall(GENV.MRLUK_HIDECAR, nc, S.pRF)
         do local cc = {}; for _, m in ipairs(nc) do local pp = m:FindFirstChild("PPart"); if pp and pp.CanCollide and not m.Name:find("Wheel") then cc[#cc + 1] = m end end; if #cc > 0 then coll(S, cc); task.wait(0.4) end end
     end
     local function parcaAl(S, it)   -- parca listesi
@@ -2973,11 +2973,11 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             local no, hepsi, sil = {}, {}, {}
             for _, it in ipairs(l) do for _, p in ipairs(it.P) do if it.stg then sil[#sil + 1] = p.m else hepsi[#hepsi + 1] = p end end end
             if #hepsi > 0 then anch(hepsi, true, S) end   -- tek istekte
-            if #sil > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, sil) end   -- arsada kurulup tutmayan: dakikalarca duzeltme yok
+            if #sil > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, sil) end   -- arsada kurulup tutmayan: dakikalarca duzeltme yok
             for _, it in ipairs(l) do
                 no[it] = true; it.go = nil
                 local d = {}; for _, m in ipairs(it.cars or {}) do if m.Parent then d[#d + 1] = m end; S.isCar[m] = nil; for i, k in ipairs(S.cars) do if k == m then table.remove(S.cars, i) break end end end
-                if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(c, d) end
+                if #d > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, d) end
                 it.cars = {}
                 for _, p in ipairs(it.P) do S.byM[p.m] = nil; local te = trackedBy[p.m]; if te then te.paused = false end end
                 if not it.stg then repair(S, it.P, function(p) return p.cf end) end
@@ -2999,7 +2999,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         end
         for i, b in ipairs(bat) do
             if D.halt then break end
-            GENV.SPRB_NOTE = string.format(" %d/%d", i, #bat)
+            GENV.MRLUK_NOTE = string.format(" %d/%d", i, #bat)
             move(b.l, b.sh)
         end
         for _ = 1, M.tam and 1 or 3 do   -- gelmeyenler tek tek, sirayla (tamir varsa bosuna beklenmez)
@@ -3022,9 +3022,9 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             end
             if #l == 0 or D.halt then break end
             log(string.format("HAREKET | birbirine kaynamis %d parca ayriliyor (tur %d)", #l, tur))
-            for i, it in ipairs(l) do if D.halt then break end GENV.SPRB_NOTE = string.format(" %d/%d", i, #l); slots(c, {it}, dl); move({it}, it.sh) end
+            for i, it in ipairs(l) do if D.halt then break end GENV.MRLUK_NOTE = string.format(" %d/%d", i, #l); slots(c, {it}, dl); move({it}, it.sh) end
         end
-        GENV.SPRB_NOTE = nil
+        GENV.MRLUK_NOTE = nil
         do local l = {}; for _, it in ipairs(its) do if not at(it) then l[#l + 1] = it end end if #l > 0 then dropIt(l, "arsaya alinamadi") end end
         local nb = 0; for _, it in ipairs(its) do nb = nb + #it.P end
         log(string.format("HAREKET | %s | sahnede %d/%d parca (%d blok) | %d bolge, %d istek | %.1f sn", M.nm, #its, n0, nb, #bat, nreq, os.clock() - t0))
@@ -3069,8 +3069,8 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         local M = {ad = ad, nm = nm, its = {}}
         local n0 = #its
         local ok, res = pcall(function()
-            local c = v2Ctx(); if not c or not GENV.SPRB_V2 then return "Arsa yok" end
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            local c = v2Ctx(); if not c or not GENV.MRLUK_V2 then return "Arsa yok" end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             local S = o.S or yeniS(c); S.t0 = t0
             M.S = S; S.pRF = rfOf("PropertiesTool", "SetPropertieRF")
             M.ham = {}; for _, it in ipairs(its) do if it.k then M.ham[it.k] = it.ms end end
@@ -3084,7 +3084,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             for tur = 1, 2 do   -- tutmayip silinen parcalar yeniden kurulur
                 local l = o.tamir and not D.halt and o.tamir(tur)
                 if not l or #l == 0 then break end
-                if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+                if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
                 for _, it in ipairs(l) do parcaAl(S, it); if it.k then M.ham[it.k] = it.ms end end
                 local n1 = #l; local e2 = mvTake(M, l)
                 log(string.format("PARCA TAMIRI | %d/%d parca yeniden alindi%s", e2 and 0 or #l, n1, e2 and " | " .. e2 or ""))
@@ -3094,7 +3094,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             if o.oyun then local k, g = pcall(oyunKur, M, o.oyun, o.W, o); if k then M.G = g else log("OYUN HATASI (kurma): " .. tostring(g)) end end
             M.on = true; M.wt = os.clock()
         end)
-        GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        GENV.MRLUK_SURLK = nil; GENV.MRLUK_NOTE = nil
         local err = not ok and tostring(res) or res
         if err then log("HAREKET | baslamadi: " .. tostring(err)); notify(L("Hareket ba\u{015F}lamad\u{0131}: ", "Motion failed: ", "Sin movimiento: ") .. tostring(err)); if M.S then pcall(function() if M.S.free then anch(M.S.P, true, M.S) end if M.hold then M.hold:Disconnect(); M.hold = nil end delCars(M.S); repair(M.S, M.S.P, function(p) return p.cf end) end) end mvEnd(M) end
         park(h0); finish(); draw()
@@ -3105,12 +3105,12 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         if D.mv ~= M or not begin() then return end
         local h0 = hand()
         local ok, e = pcall(function()
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             for _, it in ipairs(l) do it.go = nil; it.stg = nil; it.u = {}; it.rel = {}; it.chk = nil; for i, o in ipairs(M.its) do if o == it then table.remove(M.its, i) break end end anch(it.P, true, M.S); for _, p in ipairs(it.P) do M.S.tried[p] = nil end end
             log("HAREKET | tasiyicisi kaybolan " .. #l .. " parca yeniden aliniyor")
             local r = mvTake(M, l); if r then log("HAREKET | yeniden alinamadi: " .. r) end
         end)
-        GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        GENV.MRLUK_SURLK = nil; GENV.MRLUK_NOTE = nil
         if not ok then log("HAREKET HATASI (yenile): " .. tostring(e)) end
         park(h0); finish(); draw()
     end
@@ -3119,7 +3119,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
         if D.mv ~= M or not M.on or not begin() then return false end
         local h0, S, n = hand(), M.S, 0
         local ok, e = pcall(function()
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             local d, eski = {}, {}
             for i = #M.its, 1, -1 do local it = M.its[i]; if ks[it.k] then
                 table.remove(M.its, i); eski[it.k] = it; it.go = nil
@@ -3128,7 +3128,7 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
             end end
             for i = #S.P, 1, -1 do if ks[S.P[i].it.k] then table.remove(S.P, i) end end
             M.ru = true; M.byk = M.byk or {}; for k, it in pairs(eski) do M.byk[k] = it end
-            if #d > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(S.c, d) end
+            if #d > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(S.c, d) end
             local l = kur() or {}
             for i, it in ipairs(l) do
                 local o = M.byk[it.k]
@@ -3136,12 +3136,12 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
                 parcaAl(S, it); if it.k and M.ham then M.ham[it.k] = it.ms end
             end
             if #l == 0 then return end
-            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.SPRB_TOOLUP() end
+            if A.busy then for _, tn in ipairs(TOOLS) do ensure(tn) end else GENV.MRLUK_TOOLUP() end
             M.tam = true; local r = mvTake(M, l); M.tam = nil
             n = r and 0 or #l
             log(string.format("PARCA TAMIRI | oyun surerken %d parca geri geldi%s", n, r and " | " .. r or ""))
         end)
-        M.tam = nil; GENV.SPRB_SURLK = nil; GENV.SPRB_NOTE = nil
+        M.tam = nil; GENV.MRLUK_SURLK = nil; GENV.MRLUK_NOTE = nil
         if not ok then log("HAREKET HATASI (ekle): " .. tostring(e)) end
         park(h0); finish(); draw()
         return n > 0
@@ -3155,12 +3155,12 @@ Y.add(0, 2.6, z, 7, 3.2, 3.2, {90, 92, 102}, nil, {k = k}); Y.add(0, 2.6, z, 7, 
     D.mvStop = function(kill)   -- kill: bloklar silinecek, sabitlemeye gerek yok
         local M = D.mv; if not M then return true end
         if not M.on then D.halt = true return false end
-        if kill then mvEnd(M); local l = {}; for _, m in ipairs(M.S.cars) do if m.Parent then l[#l + 1] = m end end if #l > 0 then ensure("DeleteTool"); GENV.SPRB_V2.delete(M.S.c, l) end return true end
+        if kill then mvEnd(M); local l = {}; for _, m in ipairs(M.S.cars) do if m.Parent then l[#l + 1] = m end end if #l > 0 then ensure("DeleteTool"); GENV.MRLUK_V2.delete(M.S.c, l) end return true end
         if D.S then notify(L("\u{00D6}nce s\u{00FC}rmeyi durdur", "Stop driving first", "Para de conducir")) return false end
         if not begin() then return false end
         local h0, S = hand(), M.S
         local ok, e = pcall(function()
-            if not A.busy then GENV.SPRB_TOOLUP() end
+            if not A.busy then GENV.MRLUK_TOOLUP() end
             M.rest = true; task.wait(0.7)
             do
                 local t1 = os.clock()

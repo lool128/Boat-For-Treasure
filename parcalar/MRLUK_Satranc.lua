@@ -1,11 +1,11 @@
--- SPRB_Satranc surum=3 api=1
+-- MRLUK_Satranc surum=3 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
 local GENV, LP, gui, log, notify, corner = A.GENV, A.LP, A.gui, A.log, A.notify, A.corner
 local D, L_ = A.X.D, A.X.L
 local R_ = D.arac
-if not R_ then error("SPRB_Labirent eski: yenisi gerekli") end
+if not R_ then error("MRLUK_Labirent eski: yenisi gerekli") end
 local yapi, rng, RX, RY, RZ, disk, silx, serit, ton, dikit, kemik, kafatasi, NE, PO, IB, WB, GB, OB, SB, KB, KY, MT, AC, KZ, SR_, SY, KEM = R_.yapi, R_.rng, R_.RX, R_.RY, R_.RZ, R_.disk, R_.silx, R_.serit, R_.ton, R_.dikit, R_.kemik, R_.kafatasi, R_.NE, R_.PO, R_.IB, R_.WB, R_.GB, R_.OB, R_.SB, R_.KB, R_.KY, R_.MT, R_.AC, R_.KZ, R_.SR, R_.SY, R_.KEM
 do
     -- ===== SATRANC MOTORU: butun kurallar (rok, gecerken alma, terfi, sah, mat, pat, tekrar, 50 hamle). Kareler 1..64: (satir - 1) * 8 + sutun =====
@@ -266,7 +266,7 @@ do
     end
     -- ===== OYUN: tasa dokun -> yesil kareler -> yesil karede dur (ya da turuncudaki tasa dokun). Tiklama yok: herkes icin ayni =====
     local AY = {mod = 1, bz = false, dk = 0.6}   -- mod: 1 iki kisi, 2 bilgisayar kolay, 3 bilgisayar zor; bz: bilgisayar beyaz oynar; dk: tasi secme suresi (gitme iki kati)
-    local FA = "SPRB_Satranc_ayar.json"
+    local FA = "MRLUK_Satranc_ayar.json"
     pcall(function() if isfile(FA) then local d = game:GetService("HttpService"):JSONDecode(readfile(FA)); if type(d) == "table" and (d.mod == 1 or d.mod == 2 or d.mod == 3) then AY.mod = d.mod; AY.bz = d.bz == true; if type(d.dk) == "number" then AY.dk = math.clamp(d.dk, 0.2, 2) end end end end)
     local function kaydet() pcall(function() writefile(FA, game:GetService("HttpService"):JSONEncode({mod = AY.mod, bz = AY.bz, dk = AY.dk})) end) end
     D.oyunlar.Satranc = function(M, P, W, o)
@@ -410,7 +410,7 @@ do
         G.kare_ = G.kare
         G.kare = function(now, dt) G.ucKare(dt) end
         -- ---- pencere
-        local w = Instance.new("Frame", gui); w.Name = "SPRB_Satranc"; w.Size = UDim2.new(0, 320, 0, 126); w.Position = UDim2.new(0.5, -160, 0, 8); w.BackgroundColor3 = Color3.fromRGB(24, 22, 30); w.BackgroundTransparency = 0.08; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 10))
+        local w = Instance.new("Frame", gui); w.Name = "MRLUK_Satranc"; w.Size = UDim2.new(0, 320, 0, 126); w.Position = UDim2.new(0.5, -160, 0, 8); w.BackgroundColor3 = Color3.fromRGB(24, 22, 30); w.BackgroundTransparency = 0.08; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 10))
         local function yz(y, h, sz, c) local t = Instance.new("TextLabel", w); t.BackgroundTransparency = 1; t.Position = UDim2.new(0, 12, 0, y); t.Size = UDim2.new(1, -24, 0, h); t.Font = Enum.Font.GothamBold; t.TextSize = sz; t.TextColor3 = c; t.TextXAlignment = Enum.TextXAlignment.Left; t.TextTruncate = Enum.TextTruncate.AtEnd; t.Text = "" return t end
         local a, b = yz(7, 20, 15, Color3.new(1, 1, 1)), yz(28, 18, 11, Color3.fromRGB(230, 205, 130))
         local ck = Instance.new("Frame", w); ck.Position = UDim2.new(0, 12, 0, 49); ck.Size = UDim2.new(1, -24, 0, 6); ck.BackgroundColor3 = Color3.fromRGB(50, 46, 60); ck.BorderSizePixel = 0; corner(ck, UDim.new(0, 3)); local cf = Instance.new("Frame", ck); cf.Size = UDim2.new(0, 0, 1, 0); cf.BackgroundColor3 = Color3.fromRGB(70, 230, 120); cf.BorderSizePixel = 0; corner(cf, UDim.new(0, 3))
@@ -432,7 +432,7 @@ do
             cf.Size = UDim2.new(G.cub and G.cub[1] or 0, 0, 1, 0)
             d1.Text = G.em and now < G.em and L_("EM\u{0130}N M\u{0130}S\u{0130}N?", "SURE?", "\u{00BF}SEGURO?") or L_("YEN\u{0130} OYUN", "NEW GAME", "NUEVA"); d2.Text = L_("GER\u{0130} AL", "UNDO", "DESHACER"); d3.Text = ({L_("2 K\u{0130}\u{015E}\u{0130}", "2 PLAYERS", "2 JUGADORES"), L_("B\u{0130}LG\u{0130}SAYAR: KOLAY", "COMPUTER: EASY", "PC: F\u{00C1}CIL"), L_("B\u{0130}LG\u{0130}SAYAR: ZOR", "COMPUTER: HARD", "PC: DIF\u{00CD}CIL")})[AY.mod]
         end
-        pcall(GENV.SPRB_DRAG, w, "satranc")
+        pcall(GENV.MRLUK_DRAG, w, "satranc")
         G.son = function() pcall(function() w:Destroy() end) end
         G.yakala = function() end; G.temas = function() end
         G.yeni()

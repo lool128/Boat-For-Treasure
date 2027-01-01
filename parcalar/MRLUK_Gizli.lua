@@ -1,11 +1,11 @@
--- SPRB_Gizli surum=5 api=1
+-- MRLUK_Gizli surum=5 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then return end
 local GENV, LP, gui, log, notify, corner = A.GENV, A.LP, A.gui, A.log, A.notify, A.corner
 local D, L_ = A.X.D, A.X.L
 local R_ = D.arac
-if not R_ then error("SPRB_Labirent eski: yenisi gerekli") end
+if not R_ then error("MRLUK_Labirent eski: yenisi gerekli") end
 local yapi, rng, RX, RY, RZ, disk, silx, serit, ton, dikit, kemik, kafatasi, NE, PO, IB, WB, GB, OB, SB, KB, KY, MT, AC, KZ, SR_, SY, KEM = R_.yapi, R_.rng, R_.RX, R_.RY, R_.RZ, R_.disk, R_.silx, R_.serit, R_.ton, R_.dikit, R_.kemik, R_.kafatasi, R_.NE, R_.PO, R_.IB, R_.WB, R_.GB, R_.OB, R_.SB, R_.KB, R_.KY, R_.MT, R_.AC, R_.KZ, R_.SR, R_.SY, R_.KEM
 do
     -- ===== GIZLI YAPI =====
@@ -340,7 +340,7 @@ do
             if yk and now % 7 < 0.22 then gozler(false) else gozler(yk) end   -- arada kirpar
         end
         -- pencere
-        local w = Instance.new("Frame", gui); w.Name = "SPRB_Gizli"; w.Size = UDim2.new(0, 330, 0, 50); w.Position = UDim2.new(0.5, -165, 0, 8); w.BackgroundColor3 = Color3.fromRGB(26, 22, 38); w.BackgroundTransparency = 0.1; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 10))
+        local w = Instance.new("Frame", gui); w.Name = "MRLUK_Gizli"; w.Size = UDim2.new(0, 330, 0, 50); w.Position = UDim2.new(0.5, -165, 0, 8); w.BackgroundColor3 = Color3.fromRGB(26, 22, 38); w.BackgroundTransparency = 0.1; w.BorderSizePixel = 0; w.Active = true; corner(w, UDim.new(0, 10))
         local function yz(y, sz, c) local t = Instance.new("TextLabel", w); t.BackgroundTransparency = 1; t.Position = UDim2.new(0, 10, 0, y); t.Size = UDim2.new(1, -90, 0, 19); t.Font = Enum.Font.GothamBold; t.TextSize = sz; t.TextColor3 = c; t.TextXAlignment = Enum.TextXAlignment.Left; t.TextTruncate = Enum.TextTruncate.AtEnd; t.Text = "" return t end
         local a, b = yz(5, 14, Color3.new(1, 1, 1)), yz(26, 11, Color3.fromRGB(255, 214, 140))
         local x = Instance.new("TextButton", w); x.Size = UDim2.new(0, 68, 0, 30); x.Position = UDim2.new(1, -76, 0, 10); x.BackgroundColor3 = Color3.fromRGB(96, 66, 150); x.BorderSizePixel = 0; x.Font = Enum.Font.GothamBold; x.TextSize = 11; x.TextColor3 = Color3.new(1, 1, 1); corner(x, UDim.new(0, 6)); x.MouseButton1Click:Connect(function() G.bastan() end)
@@ -351,7 +351,7 @@ do
             b.Text = now < (G.msgT or 0) and G.msg or #ek > 0 and IP[ek[math.floor(now / 6) % #ek + 1]] or L_("Hepsini buldun!", "You found them all!", "\u{00A1}Las encontraste todas!")
             x.Text = L_("BA\u{015E}TAN", "RESTART", "DE NUEVO")
         end
-        pcall(GENV.SPRB_DRAG, w, "gizli")
+        pcall(GENV.MRLUK_DRAG, w, "gizli")
         G.son = function() pcall(function() w:Destroy() end) end
         G.yakala = function() end; G.temas = function() end
         return G
