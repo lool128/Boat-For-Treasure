@@ -1481,7 +1481,7 @@ do
         local p = h.Position + (P.kat and V(0, 0, 0) or V(-f.Z, 0, f.X) * (math.max(P.b.X, -P.a.X) + 4))
         return CFrame.new(p.X, h.Position.Y - boyum(h) + (P.kat and 0.5 or 0), p.Z) * CFrame.Angles(0, yawOf(f), 0)
     end
-    local function eskiYaz(P) local eski = Y.eski or {}; for _, q in ipairs(P.it) do local m = q.p.m; if not eski[m] then eski[m] = {cf = m.PPart.CFrame, s = m.PPart.Size, cc = m.PPart.CanCollide}; pcall(function() m.PPart.CanCollide = false end) end end Y.eski = eski end   -- COLSON: robot olunca bloklar carpismasin, eski haline donunce geri acilir
+    local function eskiYaz(P) local eski = Y.eski or {}; for _, q in ipairs(P.it) do local m = q.p.m; if not eski[m] then eski[m] = {cf = m.PPart.CFrame, s = m.PPart.Size} end end Y.eski = eski end
     -- robot calisirken: durmadan yeni sekle ucar. donus: oldu mu
     local function canliDonus()
         local S = SR.S; if not (Y.tk and S and S.follow and SR.donustur and Y.R) then return false end
@@ -1640,7 +1640,7 @@ do
                 local k = js
                 if SR.tasi then local hd = {}; for _, j in ipairs(js) do hd[j._m] = j.worldCF end; local no = {}; for _, m in ipairs(SR.tasi(hd, L("GER\u{0130} AL", "UNDO", "DESHACER"))) do no[m] = true end; k = {}; for _, j in ipairs(js) do if no[j._m] then k[#k + 1] = j end end end
                 if #k > 0 and not GENV.MRLUK_HALT and not SR.tasDur then gotur(k) end
-                local n = 0; for _, j in ipairs(js) do if yerinde(j) then n = n + 1; local eq = Y.eski[j._m]; pcall(function() local pp = j._m:FindFirstChild("PPart"); if pp then pp.CanCollide = (eq and eq.cc ~= nil) and eq.cc or true end end); Y.eski[j._m] = nil; pcall(function() j._m:SetAttribute("MRLUKRobot", nil) end) end end
+                local n = 0; for _, j in ipairs(js) do if yerinde(j) then n = n + 1; Y.eski[j._m] = nil; pcall(function() j._m:SetAttribute("MRLUKRobot", nil) end) end end
                 if n == #js then Y.R = nil; Y.eski = nil end
                 log(string.format("ROBOT | eski yerine donen %d/%d", n, #js)); notify(L("Eski yerine d\u{00F6}nd\u{00FC}: ", "Moved back: ", "De vuelta: ") .. n .. " / " .. #js)
             end)
