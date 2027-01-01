@@ -1,0 +1,359 @@
+--[[
+MR.LUK • QUEST HUB | Key sistemi kaldırılmıştır.
+Bağımsız arayüz; Kavo UI ve başka harici arayüz kütüphanesi gerektirmez.
+Oyun sunucusunun kabul etmediği RemoteEvent işlemleri çalışmayabilir.
+]]
+local Players=game:GetService("Players")
+local UIS=game:GetService("UserInputService")
+local TweenService=game:GetService("TweenService")
+local VirtualUser=game:GetService("VirtualUser")
+local LP=Players.LocalPlayer
+local old=(gethui and gethui():FindFirstChild("MRLukQuestHub"))
+if old then old:Destroy() end
+
+local GUI=Instance.new("ScreenGui")
+GUI.Name="MRLukQuestHub"; GUI.ResetOnSpawn=false; GUI.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+GUI.Parent=(gethui and gethui()) or game:GetService("CoreGui")
+local theme={bg=Color3.fromRGB(10,12,15),panel=Color3.fromRGB(18,21,25),item=Color3.fromRGB(26,30,34),
+ green=Color3.fromRGB(190,255,40),text=Color3.fromRGB(235,240,240),muted=Color3.fromRGB(140,150,154),red=Color3.fromRGB(255,75,85)}
+local state={farm=false,infJump=false,clickTp=false,esp=false,antiAfk=false,invisible=false,hideMap=false}
+local cons={}
+local function track(c) table.insert(cons,c); return c end
+local function make(class,props,parent)
+ local x=Instance.new(class); for k,v in pairs(props or {}) do x[k]=v end; x.Parent=parent; return x
+end
+local function round(x,r) make("UICorner",{CornerRadius=UDim.new(0,r or 8)},x) end
+local function outline(x,color) make("UIStroke",{Color=color or theme.item,Thickness=1,Transparency=.2},x) end
+local function text(parent,str,size,color)
+ return make("TextLabel",{BackgroundTransparency=1,Text=str,Font=Enum.Font.Gotham,TextSize=size or 13,
+ TextColor3=color or theme.text,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Center},parent)
+end
+local function getChar() return LP.Character or LP.CharacterAdded:Wait() end
+local function getHum() local c=getChar(); return c:FindFirstChildOfClass("Humanoid"),c end
+local function statusMsg(s) status.Text=s end
+
+local win=make("Frame",{Size=UDim2.fromOffset(720,500),Position=UDim2.new(.5,-360,.5,-250),BackgroundColor3=theme.bg,BorderSizePixel=0},GUI)
+round(win,12); outline(win,theme.green)
+local top=make("Frame",{Size=UDim2.new(1,0,0,48),BackgroundColor3=theme.panel,BorderSizePixel=0},win); round(top,12)
+local head=text(top,"MR.LUK  /  QUEST HUB",15,theme.green); head.Position=UDim2.fromOffset(17,0); head.Size=UDim2.new(1,-180,1,0)
+local tag=text(top,"NO KEY  •  CUSTOM UI",10,theme.muted); tag.TextXAlignment=Enum.TextXAlignment.Right; tag.Position=UDim2.new(1,-175,0,0); tag.Size=UDim2.fromOffset(125,48)
+local function makeButton(parent,str,fn,h)
+ local b=make("TextButton",{Size=UDim2.new(1,0,0,h or 35),BackgroundColor3=theme.item,Text=str,TextColor3=theme.text,
+ Font=Enum.Font.GothamMedium,TextSize=13,AutoButtonColor=false,BorderSizePixel=0},parent)
+ round(b,7); outline(b)
+ b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(.12),{BackgroundColor3=Color3.fromRGB(38,46,42)}):Play() end)
+ b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(.12),{BackgroundColor3=theme.item}):Play() end)
+ b.MouseButton1Click:Connect(function() local ok,e=pcall(fn); if not ok then warn("[MR.LUK] "..tostring(e)); statusMsg("Hata: "..tostring(e)) end end)
+ return b
+end
+local x=makeButton(top,"×",function() GUI:Destroy() end,30); x.Size=UDim2.fromOffset(34,30); x.Position=UDim2.new(1,-44,.5,-15); x.TextColor3=theme.red
+local mini=makeButton(top,"—",function()
+ win.Visible=false
+ local reopen
+ reopen=makeButton(GUI,"MR.LUK HUB",function() win.Visible=true; reopen:Destroy() end,34)
+ reopen.Size=UDim2.fromOffset(115,34); reopen.Position=UDim2.new(0,16,.5,-17); reopen.TextColor3=theme.green
+end,30); mini.Size=UDim2.fromOffset(34,30); mini.Position=UDim2.new(1,-83,.5,-15)
+
+-- Window dragging
+do
+ local drag,origin,pos
+ top.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=true; origin=i.Position; pos=win.Position end end)
+ track(UIS.InputChanged:Connect(function(i)
+  if drag and i.UserInputType==Enum.UserInputType.MouseMovement then local d=i.Position-origin
+   win.Position=UDim2.new(pos.X.Scale,pos.X.Offset+d.X,pos.Y.Scale,pos.Y.Offset+d.Y)
+  end
+ end))
+ track(UIS.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=false end end))
+end
+
+local side=make("Frame",{Position=UDim2.fromOffset(12,60),Size=UDim2.fromOffset(154,425),BackgroundColor3=theme.panel,BorderSizePixel=0},win); round(side,9)
+make("UIPadding",{PaddingTop=UDim.new(0,9),PaddingLeft=UDim.new(0,8),PaddingRight=UDim.new(0,8)},side)
+make("UIListLayout",{Padding=UDim.new(0,5)},side)
+local body=make("ScrollingFrame",{Position=UDim2.fromOffset(178,60),Size=UDim2.new(1,-190,1,-100),BackgroundColor3=theme.panel,
+ BorderSizePixel=0,ScrollBarThickness=4,ScrollBarImageColor3=theme.green,AutomaticCanvasSize=Enum.AutomaticSize.Y,CanvasSize=UDim2.new()},win)
+round(body,9); make("UIPadding",{PaddingTop=UDim.new(0,12),PaddingBottom=UDim.new(0,14),PaddingLeft=UDim.new(0,14),PaddingRight=UDim.new(0,14)},body)
+make("UIListLayout",{Padding=UDim.new(0,7)},body)
+local status=text(win,"Hazır • Key doğrulaması kapalı",10,theme.muted); status.Position=UDim2.new(0,180,1,-31); status.Size=UDim2.new(1,-195,0,18)
+local pages,nav={},{}
+local function clear()
+ for _,v in ipairs(body:GetChildren()) do if not v:IsA("UIListLayout") and not v:IsA("UIPadding") then v:Destroy() end end
+end
+local function section(s) local l=text(body,s,11,theme.green); l.Size=UDim2.new(1,0,0,23); l.Font=Enum.Font.GothamBold end
+local function add(s,fn) return makeButton(body,s,fn,35) end
+local function toggle(name,initial,fn)
+ local on=initial
+ local b
+ b=makeButton(body,name.."  •  "..(on and "AÇIK" or "KAPALI"),function()
+  on=not on; b.Text=name.."  •  "..(on and "AÇIK" or "KAPALI"); b.TextColor3=on and theme.green or theme.text; fn(on)
+ end,36)
+ b.TextColor3=on and theme.green or theme.text
+end
+local function slider(name,min,max,initial,fn)
+ local wrap=make("Frame",{Size=UDim2.new(1,0,0,58),BackgroundColor3=theme.item,BorderSizePixel=0},body); round(wrap,7)
+ local l=text(wrap,name,12); l.Position=UDim2.fromOffset(10,2); l.Size=UDim2.new(1,-65,0,22)
+ local val=text(wrap,tostring(initial),12,theme.green); val.TextXAlignment=Enum.TextXAlignment.Right; val.Position=UDim2.new(1,-55,0,2); val.Size=UDim2.fromOffset(45,22)
+ local bar=make("Frame",{Position=UDim2.fromOffset(10,36),Size=UDim2.new(1,-20,0,6),BackgroundColor3=Color3.fromRGB(58,65,68),BorderSizePixel=0},wrap); round(bar,4)
+ local fill=make("Frame",{Size=UDim2.new((initial-min)/(max-min),0,1,0),BackgroundColor3=theme.green,BorderSizePixel=0},bar); round(fill,4)
+ local knob=make("TextButton",{Text="",Size=UDim2.fromOffset(14,14),Position=UDim2.new((initial-min)/(max-min),-7,.5,-7),BackgroundColor3=theme.green,BorderSizePixel=0},bar); round(knob,8)
+ local active=false
+ local function update(px)
+  local pct=math.clamp((px-bar.AbsolutePosition.X)/bar.AbsoluteSize.X,0,1); local n=math.floor(min+(max-min)*pct+.5)
+  fill.Size=UDim2.new(pct,0,1,0); knob.Position=UDim2.new(pct,-7,.5,-7); val.Text=tostring(n); fn(n)
+ end
+ knob.MouseButton1Down:Connect(function() active=true end)
+ bar.InputBegan:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then active=true; update(i.Position.X) end end)
+ track(UIS.InputChanged:Connect(function(i) if active and i.UserInputType==Enum.UserInputType.MouseMovement then update(i.Position.X) end end))
+ track(UIS.InputEnded:Connect(function(i) if i.UserInputType==Enum.UserInputType.MouseButton1 then active=false end end))
+end
+local function page(name,build)
+ pages[name]=build
+ local b=makeButton(side,"   "..name,function()
+  clear(); for k,v in pairs(nav) do v.BackgroundColor3=(k==name) and Color3.fromRGB(39,49,39) or theme.item end
+  build(); statusMsg(name.." • Açık")
+ end,34)
+ b.TextXAlignment=Enum.TextXAlignment.Left; nav[name]=b
+end
+
+page("Görevler",function()
+ section("GÖREV BAŞLAT")
+ add("Bread görevi",function() workspace.QuestMakerEvent:FireServer(100); statusMsg("Bread isteği gönderildi") end)
+ add("Gift görevi",function() workspace.QuestMakerEvent:FireServer(99); statusMsg("Gift isteği gönderildi") end)
+ add("Christmas görevi",function() workspace.QuestMakerEvent:FireServer(101); statusMsg("Christmas isteği gönderildi") end)
+ text(body,"Bu görevler QuestMakerEvent RemoteEvent'ine bağlıdır. Sunucu isteği reddederse görev başlamaz.",11,theme.muted).Size=UDim2.new(1,0,0,42)
+end)
+
+page("Oyuncu",function()
+ section("KARAKTER")
+ slider("Yürüme hızı",0,500,16,function(v) local h=getHum(); if h then h.WalkSpeed=v end end)
+ slider("Zıplama gücü",0,500,50,function(v) local h=getHum(); if h then h.UseJumpPower=true; h.JumpPower=v end end)
+ slider("Kamera FOV",50,120,70,function(v) workspace.CurrentCamera.FieldOfView=v end)
+ slider("Yerçekimi",0,500,196,function(v) workspace.Gravity=v end)
+ add("Karakteri sıfırla",function() local h=getHum(); if h then h.Health=0 end end)
+ toggle("Sonsuz zıplama",state.infJump,function(v) state.infJump=v end)
+ toggle("Fare konumuna Q ile ışınlan",state.clickTp,function(v) state.clickTp=v end)
+ toggle("Uçuş (WASD + Space/Ctrl)",false,function(v)
+  state.fly=v
+  local _,ch=getHum(); local root=ch:FindFirstChild("HumanoidRootPart")
+  if not root then return end
+  if v then
+   local bv=Instance.new("BodyVelocity"); bv.Name="MRLukFlyVelocity"; bv.MaxForce=Vector3.new(1e5,1e5,1e5); bv.Velocity=Vector3.zero; bv.Parent=root
+   local bg=Instance.new("BodyGyro"); bg.Name="MRLukFlyGyro"; bg.MaxTorque=Vector3.new(1e5,1e5,1e5); bg.P=1e4; bg.CFrame=root.CFrame; bg.Parent=root
+   task.spawn(function()
+    while state.fly and root.Parent do
+     local cam=workspace.CurrentCamera; local dir=Vector3.zero
+     if UIS:IsKeyDown(Enum.KeyCode.W) then dir+=cam.CFrame.LookVector end
+     if UIS:IsKeyDown(Enum.KeyCode.S) then dir-=cam.CFrame.LookVector end
+     if UIS:IsKeyDown(Enum.KeyCode.A) then dir-=cam.CFrame.RightVector end
+     if UIS:IsKeyDown(Enum.KeyCode.D) then dir+=cam.CFrame.RightVector end
+     if UIS:IsKeyDown(Enum.KeyCode.Space) then dir+=Vector3.yAxis end
+     if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then dir-=Vector3.yAxis end
+     bv.Velocity=dir.Magnitude>0 and dir.Unit*65 or Vector3.zero; bg.CFrame=cam.CFrame
+     task.wait()
+    end
+    if bv then bv:Destroy() end; if bg then bg:Destroy() end
+   end)
+  else
+   local bv=root:FindFirstChild("MRLukFlyVelocity"); local bg=root:FindFirstChild("MRLukFlyGyro")
+   if bv then bv:Destroy() end; if bg then bg:Destroy() end
+  end
+ end)
+ toggle("Noclip",false,function(v)
+  state.noclip=v
+  local _,ch=getHum()
+  for _,o in ipairs(ch:GetDescendants()) do if o:IsA("BasePart") then
+   if v then if o:GetAttribute("MRLukCollide")==nil then o:SetAttribute("MRLukCollide",o.CanCollide) end; o.CanCollide=false
+   else local old=o:GetAttribute("MRLukCollide"); if old~=nil then o.CanCollide=old; o:SetAttribute("MRLukCollide",nil) end end
+  end end
+ end)
+ add("Fake Gold (yalnızca yerel değer)",function()
+  local data=LP:FindFirstChild("Data"); local gold=data and data:FindFirstChild("Gold")
+  if gold and gold:IsA("ValueBase") then gold.Value=57192658151; statusMsg("Yerel Gold değeri değiştirildi; sunucu kaydı değildir")
+  else statusMsg("Data.Gold bulunamadı") end
+ end)
+ toggle("Otomatik altın farmı",state.farm,function(v)
+  state.farm=v
+  if v then task.spawn(function()
+   local stages=workspace:WaitForChild("BoatStages"):WaitForChild("NormalStages")
+   local morph=workspace:WaitForChild("ChangeCharacter"); local gold=workspace:WaitForChild("ClaimRiverResultsGold")
+   while state.farm do
+    local _,ch=getHum(); local root=ch:FindFirstChild("HumanoidRootPart")
+    if root then
+     for i=1,9 do
+      if not state.farm then break end
+      local st=stages:FindFirstChild("CaveStage"..i); local part=st and st:FindFirstChild("DarknessPart")
+      if part then root.CFrame=part.CFrame; task.wait(i==1 and 4 or 2); if state.farm then pcall(function() gold:FireServer() end) end end
+     end
+     if state.farm then pcall(function() morph:FireServer("PenguinCharacter") end); task.wait(1.5) end
+    end
+    task.wait(.5)
+   end
+  end) end
+  statusMsg(v and "Farm başladı" or "Farm durduruldu")
+ end)
+end)
+
+page("Dönüşümler",function()
+ section("MORPH")
+ for _,m in ipairs({"Fox","Penguin","Chicken"}) do add(m,function() workspace.ChangeCharacter:FireServer(m.."Character"); statusMsg(m.." dönüşüm isteği gönderildi") end) end
+end)
+
+page("Işınlanma",function()
+ section("RENK BÖLGELERİ")
+ local zones={{"Mavi","Really blueZone"},{"Siyah","BlackZone"},{"Eflatun","MagentaZone"},{"Sarı","New YellerZone"},{"Yeşil","CamoZone"},{"Beyaz","WhiteZone"},{"Kırmızı","Really redZone"}}
+ for _,z in ipairs(zones) do add(z[1].." bölgesine git",function()
+  local p=workspace:FindFirstChild(z[2]); local _,ch=getHum(); local root=ch:FindFirstChild("HumanoidRootPart")
+  if p and root then root.CFrame=p.CFrame*CFrame.new(0,5,0) else statusMsg("Bölge bulunamadı: "..z[2]) end
+ end) end
+ text(body,"Q ışınlanması için Oyuncu sekmesindeki anahtarı aç.",11,theme.muted).Size=UDim2.new(1,0,0,28)
+end)
+
+page("Boyut",function()
+ section("KARAKTER ÖLÇEĞİ")
+ local function setScale(n)
+  local h=getHum(); local count=0
+  for _,key in ipairs({"BodyHeightScale","BodyWidthScale","BodyDepthScale","HeadScale"}) do
+   local v=h and h:FindFirstChild(key); if v and v:IsA("NumberValue") then v.Value=n; count+=1 end
+  end
+  statusMsg(count>0 and ("Ölçek "..n.."x uygulandı") or "Bu avatar ölçeklendirmeyi desteklemiyor")
+ end
+ for _,n in ipairs({5,4,3,2,1}) do add("Boyut "..n.."x",function() setScale(n) end) end
+ text(body,"Orijinal dosyadaki ölçek temizleme yöntemi yerine Humanoid ölçek değerleri kullanılır; avatar metadata'sı silinmez.",11,theme.muted).Size=UDim2.new(1,0,0,42)
+end)
+
+page("Araçlar",function()
+ section("YEREL ARAÇLAR")
+ add("Deleter aracı ver • yalnızca istemcinde",function()
+  local tool=Instance.new("Tool"); tool.Name="Local Deleter"; tool.RequiresHandle=false; tool.Parent=LP:WaitForChild("Backpack")
+  local mouse=LP:GetMouse(); local box=Instance.new("SelectionBox"); box.Color3=theme.green; box.LineThickness=.04; box.Parent=GUI
+  local conn
+  tool.Equipped:Connect(function() conn=mouse.Move:Connect(function() local t=mouse.Target; box.Adornee=(t and t:IsA("BasePart")) and t or nil end) end)
+  tool.Unequipped:Connect(function() if conn then conn:Disconnect() end; box.Adornee=nil end)
+  tool.Activated:Connect(function() local t=box.Adornee; if t and t:IsDescendantOf(workspace) and not t:IsDescendantOf(getChar()) then t:Destroy(); box.Adornee=nil end end)
+  statusMsg("Yerel Deleter çantaya eklendi")
+ end)
+ add("Telekinesis demo aracı ver",function()
+  local tool=Instance.new("Tool"); tool.Name="Telekinesis Demo"; tool.RequiresHandle=false; tool.Parent=LP:WaitForChild("Backpack")
+  local mouse=LP:GetMouse()
+  tool.Activated:Connect(function()
+   local t=mouse.Target
+   if t and t:IsA("BasePart") and not t.Anchored and not t:IsDescendantOf(getChar()) then statusMsg("Seçilen parça: "..t.Name.." • yalnızca görsel demo")
+   else statusMsg("Serbest bir parça seç") end
+  end)
+  statusMsg("Telekinesis demo çantaya eklendi")
+ end)
+ text(body,"Eski Gravity Gun sunucu fiziğine müdahale edebildiği için güvenli yerel demo olarak değiştirildi.",11,theme.muted).Size=UDim2.new(1,0,0,42)
+end)
+
+page("Özel",function()
+ section("GÖRSEL / YARDIMCI")
+ toggle("Oyuncu ESP (Highlight)",state.esp,function(v)
+  state.esp=v
+  for _,p in ipairs(Players:GetPlayers()) do if p~=LP and p.Character then
+   local h=p.Character:FindFirstChild("MRLukESP")
+   if v and not h then h=Instance.new("Highlight"); h.Name="MRLukESP"; h.FillColor=theme.green; h.OutlineColor=Color3.new(1,1,1); h.FillTransparency=.72; h.Parent=p.Character
+   elseif not v and h then h:Destroy() end
+  end end
+ end)
+ toggle("Anti-AFK",state.antiAfk,function(v) state.antiAfk=v end)
+ add("Su hasar denetleyicisini yerel kaldır",function()
+  local d=LP.Character and LP.Character:FindFirstChild("WaterDetector")
+  if d then d:Destroy(); statusMsg("WaterDetector yerel kaldırıldı") else statusMsg("WaterDetector bulunamadı") end
+ end)
+ toggle("Harita engellerini gizle (yerel)",state.hideMap,function(v)
+  state.hideMap=v
+  local names={PointedRock=true,PixelEnemy1=true,PixelEnemy2=true,PixelEnemy3=true,PixelEnemy4=true,PixelEnemy5=true,PixelEnemy6=true,
+   MaskRock=true,RockExplosive=true,CaveRoofSpike=true,["Toxic Barrel"]=true,Acid=true,Rock=true,Water=true,Mine=true,FireRock=true,
+   PoisonMushroom=true,HoneyRock1=true,HoneyRock2=true,FallRock1=true,FallRock2=true,GrassyRock=true,GrassyRock1=true,GrassyRock2=true,
+   Pipe=true,Pipe1=true,Pipe2=true,Pipe3=true,UFO=true,UFO1=true,UFO2=true,UFO3=true}
+  for _,o in ipairs(workspace:GetDescendants()) do if names[o.Name] and o:IsA("BasePart") then
+   if v then if o:GetAttribute("MRLukOldT")==nil then o:SetAttribute("MRLukOldT",o.Transparency) end; o.Transparency=1
+   else local oldT=o:GetAttribute("MRLukOldT"); if oldT~=nil then o.Transparency=oldT; o:SetAttribute("MRLukOldT",nil) end end
+  end end
+ end)
+ toggle("Görünmez görünüm (yerel)",state.invisible,function(v)
+  state.invisible=v
+  local ch=LP.Character
+  if ch then for _,o in ipairs(ch:GetDescendants()) do if o:IsA("BasePart") and o.Name~="HumanoidRootPart" then o.LocalTransparencyModifier=v and 1 or 0 end end end
+ end)
+ add("Kendini yukarı fırlat",function()
+  local _,ch=getHum(); local r=ch:FindFirstChild("HumanoidRootPart"); if r then r.AssemblyLinearVelocity=Vector3.new(r.AssemblyLinearVelocity.X,100,r.AssemblyLinearVelocity.Z) end
+ end)
+ text(body,"Orijinal Fling başka oyuncuları hedefliyordu; oyuncu fırlatma özelliği eklenmedi. Bu buton yalnızca kendi karakterini hareket ettirir.",11,theme.muted).Size=UDim2.new(1,0,0,48)
+end)
+
+local anim={
+ Astronaut={"891621366","891633237","891667138","891636393","891627522","891609353","891617961"},
+ Bubbly={"910004836","910009958","910034870","910025107","910016857","910001910","910030921","910028158"},
+ Cartoony={"742637544","742638445","742640026","742638842","742637942","742636889","742637151"},
+ Elder={"845397899","845400520","845403856","845386501","845398858","845392038","845396048"},
+ Knight={"657595757","657568135","657552124","657564596","658409194","658360781","657600338"},
+ Levitation={"616006778","616008087","616013216","616010382","616008936","616003713","616005863"},
+ Mage={"707742142","707855907","707897309","707861613","707853694","707826056","707829716"},
+ Ninja={"656117400","656118341","656121766","656118852","656117878","656114359","656115606"},
+ Pirate={"750781874","750782770","750785693","750783738","750782230","750779899","750780242"},
+ Robot={"616088211","616089559","616095330","616091570","616090535","616086039","616087089"},
+ Stylish={"616136790","616138447","616146177","616140816","616139451","616133594","616134815"},
+ SuperHero={"616111295","616113536","616122287","616117076","616115533","616104706","616108001"},
+ Toy={"782841498","782845736","782843345","782842708","782847020","782843869","782846423"},
+ Vampire={"1083445855","1083450166","1083473930","1083462077","1083455352","1083439238","1083443587"},
+ Werewolf={"1083195517","1083214717","1083178339","1083216690","1083218792","1083182000","1083189019"},
+ Zombie={"616158929","616160636","616168032","616163682","616161997","616156119","616157476"},
+ Patrol={"1149612882","1150842221","1151231493","1150967949","1148811837","1148811837","1148863382"},
+ Confident={"1069977950","1069987858","1070017263","1070001516","1069984524","1069946257","1069973677"},
+ Popstar={"1212900985","1150842221","1212980338","1212980348","1212954642","1213044953","1212900995"},
+ Cowboy={"1014390418","1014398616","1014421541","1014401683","1014394726","1014380606","1014384571"},
+ Ghost={"616006778","616008087","616013216","616013216","616008936","616005863","616012453","616011509"},
+ Sneaky={"1132473842","1132477671","1132510133","1132494274","1132489853","1132461372","1132469004"},
+ Princess={"941003647","941013098","941028902","941015281","941008832","940996062","941000007"},
+ None={"0","0","0","0","0","0","0","0"},
+ Anthro={"2510196951","2510197257","2510202577","2510198475","2510197830","2510192778","2510195892"}
+}
+page("Animasyon",function()
+ section("ANİMASYON PAKETLERİ")
+ text(body,"Kaynak dosyadaki normal, özel ve diğer animasyon setleri.",11,theme.muted).Size=UDim2.new(1,0,0,25)
+ for name,ids in pairs(anim) do add(name,function()
+  local ch=LP.Character; local a=ch and ch:FindFirstChild("Animate")
+  if not a then statusMsg("Animate script bulunamadı"); return end
+  local paths={{"idle","Animation1"},{"idle","Animation2"},{"walk","WalkAnim"},{"run","RunAnim"},{"jump","JumpAnim"},{"climb","ClimbAnim"},{"fall","FallAnim"},{"swimidle","SwimIdle"},{"swim","Swim"}}
+  for i,path in ipairs(paths) do local n=a; for _,p in ipairs(path) do n=n and n:FindFirstChild(p) end
+   if n and n:IsA("Animation") and ids[i] then n.AnimationId="rbxassetid://"..ids[i] end
+  end
+  statusMsg(name.." animasyonu uygulandı")
+ end) end
+end)
+
+page("Ayarlar",function()
+ section("GENEL")
+ add("Varsayılan oyuncu ayarları",function()
+  local h=getHum(); if h then h.WalkSpeed=16; h.UseJumpPower=true; h.JumpPower=50 end
+  workspace.Gravity=196.2; workspace.CurrentCamera.FieldOfView=70; statusMsg("Varsayılanlar geri yüklendi")
+ end)
+ add("Arayüzü kapat",function() GUI:Destroy() end)
+ text(body,"MR.LUK • Yeni arayüz • Key kontrolü yok • Harici UI kütüphanesi yok",11,theme.muted).Size=UDim2.new(1,0,0,35)
+end)
+
+track(UIS.InputBegan:Connect(function(i,processed)
+ if processed then return end
+ if state.infJump and i.KeyCode==Enum.KeyCode.Space then
+  local h,ch=getHum(); if h and (h:GetState()==Enum.HumanoidStateType.Jumping or h:GetState()==Enum.HumanoidStateType.Freefall) then
+   local r=ch:FindFirstChild("HumanoidRootPart"); if r then r.AssemblyLinearVelocity=Vector3.new(r.AssemblyLinearVelocity.X,50,r.AssemblyLinearVelocity.Z) end
+  end
+ end
+ if state.clickTp and i.KeyCode==Enum.KeyCode.Q then
+  local mouse=LP:GetMouse(); local _,ch=getHum(); local r=ch:FindFirstChild("HumanoidRootPart")
+  if r and mouse.Hit then r.CFrame=CFrame.new(mouse.Hit.Position+Vector3.new(0,5,0)) end
+ end
+end))
+track(LP.Idled:Connect(function() if state.antiAfk then pcall(function() VirtualUser:CaptureController(); VirtualUser:ClickButton2(Vector2.new()) end) end end))
+track(Players.PlayerAdded:Connect(function(p)
+ if state.esp and p~=LP then p.CharacterAdded:Connect(function(ch)
+  if state.esp then local h=Instance.new("Highlight"); h.Name="MRLukESP"; h.FillColor=theme.green; h.OutlineColor=Color3.new(1,1,1); h.FillTransparency=.72; h.Parent=ch end
+ end) end
+end))
+track(Players.PlayerRemoving:Connect(function(p) if p.Character then local h=p.Character:FindFirstChild("MRLukESP"); if h then h:Destroy() end end end))
+nav["Görevler"].BackgroundColor3=Color3.fromRGB(39,49,39); pages["Görevler"]()
+statusMsg("Hazır • Key doğrulaması tamamen kaldırıldı")
+GUI.Destroying:Connect(function()
+ state.farm=false
+ for _,c in ipairs(cons) do pcall(function() c:Disconnect() end) end
+end)
