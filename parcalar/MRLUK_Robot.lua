@@ -1,4 +1,4 @@
--- MRLUK_Robot surum=16 api=1
+-- MRLUK_Robot surum=17 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. ROBOT YAP: arsadaki bloklardan robot; ben ne yaparsam onu yapar (yuru, zipla, dans)
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
@@ -1562,7 +1562,8 @@ do
                     SR.durB = nil; local kal = SR.ayir(hd, u.an, true); if SR.durB then log("ROBOT | hazirlikta durduruldu") return end
                     local ms = {}; for _, q in ipairs(P.it) do if not kal[q.p.m] then ms[#ms + 1] = q.p.m end end
                     if #ms >= AZ and not GENV.MRLUK_HALT then
-                        local v = GENV.MRLUK_SERVOVAR(); Y.nk = "\nServo: " .. #ms .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < #ms and ", " .. #ms - v .. L(" \u{00E7}o\u{011F}alt\u{0131}l\u{0131}yor", " being copied", " copiando") or "")
+                        local ih = 0; for _, m in ipairs(ms) do if not (SR.serbest and SR.serbest(m)) then ih = ih + 1 end end   -- zaten serbest olana servo gitmez
+                        local v = GENV.MRLUK_SERVOVAR(); Y.nk = "\nServo: " .. ih .. L(" gerekir, sende ", " needed, you have ", " hacen falta, tienes ") .. v .. (v < ih and ", " .. ih - v .. L(" \u{00E7}o\u{011F}alt\u{0131}l\u{0131}yor", " being copied", " copiando") or "")
                         SR.eksik = nil; Y.R = P; Y.tk = true; JZ = nil; Y.jad = nil; Y.orb = nil; Y.gez = nil
                         u.bitti = function(S2) if not S2.fixing then Y.ucdu = os.clock() end end; Y.ucdu = nil
                         task.spawn(function()

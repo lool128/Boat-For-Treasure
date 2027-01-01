@@ -1,4 +1,4 @@
--- MRLUK_Surus surum=16 api=1
+-- MRLUK_Surus surum=17 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
@@ -7,6 +7,15 @@ local X = A.X
 local D, L, UIS, V0, Y1, alive, anch, begin, box, clk, coll, delCars, draw, finish, groups, guard, hand, hrpOf, inPlot, modelOf, own, park, pick, putCars, repair, setSel = X.D, X.L, X.UIS, X.V0, X.Y1, X.alive, X.anch, X.begin, X.box, X.clk, X.coll, X.delCars, X.draw, X.finish, X.groups, X.guard, X.hand, X.hrpOf, X.inPlot, X.modelOf, X.own, X.park, X.pick, X.putCars, X.repair, X.setSel
 do
     local run, wings
+    -- SERBEST BLOK (Mech Builder gibi): blok zaten sabit degilse ve kontrolu bendeyse servo takilmaz
+    local function bosta(pp) local r = pp.AssemblyRootPart or pp; return not pp.Anchored and not r.Anchored and own(pp) == true end
+    D.serbest = function(m) local pp = m and m.Parent and m:FindFirstChild("PPart"); return pp ~= nil and bosta(pp) end
+    local groups0 = groups
+    groups = function(S)
+        local r = groups0(S)
+        if S.ser then for _, g in ipairs(r) do if not g.car and not g.map and g.P[1] and S.ser[g.P[1].m] then g.car = true; g.ser = true end end end
+        return r
+    end
     local function under() local r = infBlocks(); local m = r and mouse.Target and modelOf(mouse.Target, r); if m and m:FindFirstChild("PPart") then return m end end
     -- degen butun bloklar (kutu temasi + oyunun kendi baglari)
     local function cluster(m0)
@@ -170,12 +179,43 @@ do
         local u, seen = {}, {}
         for q, rel in pairs(S.rel) do if q.Parent then
             local r = q.AssemblyRootPart or q
-            if not seen[r] then seen[r] = true; local rr = S.rel[r]; u[#u + 1] = rr and {r, rr, S.wg and S.wg[r]} or {q, rel, S.wg and S.wg[q]} end
+            local e = seen[r]; if not e then local rr = S.rel[r]; e = rr and {r, rr, S.wg and S.wg[r]} or {q, rel, S.wg and S.wg[q]}; seen[r] = e; u[#u + 1] = e elseif not e.l and q ~= e[1] then e.l = q end   -- l: ayni govdeye bagli baska parca
         end end
         if S.free and D.S == S and not S.fixing and not S.stuck then for _, e in ipairs(u) do if e[1].Anchored then
             S.stuck = true; log("YAPIYI SUR | surulen yapi sabit bir bloga yapisti: " .. tostring(e[1].Parent)); notify(L("Yap\u{0131} ba\u{015F}ka blo\u{011F}a yap\u{0131}\u{015F}t\u{0131}. DUR'a bas, sonra DEVAM", "Build stuck to another block. Press STOP, then RESUME", "Pegada a otro bloque. Pulsa PARAR y luego SEGUIR")) break
         end end end
         S.u = u; S.tu = os.clock()
+    end
+    -- TOPLU HAREKET (Mech Builder gibi): butun parcalar tek cagriyla. Olmazsa eskisi gibi tek tek
+    local function topluDene(S, e)   -- bir kez, gercek blokta: bagli parcalar da birlikte geliyor mu
+        local q = e[1]; local a = q.CFrame; local r, g = a:ToObjectSpace(e.l.CFrame), a + Y1
+        local ok = pcall(function() WS:BulkMoveTo({q}, {g}, Enum.BulkMoveMode.FireCFrameChanged) end)
+        local b = q.CFrame
+        S.bl = ok and (b.Position - g.Position).Magnitude < 0.01 and (b:ToObjectSpace(e.l.CFrame).Position - r.Position).Magnitude < 0.01
+        q.CFrame = a
+        log("TOPLU HAREKET | bagli parcalar birlikte geliyor: " .. (S.bl and "EVET, toplu" or "HAYIR, tek tek"))
+    end
+    local function yaz(S, T)
+        local ps, cs, n = S.bp or {}, S.bc or {}, 0; S.bp = ps; S.bc = cs
+        for _, e in ipairs(S.u) do pcall(function()
+            local q = e[1]; if not q.Parent then return end
+            q.AssemblyLinearVelocity = V0; q.AssemblyAngularVelocity = V0
+            local h = T * (e[3] and S.fl and S.fl[e[3]] and S.fl[e[3]].M * e[2] or e[2]); if S.uc then h = S.uc.f(q, h) end
+            if e.l and S.bl == nil and S.free and not q.Anchored then topluDene(S, e) end
+            if (S.bh or 0) > 60 or S.bl == false or e.l and not S.bl then q.CFrame = h else n = n + 1; ps[n] = q; cs[n] = h end
+        end) end
+        for i = #ps, n + 1, -1 do ps[i] = nil; cs[i] = nil end
+        if n == 0 then return end
+        if pcall(function() WS:BulkMoveTo(ps, cs, Enum.BulkMoveMode.FireCFrameChanged) end) then S.bh = 0
+        else S.bh = (S.bh or 0) + 1; for i = 1, n do pcall(function() ps[i].CFrame = cs[i] end) end; if S.bh == 61 then log("TOPLU HAREKET | bu executor'da olmuyor, tek tek") end end
+    end
+    -- KONTROL MESAFESI: en uzak parca + 500 (sinirsiz olunca baskalarinin yapilarini da bu bilgisayar hesaplar)
+    local function mesafe(S)
+        local r = hrpOf(); if not r or S.chk or not S.gs then return end
+        S.mk = (S.mk or -1) + 1
+        if S.mk % 30 == 0 then local m = 0; for _, e in ipairs(S.u) do if e[1].Parent then m = math.max(m, (e[1].Position - r.Position).Magnitude) end end; S.mu = m end
+        local m = math.max(1000, S.mu + 500, (S.pos - r.Position).Magnitude + S.sz.Magnitude + 500)
+        pcall(function() sethiddenproperty(LP, "SimulationRadius", m) end)
     end
     local function step(S, dt)
         dt = math.min(dt or 0.016, 0.1)
@@ -247,11 +287,12 @@ do
         if S.uc then D.ucAdim(S, dt) end
         if not S.u or now - S.tu > (now - S.t0 < 3 and 0.1 or 1) then units(S) end
         if S.fz then pcall(GENV.MRLUK_FIZ.pre, S.fz) end   -- izleyici: biz yazmadan once ne olmus
-        for _, e in ipairs(S.u) do pcall(function() e[1].AssemblyLinearVelocity = V0; e[1].AssemblyAngularVelocity = V0; local h = T * (e[3] and S.fl and S.fl[e[3]] and S.fl[e[3]].M * e[2] or e[2]); e[1].CFrame = S.uc and S.uc.f(e[1], h) or h end) end
+        mesafe(S); yaz(S, T)
         if S.fz then pcall(GENV.MRLUK_FIZ.post, S.fz) end
     end
     local function drop(S)
         if S.hold then pcall(function() S.hold:Disconnect() end); S.hold = nil end
+        if S.mk then pcall(function() sethiddenproperty(LP, "SimulationRadius", 1e6) end) end   -- placer'in kendi degeri
         for _, q in ipairs(S.touch) do pcall(function() q.CanTouch = true end) end
         S.touch = {}
     end
@@ -337,6 +378,12 @@ do
             if not more then break end
         end
         models = {}; for i, p in ipairs(S.P) do models[i] = p.m end
+        S.ser = {}; local ih, sr = 0, 0   -- ih: servo isteyen parca sayisi
+        for _, g in ipairs(gs) do
+            if not g.map and g.P[1] and bosta(g.P[1].pp) then g.car = true; g.ser = true; sr = sr + 1; for _, p in ipairs(g.P) do S.ser[p.m] = true end
+            else ih = ih + 1 end
+        end
+        if sr > 0 then log(string.format("YAPIYI SUR | zaten serbest %d parca: servo takilmiyor, servo isteyen %d", sr, ih)) end
         for _, q in ipairs(A.queue) do if q.existing and S.byM[q.existing] then return nil, L("Bu yap\u{0131}n\u{0131}n kuyrukta i\u{015F}i var, bitsin", "This build has queued jobs, wait", "Esta obra tiene trabajos en cola, espera") end end
         guard(S, true)
         local bcf, bsz = groupAABB(models)
@@ -353,24 +400,24 @@ do
         local function few(n) return L(string.format("Yap\u{0131} %d ayr\u{0131} par\u{00E7}a, bo\u{015F} ta\u{015F}\u{0131}y\u{0131}c\u{0131} %d", n, #pool), string.format("%d separate pieces, %d free carriers", n, #pool), string.format("%d piezas, %d portadores", n, #pool)) end
         local kop = {}   -- INF v2 ile cogaltilan servolar (arsa disinda bekler)
         D.eksik = nil
-        if #gs > #pool then
-            pcall(function() kop = D.servoInf(c, #gs - #pool) end)
+        if ih > #pool then
+            pcall(function() kop = D.servoInf(c, ih - #pool) end)
             local ns = 0; for _, e in ipairs(pool) do if e.name == "Servo" then ns = ns + 1 end end
             if #kop > 0 and ns > 0 and GENV.MRLUK_Avail("Servo") < ns then pcall(GENV.MRLUK_InvEnsure, {Servo = ns}) end   -- eldekiler tekrar kullanilabilsin
             for _, m in ipairs(kop) do pool[#pool + 1] = {name = "Servo", own = 1, free = 1, size = 4, kopya = m} end
         end
-        if #gs > #pool then
-            D.eksik = #gs
+        if ih > #pool then
+            D.eksik = ih
             if #kop > 0 then pcall(function() ensure("DeleteTool"); GENV.MRLUK_V2.delete(c, kop) end) end
-            return nil, few(#gs)
+            return nil, few(ih)
         end
         local lift = false
-        for _, g in ipairs(gs) do if g.map or not host(S, g) then lift = true end end
+        for _, g in ipairs(gs) do if g.map or not g.ser and not host(S, g) then lift = true end end
         for _, p in ipairs(S.P) do local te = trackedBy[p.m]; if te then te.paused = true end end
         local function free() for _, p in ipairs(S.P) do local te = trackedBy[p.m]; if te then te.paused = false end end end
         local why
         if lift then   -- arsa disindaki yapi: once Trowel ile arsaya
-            local LL = S.P; if D.siki then LL = {}; for _, g in ipairs(gs) do if g.map or not host(S, g) then for _, p in ipairs(g.P) do LL[#LL + 1] = p end end end end
+            local LL = S.P; if D.siki then LL = {}; for _, g in ipairs(gs) do if g.map or not g.ser and not host(S, g) then for _, p in ipairs(g.P) do LL[#LL + 1] = p end end end end
             local mn, mx = Vector3.new(1e9, 1e9, 1e9), Vector3.new(-1e9, -1e9, -1e9)
             for _, p in ipairs(LL) do
                 local l = c.zone.CFrame:PointToObjectSpace(p.cf.Position)
@@ -474,7 +521,7 @@ do
         if D.den > 1 and not D.halt then   -- GOVDEYE AYRI SERVOLAR: blok bolumlere ayrilir, her bolume bir tane
             local need = {}
             for _, g in ipairs(groups(S)) do
-                local n = (g.car and #g.P >= 6) and math.min(kacServo(g), #g.P) - #g.cars or 0
+                local n = (g.car and not g.ser and #g.P >= 6) and math.min(kacServo(g), #g.P) - #g.cars or 0
                 if n > 0 then for _, b in ipairs(bol(g.P, n)) do
                     g.yer = b
                     local e = pool[used + #need + 1]
