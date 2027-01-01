@@ -11283,4 +11283,235 @@ end]], tostring(game.GameId)))
 end)()
 if GENV.SPRB_LANG ~= "tr" then pcall(GENV.SPRB_LHOOK) end
 log("Placer v7b hazir (v7 + TASIMA 60 (tur hep dolu, ic ice bloklar ayri tura, her turda arac birak-al) + IC ICE BLOK DUZELTME (servo carpismasi kapali, ayri grup) + TIK NEDENI + GENIS BEKLEME (300 stud) + SADECE SERVO TASIR + SERVO YAPISMA KONTROLU + ORTADA 2 SERVO (buyuk blok, tuzak) + OTURMAYAN TEK TEK + ONCE BAGLA SONRA AT + EKSIK PORTAL DUZELTME + FIZIK IZLEYICI (SPRB_fizik.txt) + GOVDEYE 4 SERVO + SERVO CARPISMASI KAPALI + GITHUB PARCALARI (surus, labirent ve butun hareketler, yapi listesi) + CANAVARLAR + 41 TUZAK TURU + DENGELI DAGILIM + DONUS ODASI (portallar) + ONCEDEN SERVO + HER SEFER YENI LABIRENT (8 bulmaca, kure, el, odul) + TUZAKLAR TEK SEFERDE YERINE + AYARLAR SEKMESI KALKTI + HAREKET DUZELTME (sirayla tek istek, parca basina 2 tasiyici, bekci, anchor kontrolu) + 2 KATLI LABIRENT + 12 TUZAK + PORTAL + KOLTUK + HAREKETLI HARITALAR (yaklasinca) + DEVASA LABIRENT PARKUR + 14 YENI YAPI + KUCUK SURUS PENCERESI + YATIRMA (R T) + CIRPAN KANAT + LABIRENT PIST EJDERHA + DUR DEVAM + TASIYICI YERI SECIMI (olmazsa baska blok) + YAZILI YON TUSLARI + SAGDAKI DUGMELER KALKTI + SURUS TEK SEKMEDE + MAP / SURUS SEKMELERI + SURUS PENCERESI + BENI TAKIP ET + PANEL HER YERDEN TASINIR + HAZIR YAPI PAKETI (surus / arsa disi, internetten liste) + SURERKEN PLACER VE DIGER ALETLER CALISIR + DIL ANINDA DEGISIR + ALINAMAYAN ESYAYI SIL + YAPIYI SUR (kendi yapin, WASD, dur devam) + DAMLALIK + GERI AL + 1 TASIYICIYA 48 BLOK + SURME TESTI (12 parca 1 tasiyici, WASD, otomatik karsilastirma) + ESYA TESTI DUZELTME (geri cekme once, karsilastirma blogu) + ESKI LOG SAKLANIR + SPRB_BAGLA ALETI (placer bagla tuslari kalkti, yon, kutu secme) + ESYA TASIMA TESTI + BLOK IZLE + HESAPLAMA DUZELTME (once arac sonra INF, istek basina 8, tek tur) + SABITLEME DUZELTME (cevapsiz istege ikinci istek yok) + AYNI BLOK tek is + TROWEL ALMAZSA YENISI + TEK GIRIS EKRANI + BAGLA TIKI (solda) + TEST YAPISI (410 blok, sabit) + HIZ PAKETI (hizli arac alma, arsa ici toplu tasima, sahneye ayni anda, arsa disinda yerinde boyut denemesi yok, seyrek log yazma) + SUNUCU ISARETI olcumu + TASI: coklu dondur/klon + bagla modu kendisi kapanir + KOYUNCA BAGLA kutusu + SERVO BASINA COK BLOK (gruplar) + takilinca kendisi devam + kaybolan blok yeniden + baglama tekrari + ONCE SERVO, yetmezse Motor/teker + TASIYICILAR HERKESTE GORUNMEZ (saydamlik 100) + teker carpismasi acik + TAKILMA izleme/bekleme + SERVO BASINA BLOK TESTI (silmez) + arsa disi Trowel denemesi yok + SET SET TEST (DEVAM ET) + KARISIK TASIYICI (Motor+Servo+teker) + BUTUN ESYALAR testi (konumlar, ic ice, devam eder) + SABITLEME tekrari + TASIYICI TESTI (piston/teker/hinge) + YERINDE BOYUT + eski parca en son silinir + INF tek sefer + yan yatirma iki adim + tur 500/900/elle + SERVOSUZ tasima (arsa ici dogrudan, disi Trowel, olmazsa Servo) + YENI COGALTMA (elde kac varsa hepsi, envanter 0 olunca birak-al) + YAN YATIRMA + G/Y/D kutulari + INF blokta hep acik + HAZIR AYARLAR sekmesi (Guvenli/Dengeli/Hizli/Cok hizli/Ozel, olculen hiz) + KALAN SURE + HIZ TESTI + INF v2 dizili toplu tasima + BAGLI LISTE + BAGLA MODU (tek tik esya, cift tik butun tur, baglanacaklar kutusu, koyma kapali) + INF v2 EN BASTA (cogalt + hedefe tasi) + envanter bekleme 150 sn + OTOMATIK BAGLAMA (kontrol sec, turler, 250lik / TEK istek, oto-bagla) + BUYUTUCU ile ESYA COGALTMA (dip dibe kopya) + ESYA: gercek model onizleme + temas kilidi (dip dibe, ic ice degil) + CIHAZ sorusu (Mobil/PC) + MOBIL mod (nisangah, KOY/DONDUR/COKLU/KUTU SEC/TEMIZLE/DURDUR/PANEL) + AYARLAR: otomatik INF v1/v2/KAPALI + 1lik esya modu (aciklamali) + COKLU KOYMA hep surer (tur eldeki kadar, dusenler sonraki tura, sahne 120x120 kucukte bosluk 3) + KUTU eksen basina 500 (parca parca kuyruk, 10000 ustu onay) + dil sonrasi GEREKENLER ekrani (3 dil) + KUTU GxYxD + dil tek sefer (BYS ile ortak) + ESYA GRUPLARI oyundan (kose isareti: yildiz/bayrak) + sahne merkez 80x80 + yukari kat + carpisma TASIMADAN ONCE kapanir + eslesmeyen Servo teshisi + ENVANTER TAZELE kurali (kullanilabilir<gereken: arac birak-al) + 1lik esya tek-tek + ESYA gorunumu ANA sayfada (Bloklar/Etkilesimli/Sus ve Diger/Favoriler) + sahne araligi max(blok,Servo)+10 + Servo genis eslesme + toplu tek Servo tekrari + TUR TEMIZLIGI (artik Servo) + olcek tutmazsa beklemeden tek-tek + YAPI CARPISMASI sunucuda kapali, bitince acilir + ESYALAR oyundaki gibi (sahip olunan, ikon, 3D) + ARSA takim rengiyle (isinlaninca kaymaz) + DURDUR dugmesi + kapanista artik temizligi + isinlan gorunmez zemin + olumde bekle/kaldigi yerden + envanter AZALINCA arac birak-al + blok gelmezse kuyruk durur + ESYALAR sayfasi (kategoriler) + DUZELTME: Queue bekleme blok sayisina gore (son 20 blok sahneye donuyordu) + sahne blok boyuna gore 4 stud aralik/kat + olcek hep birlikte beklenir, INF sadece gerekirse + istek 4 sn kurali + Servo gelmezse kuyruk durur + turlar arasi arac birak-al + bitince araclar cantaya + SIRA kilidi + MANUEL OZET tek satir + yapi ONIZLE/ISINLAN/ilerleme/bitti + serbest blok sabitle + TOPLU 400 + SIRA 400/1k/3k (tek cerceve onizleme + ustunde adet, once tek seferde INF v1) + otobuild koyma (40 istek havada, olcek paralel, boya 2000lik) + IZLEYICI dinlemesiz (KAYDET tek tarama) + TOPLU 20/50/100/200/300 (izgara sahne, Anchored+Queue 50lik paket, Servo siniri, PPart bekleme) + IZLEYICI v3 anlik kayit .json+.Build (surekli izleme sadece KAYIT acikken) + .Build yukleme + HIZLI eksik + TOPLU TUR (20li: tek Anchored + tek QueueBlocksRequest, dusenler tek tek) + YAPI IZLEYICI birlesik v2 (tur, weld, sira) + KAYITLI YAPI birebir kur (ayni konum+renk) + EKSIK kontrol + BOYAMA duzeltildi {{blok,renk}} + TASI/BOYUT + tusu olcek satirini ac/kapa (oyun gibi) + HAZIR YAPILAR sekmesi + ANA PANEL SAYACI (INF cubugu, parca i/n, kuyruk) + COKLU SECME tutamac gorunur + CANLI KUTU SECME + tutamac yon duzeltme + parca grubu tek blok gibi tasi/buyut + olcek reddedilince dogru anda ZORLA INF (klon ON-INF kaldirildi, cift INF yok) + INF partili gonderim (sayac donmaz) + INF sirasinda is zaman asimi durur (INF v2 gibi) + respawn sonrasi envanter okuma duzeltildi + PARCA MAX X/Z=250 (Z ekseni 252 ustunu reddediyordu) + GRUP BOYUT INF bastan tek seferde (parca x slot, eski parcalar silinmeden ONCE) + INF sonrasi blok gelmezse seed temizle+tekrar dene + scaleTo isRegularBlock hatasi giderildi + olunce araclar geri gelir) | senin surum + v6h (GUI gizleme iptal) | v6g (v5s + OTOMATIK INF: boyut/klon/yerlestirmede envanter yetmezse blok uretir) | v5s (v5r + INF v1/v2 paneli, otobuild ile birebir, her blok ve her esya icin) | v5r (v5q + oyun benzeri Tasi/Boyut paneli, modlu tutamaclar, birakinca otomatik uygulama, Klonla) | v5q (v5p + Trowel gibi ok/halka/boyut tutamaclari, BOYUT sonrasi yanlis kirmizi isaret duzeltildi) | v5p (v5o + SPRB_Tasi + SPRB_Boyut araclari + CC YONTEM) | v5o (v5n + ONIZLEME stil/saydamlik + TIKLA MODU) | v5n (v5m + SERVO GIZLI + donen blok kirmizi isaret ve asama dokumu) | v5m (v5l + SIRA x20/x40/x100 + hazir ayar 10 EN IYI 0.8sn) | v5l (v5k + konulan blok takibi: elle Anchored acilinca donus kontrolu, SPRB_placer_bloklar.txt)")
-notify(GENV.SPRB_T("n_ready"))
+notify(GENV.SPRB_T("n_ready"))-- ===== KONTROL SEKMESI (EK, bağımsız): servo() tabanlı hedef kilitleme - arsaya giren herkes / seçili / ben =====
+;(function()
+    local Players = game:GetService("Players")
+    local LP = Players.LocalPlayer
+    local L = GENV.SPRB_L
+
+    local function servo(x, t, i)
+        local p = Players.LocalPlayer
+        local h = (t.Character or t.CharacterAdded:Wait()):WaitForChild("HumanoidRootPart")
+        local R = game:GetService("RunService")
+        local a = os.clock()
+        local s, e, d, c
+        local z = function()
+            local q = workspace:FindFirstChild(({Black="BlackZone", ["Really blue"]="Really blueZone", Camo="CamoZone", ["Really red"]="Really redZone", White="WhiteZone", ["New Yeller"]="New YellerZone", Magenta="MagentaZone"})[p.Team and p.Team.TeamColor.Name])
+            if not q then return end
+            local v = q.CFrame:PointToObjectSpace(h.Position)
+            return math.abs(v.X) <= q.Size.X/2-2 and math.abs(v.Z) <= q.Size.Z/2-2 and workspace:Raycast(h.Position, Vector3.yAxis*2e4)
+                or math.abs(v.X) <= q.Size.X/2-2 and math.abs(v.Z) <= q.Size.Z/2-2 and workspace:Raycast(h.Position, -Vector3.yAxis*2e4)
+        end
+        repeat task.wait() until os.clock()-a >= i or (p.Character and (p.Character:FindFirstChild("BuildingTool") or p.Backpack:FindFirstChild("BuildingTool"))) and z()
+        if os.clock()-a >= i then return end
+        local u = p.Character:FindFirstChild("BuildingTool") or p.Backpack:FindFirstChild("BuildingTool")
+        u:WaitForChild("RF"):InvokeServer("Servo", p.Data.Servo.Value, h, CFrame.new(2, x*(h.Size.Y/2+1), -1)*CFrame.Angles(math.rad(x*90),0,0), true)
+        local f = workspace.Blocks:WaitForChild(p.Name)
+        local v = function(m)
+            for _, q in ipairs(m:GetDescendants()) do
+                if q:IsA("BasePart") and table.find(q:GetConnectedParts(true), h) then return true end
+            end
+        end
+        local w = function(m)
+            if not s and m.Name == "Servo" and m:IsA("Model") then
+                if v(m) then s = m
+                else
+                    d = m.DescendantAdded:Connect(function(q)
+                        if not s and q:IsA("BasePart") and table.find(q:GetConnectedParts(true), h) then s = m; d:Disconnect() end
+                    end)
+                end
+            end
+        end
+        for _, m in ipairs(f:GetChildren()) do w(m) end
+        e = f.ChildAdded:Connect(w)
+        c = R.Heartbeat:Connect(function()
+            if s or not h.Parent or os.clock()-a >= i then
+                c:Disconnect(); e:Disconnect(); if d then d:Disconnect() end
+            end
+        end)
+        repeat task.wait() until s or os.clock()-a >= i
+        if c.Connected then c:Disconnect() end
+        if e.Connected then e:Disconnect() end
+        if d then d:Disconnect() end
+        return s
+    end
+    GENV.SPRB_KNT_SERVO = servo
+
+    -- ===== panel =====
+    local gui2 = Instance.new("ScreenGui"); gui2.Name = "SPRB_KontrolGui"; gui2.ResetOnSpawn = false; gui2.IgnoreGuiInset = true; gui2.DisplayOrder = 1000002
+    local okP = false
+    pcall(function() if gethui then gui2.Parent = gethui(); okP = gui2.Parent ~= nil end end)
+    if not okP then pcall(function() gui2.Parent = game:GetService("CoreGui"); okP = gui2.Parent ~= nil end) end
+    if not okP then pcall(function() gui2.Parent = LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui", 5) end) end
+
+    local frame2 = Instance.new("Frame", gui2)
+    frame2.Size = UDim2.new(0, 260, 0, 300); frame2.Position = UDim2.new(0, 340, 0, 320)
+    frame2.BackgroundColor3 = Color3.fromRGB(18,18,22); frame2.BackgroundTransparency = 0.08; frame2.Active = true
+    frame2.Visible = false
+    Instance.new("UICorner", frame2).CornerRadius = UDim.new(0, 10)
+
+    local ttl2 = Instance.new("TextLabel", frame2)
+    ttl2.Size = UDim2.new(1,-16,0,24); ttl2.Position = UDim2.new(0,8,0,6); ttl2.BackgroundTransparency = 1
+    ttl2.Font = Enum.Font.GothamBold; ttl2.TextSize = 16; ttl2.TextColor3 = Color3.new(1,1,1)
+    ttl2.Text = L("KONTROL", "CONTROL", "CONTROL")
+
+    local closeB = Instance.new("TextButton", frame2)
+    closeB.Size = UDim2.new(0,24,0,24); closeB.Position = UDim2.new(1,-28,0,4)
+    closeB.BackgroundColor3 = Color3.fromRGB(110,40,40); closeB.TextColor3 = Color3.new(1,1,1); closeB.Font = Enum.Font.GothamBold; closeB.Text = "X"
+    Instance.new("UICorner", closeB).CornerRadius = UDim.new(0,4)
+    closeB.MouseButton1Click:Connect(function() frame2.Visible = false end)
+
+    local mode = "all" -- "all" | "self" | "selected"
+    local running = false
+
+    local modeRow = Instance.new("Frame", frame2)
+    modeRow.BackgroundTransparency = 1; modeRow.Size = UDim2.new(1,-16,0,30); modeRow.Position = UDim2.new(0,8,0,36)
+    local function mkBtn(x, w, txt)
+        local b = Instance.new("TextButton", modeRow)
+        b.Size = UDim2.new(0, w, 1, 0); b.Position = UDim2.new(0, x, 0, 0)
+        b.Font = Enum.Font.GothamBold; b.TextSize = 12; b.TextColor3 = Color3.new(1,1,1); b.Text = txt
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0,6)
+        return b
+    end
+    local bAll = mkBtn(0, 80, L("HERKES","ALL","TODOS"))
+    local bSelf = mkBtn(84, 60, L("BEN","SELF","YO"))
+    local bSel = mkBtn(148, 80, L("SEÇİLİ","SELECT","ELEGIR"))
+
+    local listFrame = Instance.new("ScrollingFrame", frame2)
+    listFrame.Position = UDim2.new(0,8,0,72); listFrame.Size = UDim2.new(1,-16,0,140)
+    listFrame.BackgroundColor3 = Color3.fromRGB(18,20,26); listFrame.BorderSizePixel = 0
+    listFrame.ScrollBarThickness = 4; listFrame.Visible = false
+    Instance.new("UICorner", listFrame).CornerRadius = UDim.new(0,8)
+    local listLay = Instance.new("UIListLayout", listFrame); listLay.Padding = UDim.new(0,4)
+    local listPad = Instance.new("UIPadding", listFrame); listPad.PaddingTop = UDim.new(0,4); listPad.PaddingLeft = UDim.new(0,4); listPad.PaddingRight = UDim.new(0,4); listPad.PaddingBottom = UDim.new(0,4)
+
+    local selectedPlayers = {}
+    local function refreshList()
+        for _, ch in ipairs(listFrame:GetChildren()) do if ch:IsA("TextButton") then ch:Destroy() end end
+        local n = 0
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= LP then
+                n = n + 1
+                local sel = selectedPlayers[pl] == true
+                local nm = (pl.DisplayName ~= pl.Name) and (pl.DisplayName .. " (@" .. pl.Name .. ")") or pl.Name
+                local b = Instance.new("TextButton", listFrame)
+                b.Size = UDim2.new(1,0,0,24)
+                b.BackgroundColor3 = sel and Color3.fromRGB(59,130,246) or Color3.fromRGB(46,50,64)
+                b.TextColor3 = Color3.new(1,1,1); b.Font = Enum.Font.GothamBold; b.TextSize = 12
+                b.TextXAlignment = Enum.TextXAlignment.Left; b.Text = (sel and "✓ " or "") .. nm
+                Instance.new("UICorner", b).CornerRadius = UDim.new(0,6)
+                local pad = Instance.new("UIPadding", b); pad.PaddingLeft = UDim.new(0,8)
+                b.MouseButton1Click:Connect(function()
+                    if selectedPlayers[pl] then selectedPlayers[pl] = nil else selectedPlayers[pl] = true end
+                    refreshList()
+                end)
+            end
+        end
+        listFrame.CanvasSize = UDim2.new(0,0,0, n*28+8)
+    end
+
+    local statusL = Instance.new("TextLabel", frame2)
+    statusL.Position = UDim2.new(0,8,0,220); statusL.Size = UDim2.new(1,-16,0,40)
+    statusL.BackgroundTransparency = 1; statusL.Font = Enum.Font.Code; statusL.TextSize = 11
+    statusL.TextColor3 = Color3.fromRGB(160,200,255); statusL.TextWrapped = true; statusL.TextXAlignment = Enum.TextXAlignment.Left
+
+    local goB = Instance.new("TextButton", frame2)
+    goB.Position = UDim2.new(0,8,0,262); goB.Size = UDim2.new(1,-16,0,32)
+    goB.Font = Enum.Font.GothamBold; goB.TextSize = 14; goB.TextColor3 = Color3.new(1,1,1)
+    Instance.new("UICorner", goB).CornerRadius = UDim.new(0,8)
+
+    local function ciz()
+        bAll.BackgroundColor3 = mode == "all" and Color3.fromRGB(59,130,246) or Color3.fromRGB(46,50,64)
+        bSelf.BackgroundColor3 = mode == "self" and Color3.fromRGB(59,130,246) or Color3.fromRGB(46,50,64)
+        bSel.BackgroundColor3 = mode == "selected" and Color3.fromRGB(59,130,246) or Color3.fromRGB(46,50,64)
+        listFrame.Visible = mode == "selected"
+        if mode == "selected" then refreshList() end
+        goB.Text = running and L("ÇALIŞIYOR...", "RUNNING...", "EJECUTANDO...") or L("BAŞLAT (x=1, 30sn)", "START (x=1, 30s)", "INICIAR (x=1, 30s)")
+        goB.BackgroundColor3 = running and Color3.fromRGB(176,52,58) or Color3.fromRGB(36,150,82)
+    end
+    bAll.MouseButton1Click:Connect(function() mode = "all"; ciz() end)
+    bSelf.MouseButton1Click:Connect(function() mode = "self"; ciz() end)
+    bSel.MouseButton1Click:Connect(function() mode = "selected"; ciz() end)
+
+    local function targets()
+        if mode == "self" then return {LP} end
+        if mode == "selected" then
+            local t = {}
+            for pl in pairs(selectedPlayers) do if pl and pl.Parent then t[#t+1] = pl end end
+            return t
+        end
+        -- "all": herkes denenir; servo() içindeki z() kontrolü zaten SADECE senin arsana girenleri kilitler
+        local t = {}
+        for _, pl in ipairs(Players:GetPlayers()) do if pl ~= LP then t[#t+1] = pl end end
+        return t
+    end
+
+    goB.MouseButton1Click:Connect(function()
+        if running then return end
+        local list = targets()
+        if #list == 0 then statusL.Text = L("Hedef yok", "No targets", "Sin objetivos"); return end
+        running = true; ciz()
+        statusL.Text = L("Alet ele alınıyor...", "Equipping tool...", "Equipando herramienta...")
+        task.spawn(function()
+            -- ÖNCE BuildingTool'u (ve diğer araçları) karaktere al: servo() bunu equip edilmiş bekliyor
+            pcall(function()
+                if GENV.SPRB_TOOLUP then GENV.SPRB_TOOLUP() end
+            end)
+            task.wait(0.2)
+            local hasBT = false
+            pcall(function()
+                hasBT = (LP.Character and LP.Character:FindFirstChild("BuildingTool")) ~= nil
+            end)
+            if not hasBT then
+                statusL.Text = L("BuildingTool bulunamadı / ele alınamadı", "BuildingTool not found / could not equip", "No se encontró / no se pudo equipar BuildingTool")
+                running = false; ciz()
+                return
+            end
+
+            statusL.Text = string.format(L("%d hedef deneniyor...", "trying %d targets...", "probando %d objetivos..."), #list)
+            local ok, done = 0, 0
+            for _, pl in ipairs(list) do
+                task.spawn(function()
+                    local good, res = pcall(GENV.SPRB_KNT_SERVO, 1, pl, 30)
+                    done = done + 1
+                    if good and res then ok = ok + 1 end
+                    statusL.Text = string.format(L("%d/%d bitti, %d başarılı", "%d/%d done, %d ok", "%d/%d listo, %d ok"), done, #list, ok)
+                end)
+            end
+            local t0 = os.clock()
+            while done < #list and os.clock() - t0 < 35 do task.wait(0.2) end
+            running = false; ciz()
+            statusL.Text = string.format(L("Bitti: %d/%d başarılı", "Done: %d/%d ok", "Listo: %d/%d ok"), ok, #list)
+        end)
+    end)
+    ciz()
+
+    -- yuvarlak açma düğmesi (diğer panellerle aynı sürüklenebilir tarz)
+    local round = Instance.new("TextButton", gui2)
+    round.Name = "SPRB_KontrolYuvarlak"
+    round.Size = UDim2.new(0,46,0,46); round.Position = UDim2.new(0,66,0.5,0)
+    round.BackgroundColor3 = Color3.fromRGB(28,32,42); round.BorderSizePixel = 0; round.AutoButtonColor = false
+    round.Font = Enum.Font.GothamBold; round.TextSize = 20; round.TextColor3 = Color3.new(1,1,1); round.Text = "\u{2699}"
+    round.ZIndex = 20
+    Instance.new("UICorner", round).CornerRadius = UDim.new(1,0)
+    local st2 = Instance.new("UIStroke", round); st2.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; st2.Thickness = 2
+    local function drawStroke() st2.Color = frame2.Visible and Color3.fromRGB(80,210,120) or Color3.fromRGB(110,115,130) end
+    frame2:GetPropertyChangedSignal("Visible"):Connect(drawStroke); drawStroke()
+
+    if GENV.SPRB_DRAG then
+        pcall(GENV.SPRB_DRAG, frame2, "kontrol_panel")
+        pcall(GENV.SPRB_DRAG, round, "kontrol_yuvarlak")
+    end
+    round.MouseButton1Click:Connect(function() frame2.Visible = not frame2.Visible end)
+
+    -- ana placer penceresi kapanınca bu da kapansın
+    task.spawn(function()
+        while true do
+            task.wait(1)
+            if not frame.Parent then
+                pcall(function() gui2:Destroy() end)
+                break
+            end
+        end
+    end)
+end)()
