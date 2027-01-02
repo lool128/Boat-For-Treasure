@@ -1,9 +1,9 @@
--- MRLUK_Izleyici v4.1  |  Mr.Luk Izleyici: butun izleyiciler TEK pencerede, sekmeli
+-- MRLUK_Izleyici v4.2  |  Mr.Luk Izleyici: butun izleyiciler TEK pencerede, sekmeli
 -- SADECE IZLER: sunucuya istek gondermez, hicbir seyi degistirmez / engellemez, agdan kod indirmez.
 -- Sekmeler: Canli, Nesne, Istek, Analiz, Harpun, Alet, Envanter, Ekstra, Karakter, Kontrol, Trafik, Zaman, Kiyas, Ek arac, Kayit. Gonderilecek dosya: workspace/MRLUK_Izleyici/0_RAPOR.txt
 local IZ = {}
--- kancadaki kayit isi ayri is parcaciginda yapilir: icindeki ":" cagrilari oyunun isteginin adini (InvokeServer) bozamaz
-local function AYRI(fn, ...) return coroutine.resume(coroutine.create(fn), ...) end
+-- butun araclar cekirdekteki TEK KORUMALI KANCAYI dinler; hicbiri kendi istek kancasini kurmaz
+local function KANCA() return ((getgenv and getgenv()) or _G).MRLUK_TAKIP_HOOK5 end
 
 -- ################ TAM ################
 IZ.tam = function(...)
@@ -1597,56 +1597,14 @@ local function installHooks()
         return
     end
     local ok = pcall(function()
-        local mt = getrawmetatable(game)
-        local old = mt.__namecall
-        if setreadonly then setreadonly(mt, false) elseif make_writeable then make_writeable(mt) end
-        mt.__namecall = newcclosure(function(self, ...)
-            local cb = GENV.MRLUK3_OnReq
-            if cb then
-                local method = getnamecallmethod and getnamecallmethod() or ""
-                if method == "InvokeServer" or method == "FireServer" then
-                    local fromExec = checkcaller and checkcaller() or false
-                    local cs = nil
-                    if getcallingscript then pcall(function() cs = getcallingscript() end) end
-                    AYRI(cb, method, self, table.pack(...), "nc", fromExec, cs)
-                    if setnamecallmethod then setnamecallmethod(method) end   -- callback baska namecall yapmis olabilir
-                    local rf = GENV.MRLUK3_RFResult and method == "InvokeServer" and GENV.MRLUK3_OnResult
-                    if rf then
-                        local pack = table.pack(old(self, ...))
-                        pcall(rf, self, pack)
-                        return table.unpack(pack, 1, pack.n)
-                    end
-                end
-            end
-            return old(self, ...)
-        end)
-        if setreadonly then setreadonly(mt, true) elseif make_readonly then make_readonly(mt) end
+        KANCA().din.tam = {
+            istek = function(m, self, a, via, exec, cs) local cb = GENV.MRLUK3_OnReq; if cb then cb(m, self, a, via, exec, cs) end end,
+            cevap = function(self, p) local cb = GENV.MRLUK3_RFResult and GENV.MRLUK3_OnResult; if cb then cb(self, p) end end,
+        }
     end)
     GENV.MRLUK3_Hooked = ok
     LF("SISTEM", ok and "namecall kancasi kuruldu (TEK SEFER, istekleri degistirmez)" or "namecall kancasi KURULAMADI (executor destegi yok); giden istekler gorunmeyebilir")
-    local ok2 = pcall(function()
-        if type(hookfunction) ~= "function" then error("hookfunction yok") end
-        local probeF, probeE = Instance.new("RemoteFunction"), Instance.new("RemoteEvent")
-        local oldI; oldI = hookfunction(probeF.InvokeServer, newcclosure(function(self, ...)
-            local cb = GENV.MRLUK3_OnReq
-            if cb and typeof(self) == "Instance" then
-                local cs = nil
-                if getcallingscript then pcall(function() cs = getcallingscript() end) end
-                pcall(cb, "InvokeServer", self, table.pack(...), "fn", checkcaller and checkcaller() or false, cs)
-            end
-            return oldI(self, ...)
-        end))
-        local oldF; oldF = hookfunction(probeE.FireServer, newcclosure(function(self, ...)
-            local cb = GENV.MRLUK3_OnReq
-            if cb and typeof(self) == "Instance" then
-                local cs = nil
-                if getcallingscript then pcall(function() cs = getcallingscript() end) end
-                pcall(cb, "FireServer", self, table.pack(...), "fn", checkcaller and checkcaller() or false, cs)
-            end
-            return oldF(self, ...)
-        end))
-        pcall(function() probeF:Destroy(); probeE:Destroy() end)
-    end)
+    local ok2 = ok and (KANCA().nf or 0) > 0
     GENV.MRLUK3_FnHooked = ok2
     -- v3.6: YEREL YAZIM izleme (sadece GOZLEM): executor kodunun blok parcalarina yaptigi CFrame/Position/Anchored/... yazimlari.
     -- Hedef konum remote ile gitmiyorsa, tasimanin istemcide yapilip yapilmadigini bu satirlar gosterir.
@@ -6722,22 +6680,11 @@ function M.installBind()
     GENV.MRLUK47_OnBind = M.onBind
     if GENV.MRLUK47_BindHooked ~= nil then return GENV.MRLUK47_BindHooked end
     local ok = pcall(function()
-        if type(hookmetamethod) ~= "function" then error("hookmetamethod yok") end
-        local old
-        old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-            local cb = GENV.MRLUK47_OnBind
-            if cb and typeof(self) == "Instance" then
-                local m = getnamecallmethod()
-                if (m == "Fire" or m == "Invoke") then
-                    local cn = self.ClassName
-                    if cn == "BindableEvent" or cn == "BindableFunction" then
-                        AYRI(cb, self, m, table.pack(...), checkcaller and checkcaller() or false)
-                        if setnamecallmethod then setnamecallmethod(m) end
-                    end
-                end
-            end
-            return old(self, ...)
-        end))
+        KANCA().din.tamB = {ic = function(m, self, a, via, exec)
+            local cb = GENV.MRLUK47_OnBind; local cn = typeof(self) == "Instance" and self.ClassName
+            if cb and (cn == "BindableEvent" or cn == "BindableFunction") then cb(self, m, a, exec) end
+        end}
+        KANCA().dnB = true
     end)
     GENV.MRLUK47_BindHooked = ok
     LF("SISTEM", ok and "BINDABLE kancasi kuruldu (Fire/Invoke izlenir, degistirilmez)" or "BINDABLE kancasi kurulamadi")
@@ -8752,27 +8699,7 @@ local function onCall(self, method, args, n)
         line("  arg: " .. serArgs(args, n)); flush()
     end
 end
-local function makeHook(old)
-    return function(self, ...)
-        local method; local okm = pcall(function() method = getnamecallmethod() end)
-        if okm and (method == "InvokeServer" or method == "FireServer") then
-            AYRI(onCall, self, method, { ... }, select("#", ...))
-            if setnamecallmethod then setnamecallmethod(method) end
-        end
-        return old(self, ...)
-    end
-end
-if type(hookmetamethod) == "function" then
-    hookOK = pcall(function() local o; o = hookmetamethod(game, "__namecall", makeHook(function(s, ...) return o(s, ...) end)) end)
-end
-if not hookOK and type(getrawmetatable) == "function" then
-    hookOK = pcall(function()
-        local mt = getrawmetatable(game); local old = mt.__namecall
-        if setreadonly then setreadonly(mt, false) end
-        mt.__namecall = (type(newcclosure) == "function") and newcclosure(makeHook(old)) or makeHook(old)
-        if setreadonly then setreadonly(mt, true) end
-    end)
-end
+hookOK = pcall(function() KANCA().din.dup = {istek = function(m, self, a, via) if via == "nc" then onCall(self, m, a, a.n) end end} end)
 local function hookChar(ch)
     ch.ChildAdded:Connect(function(c) if c:IsA("Tool") then line("ALET ELE   [" .. stamp() .. "] " .. c.Name); flush() end end)
     ch.ChildRemoved:Connect(function(c) if c:IsA("Tool") then line("ALET BIRAK [" .. stamp() .. "] " .. c.Name); flush() end end)
@@ -8945,7 +8872,7 @@ end)
 end
 
 -- ################ CEKIRDEK + ARAYUZ ################
--- Mr.Luk TAKIP IZLEYICI v6.1  (MRLUK_TakipIzle.lua)
+-- Mr.Luk TAKIP IZLEYICI v6.2  (MRLUK_TakipIzle.lua)
 -- v4: NESNE HIKAYESI (sectigin her nesnenin istekleri, hareketi, kontrolu, o an sen neredeydin), ISTEK -> SONUC, HARPUN modu, ENVANTER, ISARET (F8)
 --     Gonderilecek tek dosya: 0_RAPOR.txt
 -- Sadece izler: sunucuya istek gondermez, istekleri engellemez ve degistirmez; bloga ve karaktere dokunmaz. Agdan kod indirmez.
@@ -9076,7 +9003,7 @@ local function short(o)
     return (m and m.Name .. "." or "") .. (o:IsA("ValueBase") and o.Name or o.ClassName)
 end
 local function whoSet(o, p)   -- ozelligi az once diger script mi yazdi
-    local H = GENV.MRLUK_TAKIP_HOOK4
+    local H = GENV.MRLUK_TAKIP_HOOK5
     if not (H and H.wr and H.ni) then return "?" end
     local w = H.lw[o]
     return w and w[p] and os.clock() - w[p] < 0.08 and "SCRIPT" or "SUNUCU/OYUN"
@@ -9218,8 +9145,8 @@ end
 
 -- ---------------------------------------------------------------- KANCALAR (sadece okur, aynen gecirir)
 -- bir kez kurulur; icinde ":" cagrisi yok (oyunun cagrisi bozulmasin), tablolar hemen kopyalanir
-local H = GENV.MRLUK_TAKIP_HOOK4 or {buf = {}, wb = {}, ab = {}, fr = 0, id = 0, lw = setmetatable({}, {__mode = "k"})}
-GENV.MRLUK_TAKIP_HOOK4 = H
+local H = GENV.MRLUK_TAKIP_HOOK5 or {buf = {}, wb = {}, ab = {}, fr = 0, id = 0, lw = setmetatable({}, {__mode = "k"})}
+GENV.MRLUK_TAKIP_HOOK5 = H
 if not H.set then
     H.set = true
     local M = {FireServer = 1, InvokeServer = 2, fireServer = 1, invokeServer = 2}
@@ -9235,7 +9162,7 @@ if not H.set then
         if type(v) ~= "table" then return v end
         if d > 7 then return "{..}" end
         local t, n = {}, 0
-        for k, x in pairs(v) do n = n + 1; if n > 400 then break end t[k] = copy(x, d + 1) end
+        for k, x in next, v do n = n + 1; H.but = H.but - 1; if n > 2000 or H.but < 0 then break end t[k] = copy(x, d + 1) end
         return t
     end
     local info = debug and debug.info
@@ -9261,6 +9188,7 @@ if not H.set then
         H.id = H.id + 1
         local sr, zn = src()
         local e = {id = H.id, t = os.clock(), o = self, m = m, via = via, c = chk(), src = sr, zn = zn, a = table.pack(...)}
+        H.but = 30000   -- cok buyuk istek oyunu dondurmasin
         for i = 1, e.a.n do e.a[i] = copy(e.a[i], 1) end
         b[#b + 1] = e
         return e
@@ -9269,6 +9197,7 @@ if not H.set then
     local function fin(e, ...)   -- cevap geldi: aynen geri ver
         if e then
             local r = table.pack(...)
+            H.but = 30000
             for i = 1, r.n do r[i] = copy(r[i], 1) end
             H.buf[#H.buf + 1] = {res = e, t = os.clock(), a = r}
         end
@@ -9279,14 +9208,60 @@ if not H.set then
         if #b < 3000 then b[#b + 1] = {t = os.clock(), o = self, m = m, src = src(), a = table.pack(...)} end
     end
     KEN[act] = true
+    -- ===== KORUMALI KANCA =====
+    -- Kural: oyunun istegi NE OLURSA OLSUN ayni adla, ayni bilgilerle gider. Kayit isi bozulursa kayit atilir, istek atilmaz.
+    --  1) butun araclar (TAM, COGALTMA...) bu tek kancayi dinler, kendi kancasini kurmaz  2) her dinleyici ayri is parcaciginda calisir
+    --  3) kayittan sonra istegin adi kontrol edilir; bozulduysa duzeltilir, duzelmezse istek asil fonksiyonla gonderilir
+    --  4) 3 hatada sigorta atar: kanca kendini kapatir, oyun normal devam eder
+    H.din = H.din or {}; H.ham = H.ham or {}; H.bozuk = 0; H.hataN = 0
+    local snm = setnamecallmethod
+    local gcs = getcallingscript
+    local function ayri(fn, ...) return coroutine.resume(coroutine.create(fn), ...) end
+    local function hata(s) H.hataN = H.hataN + 1; H.hataS = tostring(s); if H.hataN >= 3 and not H.kapali then H.kapali = true; H.neden = "kayıt hatası: " .. H.hataS end end
+    local function dagit(tur, self, m, via, ...)   -- dinleyen araclara haber ver
+        local c, cs = chk(), nil
+        if gcs then local ok, v = pcall(gcs); cs = ok and v or nil end
+        for _, d in pairs(H.din) do
+            if d[tur] then local ok, e = ayri(d[tur], m, self, table.pack(...), via, c, cs); if not ok then hata(e) end end
+        end
+    end
+    local function kay(self, m, via, ...)
+        if self == H.tr then return end
+        local e = H.on and put(self, m, via, ...) or nil
+        if next(H.din) then dagit("istek", self, m, via, ...) end
+        return e
+    end
+    local function bit(e, self, ...)   -- cevap geldi: once kaydet, sonra aynen geri ver
+        local ok, er = pcall(function(...)
+            if e then fin(e, ...) end
+            if next(H.din) and self ~= H.tr then local p = table.pack(...); for _, d in pairs(H.din) do if d.cevap then ayri(d.cevap, self, p) end end end
+        end, ...)
+        if not ok then hata(er) end
+        return ...
+    end
+    for _, fn in ipairs({dagit, kay, bit, hata, ayri}) do KEN[fn] = true end
     H.nc = pcall(function()
         local old
         old = hookmetamethod(game, "__namecall", cc(function(self, ...)
-            if H.on then
+            if not H.kapali and (H.on or next(H.din)) then
                 local m = gm()
                 local k = M[m]
-                if k == 2 then return fin(put(self, m, "nc", ...), old(self, ...)) end
-                if k then put(self, m, "nc", ...) elseif H.wr and ACT[m] and chk() then act(self, m, ...) end
+                if k then
+                    local ok, e = pcall(kay, self, m, "nc", ...)
+                    if not ok then hata(e); e = nil end
+                    if gm() ~= m then   -- istegin adi degismis: duzelt
+                        H.bozuk = H.bozuk + 1
+                        if snm then snm(m) end
+                        local h = gm() ~= m and H.ham[self.ClassName]
+                        if h then if k == 2 then return bit(e, self, h(self, ...)) end return h(self, ...) end
+                    end
+                    if k == 2 then return bit(e, self, old(self, ...)) end
+                    return old(self, ...)
+                elseif H.wr and H.on and ACT[m] and chk() then pcall(act, self, m, ...)
+                elseif (m == "Fire" or m == "Invoke") and H.dnB then
+                    pcall(dagit, "ic", self, m, "nc", ...)
+                end
+                if gm() ~= m then H.bozuk = H.bozuk + 1; if snm then snm(m) end end
             end
             return old(self, ...)
         end))
@@ -9296,21 +9271,31 @@ if not H.set then
         local ok = pcall(function()
             local old
             old = hookfunction(Instance.new(e[1])[e[2]], cc(function(self, ...)
-                if H.on then
-                    if e[2] == "InvokeServer" then return fin(put(self, e[2], "fn", ...), old(self, ...)) end
-                    put(self, e[2], "fn", ...)
+                if not H.kapali and (H.on or next(H.din)) then
+                    local ok2, q = pcall(kay, self, e[2], "fn", ...)
+                    if not ok2 then hata(q); q = nil end
+                    if e[2] == "InvokeServer" then return bit(q, self, old(self, ...)) end
                 end
                 return old(self, ...)
             end))
+            H.ham[e[1]] = old
         end)
         if ok then nf = nf + 1 end
     end
     H.nf = nf
+    -- SAGLAMLIK DENEMESI: oyunda yeri olmayan bir nesneyle; istegin adi yolda bozuluyor mu (baska scriptlerin kancasi dahil)
+    H.sagla = function()
+        local r = H.tr; if not r then r = Instance.new("RemoteEvent"); r.Name = "MRLUK_SAGLAMLIK"; H.tr = r end
+        local ok, v = pcall(function() return r:FireServer(CFrame.new(1, 2, 3), "x", {1, 2}) end)
+        if not ok and tostring(v):find("valid member", 1, true) then return false, tostring(v) end
+        if ok and v ~= nil then return false, "istek başka bir fonksiyona dönüştü: " .. tostring(v):sub(1, 60) end
+        return true
+    end
     local function peek(o, k) return o[k] end   -- yazmadan onceki deger
     H.ni = pcall(function()
         local old
         old = hookmetamethod(game, "__newindex", cc(function(self, k, v)
-            if H.wr and WP[k] and H.on and chk() then
+            if H.wr and WP[k] and H.on and not H.kapali and chk() then
                 local b, now = H.wb, os.clock()
                 local w = H.lw[self]; if not w then w = {}; H.lw[self] = w end
                 w[k] = now
@@ -9332,6 +9317,21 @@ if not H.set then
             end))
         end) then H.ex[#H.ex + 1] = n end
     end
+end
+W.sigorta = function(neden)   -- istek yolu bozuk: kancayi kapat, kimin bozdugunu bul
+    if H.kapali and H.neden and W.sgt == H.neden then return end
+    H.kapali = true; H.neden = H.neden or neden; W.sgt = H.neden
+    local ok = not H.sagla or H.sagla()
+    local s = "SIGORTA ATTI | " .. H.neden .. " | istek izleme kapatildi, " .. (ok and "oyunun istekleri simdi SAGLAM" or "istekler HALA BOZUK: baska bir scriptin kancasi bozuyor, oyuna yeniden gir")
+    add(s); addR(s); note(ok and "İstek izleme kapatıldı, oyun normal devam ediyor" or "DİKKAT: başka bir script istekleri bozuyor, oyuna yeniden gir")
+    W.sgD = ok and "kapalı, oyun sağlam" or "BAŞKA SCRIPT BOZUYOR"
+end
+W.sagBak = function()
+    if not H.sagla then return true end
+    if H.kapali then if W.sgt ~= H.neden then W.sigorta(H.neden or "?") end return false end
+    local ok, e = H.sagla(); if not ok then W.sigorta(e) end
+    if (H.bozuk or 0) > (W.bzk or 0) then W.bzk = H.bozuk; add("KANCA | istegin adi " .. H.bozuk .. " kez bozulmustu, duzeltilip gonderildi") end
+    return ok
 end
 local function selftest()   -- sunucuya gitmez: oyunda yeri olmayan, sadece burada duran bir nesne
     H.buf = {}; H.wb = {}
@@ -9898,7 +9898,7 @@ do
         local o = {}
         local function w(s) o[#o + 1] = s end
         local function liste(bas, l, mx) w(""); w("======== " .. bas .. " (" .. #l .. ")"); if #l == 0 then w("  yok") end; if #l > mx then w("  ... ilk " .. #l - mx .. " satir atlandi, tamami diger dosyalarda") end; for i = math.max(1, #l - mx + 1), #l do w("  " .. l[i]) end end
-        w("MRLUK RAPORU v6.1 | " .. os.date("%d.%m.%Y %H:%M:%S") .. string.format(" | kayit %.0f sn | bu dosyayi gonder", now()))
+        w("MRLUK RAPORU v6.2 | " .. os.date("%d.%m.%Y %H:%M:%S") .. string.format(" | kayit %.0f sn | bu dosyayi gonder", now()))
         w("istek kancasi " .. (H.nc and "var" or "YOK") .. " | sahiplik okuma " .. (type(isnetworkowner) == "function" and "var" or "YOK") .. " | izlenen nesne " .. #K.T .. " | izlenen kendi blogun " .. K.nb .. (K.cok and " (sinir, fazlasi izlenmedi)" or ""))
         w(""); w("======== KISA CEVAP")
         w("  servosuz kontrol goruldu mu: " .. ((K.enS or 0) > 0 and "EVET (ayni anda en cok " .. K.enS .. " blok, ilk 15'e bakilir)" or (function() for _, s in ipairs(K.kon) do if s:find("SERVOSUZ", 1, true) then return "EVET" end end return "hayir" end)()))
@@ -10055,7 +10055,7 @@ do
             for _, g in ipairs(pg:GetChildren()) do pcall(gui, g) end
             conn(C, pg.ChildAdded, function(g) if W.on then pcall(gui, g); if X.ac.pencere then olay("PENCERE", g.Name, "yeni pencere") end end end)
         end
-        pcall(function() conn(C, game:GetService("LogService").MessageOut, function(s, ty) if W.on and X.ac.hata and (ty.Name == "MessageError" or ty.Name == "MessageWarning") and seyrek("log" .. s:sub(1, 40), 2) then olay(ty.Name == "MessageError" and "HATA" or "UYARI", "konsol", kisa(s, 200)) end end) end)
+        pcall(function() conn(C, game:GetService("LogService").MessageOut, function(s, ty) if W.on and not H.kapali and s:find("is not a valid member of", 1, true) and (s:find("RemoteFunction", 1, true) or s:find("RemoteEvent", 1, true)) then W.sigorta("oyun hatası: " .. kisa(s, 120)) end if W.on and X.ac.hata and (ty.Name == "MessageError" or ty.Name == "MessageWarning") and seyrek("log" .. s:sub(1, 40), 2) then olay(ty.Name == "MessageError" and "HATA" or "UYARI", "konsol", kisa(s, 200)) end end) end)
         pcall(function() conn(C, game:GetService("GuiService").ErrorMessageChanged, function(s) if W.on and s and s ~= "" then olay("ATILMA", "oyun mesajı", kisa(s, 200)); pcall(K.rapor) end end) end)
         pcall(function() conn(C, game:GetService("ProximityPromptService").PromptTriggered, function(p, pl) if W.on and X.ac.prompt and pl == LP then olay("KULLANMA", p.Name, nameOf(p.Parent)) end end) end)
         -- blok konma / silinme canli akista
@@ -10160,7 +10160,7 @@ do
     local function now() return os.clock() - W.t0 end
     local function kisa(s, n) s = tostring(s); return #s > n and s:sub(1, n) .. "..." or s end
     local function sirali(t, fn) local l = {}; for k, v in pairs(t) do l[#l + 1] = {k, v} end table.sort(l, fn) return l end
-    Y.ac = {temas = true, vucut = true, uyari = true, grup = true}
+    Y.ac = {actor = false, temas = true, vucut = true, uyari = true, grup = true}
     Y.sifirla = function()
         Y.C = {"sn;x;y;z;hiz;yatay hiz;dusey hiz;bakis x;bakis z;yerden yukseklik;altinda;durum;can;yurume hizi;ziplama;koltuk;gaz;direksiyon;fare neyde;tuslar;alet"}
         Y.G = {"sn;fps;istek giden KB/sn;istek gelen KB/sn;fizik giden KB/sn;fizik gelen KB/sn;ping ms;bellek MB;nesne sayisi"}
@@ -10270,6 +10270,7 @@ eski = hookmetamethod(game, "__namecall", cc(function(self, ...)
         local k = M[m]
         if k then
             local ok, p = pcall(koy, self, m, ...)
+            if gm() ~= m and setnamecallmethod then setnamecallmethod(m) end
             if k == 2 then return bit(ok and p or nil, eski(self, ...)) end
         end
     end
@@ -10435,6 +10436,7 @@ end)
             end end
         end
         if n - Y.ta >= 1 then Y.ta = n; ag() end
+        if n - (Y.tsg or 0) >= 5 or H.kapali and not W.sgt then Y.tsg = n; W.sagBak() end
         if Y.harita and n - (Y.th or 0) > 0.3 then Y.th = n; Y.haritaCiz() end
     end
     -- ===== KONTROL HARITASI: yesil sende, sari ara durum, kirmizi sunucuda, gri sabit (sadece senin ekraninda) =====
@@ -10631,7 +10633,7 @@ end)
             if u == "Keyboard" then if not UIS:GetFocusedTextBox() then X.ekle("TUŞ", i.KeyCode.Name, "basıldı"); sebep("tuş " .. i.KeyCode.Name) end
             elseif u == "MouseButton1" or u == "Touch" then sebep("tık (elde " .. (W.tool or "boş") .. ")") end
         end)
-        pcall(Y.actorBas); task.spawn(function() task.wait(3); if W.on then local ok, e = pcall(Y.liste); if not ok then add("LISTE HATASI: " .. tostring(e)) end end end)
+        if Y.ac.actor then pcall(Y.actorBas) else Y.actD = "kapalı (Kayıt sekmesinden açılır)"; pcall(function() Y.actD = #getactors() == 0 and "bu oyunda actor yok" or Y.actD end) end; task.spawn(function() task.wait(3); if W.on then local ok, e = pcall(Y.liste); if not ok then add("LISTE HATASI: " .. tostring(e)) end end end)
     end
     Y.bitir = function() Y.bitis = now(); if Y.sd then Y.st[Y.sd] = (Y.st[Y.sd] or 0) + os.clock() - (Y.sdt or os.clock()); Y.sdt = os.clock() end
         for _, r in ipairs(Y.tl) do if r.t0 then r.s = r.s + os.clock() - r.t0; r.t0 = nil end end
@@ -11005,10 +11007,10 @@ W.start = function()
     W.R = {}; W.sv = {}; W.id = {}; W.nid = 0; W.rec = {}; W.seq = {}; W.nseq = 0; W.wfr = 0; W.wr = {}; W.wk = {}; W.act = {}; W.pan = {}; W.auto = true; W.pp = nil; W.m = nil; W.ms = nil; W.shot = nil; W.nsnap = nil; W.placed = nil; W.gone = nil; W.over = nil; W.chat = nil; W.rad = nil; W.err = nil; W.stepN = 0; seen = setmetatable({}, {__mode = "k"})
     W.mvt = setmetatable({}, {__mode = "k"}); W.manual = false; W.tsw = nil; W.fsw = nil; W.id0 = 0; W.set = {}; W.wc = {}; W.snapd = {}; W.rq = {}; W.clicks = {}; W.nclick = 0; W.click = nil; W.F = {}; W.fp = nil; W.fdirty = false; W.fine = 0; W.tep = {}; W.dur = {}; W.net = {}; W.rel = setmetatable({}, {__mode = "k"}); W.ndrift = 0; W.mv = nil; W.mass = nil; W.kwait = nil; W.kstop = nil; W.tpos = nil; W.ermax = nil; W.perr = nil; W.other = nil; W.spd = nil; nets = nil; pv = setmetatable({}, {__mode = "k"})
     W.L = {}; W.C = {}; W.req = {}; W.inc = {}; W.keys = {}; W.down = {}; W.S = {}; W.force = {}; W.chg = {}; W.jump = 0; W.nF = 0; W.t0 = os.clock(); W.on = true
-    H.buf = {}; H.wb = {}; H.ab = {}; H.on = true; if W.wrOn == nil then W.wrOn = true end H.wr = W.wrOn
-    add("TAKIP IZLEYICI v6.1 | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | istek kancasi " .. (H.nc and "kuruldu" or "KURULAMADI") .. ", dogrudan cagri " .. tostring(H.nf) .. "/3, yazma kancasi " .. (H.ni and "kuruldu" or "KURULAMADI"))
+    H.buf = {}; H.wb = {}; H.ab = {}; H.on = true; if not W.elK then H.kapali = nil; H.neden = nil end; H.hataN = 0; H.bozuk = 0; W.bzk = 0; W.sgt = nil; W.sgD = nil; if W.wrOn == nil then W.wrOn = true end H.wr = W.wrOn
+    add("TAKIP IZLEYICI v6.2 | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | istek kancasi " .. (H.nc and "kuruldu" or "KURULAMADI") .. ", dogrudan cagri " .. tostring(H.nf) .. "/3, yazma kancasi " .. (H.ni and "kuruldu" or "KURULAMADI"))
     addR("GIDEN / GELEN ISTEKLER | " .. os.date("%d.%m.%Y %H:%M:%S"))
-    W.kerr = nil; selftest(); blocks(); local okK, eK = pcall(W.K.basla); if okK then okK, eK = pcall(W.X.basla) end; W.yerr = nil; if okK then okK, eK = pcall(W.Y.basla) end; if not okK then add("NESNE HATASI: " .. tostring(eK)) end
+    W.kerr = nil; selftest(); add("ISTEK YOLU | " .. (W.sagBak() and "SAGLAM" or "BOZUK")); blocks(); local okK, eK = pcall(W.K.basla); if okK then okK, eK = pcall(W.X.basla) end; W.yerr = nil; if okK then okK, eK = pcall(W.Y.basla) end; if not okK then add("NESNE HATASI: " .. tostring(eK)) end
     player(); conn(W.conns, RunS.Heartbeat, function(dt) local ok, e = pcall(step, dt); if not ok and not W.err then W.err = true; add("OLCUM HATASI: " .. tostring(e)) end end)
     task.spawn(function() while W.on do task.wait(3); if W.on and W.dirty then W.dirty = false; save() end end end)
 end
@@ -11332,7 +11334,7 @@ do
         UI.ekAc = function(k)
             if acik[k] and acik[k].f.Parent then goster(k) return true end
             local fn = UI.EK and UI.EK[k]; if not fn then bil.Text = "Bu araç dosyada yok" return end
-            add("EK ARAC ACILDI | " .. k); local once = guiler(); local ok, e = pcall(fn); if not ok then bil.Text = "Açılamadı: " .. tostring(e) return end
+            add("EK ARAC ACILDI | " .. k); task.delay(0.5, function() if not W.sagBak() then UI.yen = true end end); local once = guiler(); local ok, e = pcall(fn); if not ok then bil.Text = "Açılamadı: " .. tostring(e) return end
             local en, al
             for g in pairs(guiler()) do if not once[g] and g ~= gui then for _, c in ipairs(g:GetChildren()) do if c:IsA("Frame") then local x = c.Size.X.Offset * c.Size.Y.Offset; if not al or x > al then en, al = c, x end end end end end
             if not en then   -- cercevesiz arac: parcalari bir cerceveye toplanir
@@ -11359,12 +11361,15 @@ do
         local bK = dugme(s, 0.5, 34, 0.5, "", nil, function() W.mine = not W.mine; add("KAYDEDILEN: " .. (W.mine and "bizim test" or "diger script")) end)
         local STEP = {"Diğer scripti aç, yapıyı KUR", "5 sn hiçbir şeye dokunma", "Sadece W ile sür (5 sn)", "A, S, D: tek tek bas", "Space, sonra Ctrl", "BOOST aç/kapat, her birinde W", "5 sn hiçbir şeye dokunma", "Durdur, 5 sn bekle, KAYDET"}
         local bN = dugme(s, 0, 64, 1, "", RGB(70, 60, 110), function() if W.on and (W.stepN or 0) < #STEP then W.stepN = (W.stepN or 0) + 1; add("######## ADIM " .. W.stepN .. " | " .. STEP[W.stepN]); addR(string.format("[%8.3f] ######## ADIM %d", os.clock() - W.t0, W.stepN)) end end)
-        local y = yazi(s, 8, 98, -12, 220, "", 12); y.TextYAlignment = Enum.TextYAlignment.Top
+        local bG = dugme(s, 0, 94, 0.5, "", nil, function() W.elK = not H.kapali; if W.elK then H.kapali = true; H.neden = "sen kapattın"; W.sgt = H.neden; W.sgD = "sen kapattın" else H.kapali = nil; H.neden = nil; H.hataN = 0; W.sgt = nil; W.sgD = nil; W.sagBak() end; add("ISTEK KANCASI " .. (H.kapali and "KAPALI" or "ACIK")) end)
+        local rA = (function() local b; b = dugme(s, 0.5, 94, 0.5, "", DG, function() W.Y.ac.actor = not W.Y.ac.actor; if W.Y.ac.actor and W.on then pcall(W.Y.actorBas) else pcall(function() for _, ev in pairs(GENV.MRLUK_ACTOR.l) do ev:Fire("dur") end end) end end); return function() b.Text = "Actor izleme: " .. (W.Y.ac.actor and "AÇIK" or "KAPALI"); b.BackgroundColor3 = W.Y.ac.actor and RGB(45, 120, 80) or DG end end)()
+        local y = yazi(s, 8, 128, -12, 220, "", 12); y.TextYAlignment = Enum.TextYAlignment.Top
         CIZ["Kayıt"] = function()
             bS.Text = W.on and "■ DURDUR VE KAYDET" or "● YENİDEN BAŞLAT"; bS.BackgroundColor3 = W.on and RGB(160, 60, 60) or RGB(45, 130, 70)
+            rA(); bG.Text = H.kapali and "İSTEK İZLEME: KAPALI" or "İSTEK İZLEME: AÇIK"; bG.BackgroundColor3 = H.kapali and RGB(160, 60, 60) or RGB(45, 130, 70)
             bK.Text = "Kaydedilen: " .. (W.mine and "BİZİM TEST" or "DİĞER SCRIPT")
             local n = W.stepN or 0; bN.Text = n == 0 and "Sürüş testi adımları: başlat" or "Adım " .. n .. "/" .. #STEP .. ": " .. STEP[n] .. (n < #STEP and "  (bitti → sonraki)" or "")
-            y.Text = string.format("Kayıt: %s\n%d olay, %d istek satırı, %d nesne, %d işaret\n\nBana gönderilecek dosya: workspace/%s/0_RAPOR.txt\n\nDiğer dosyalar aynı klasörde:\n1_olaylar.txt  her şey sırayla\n2_istekler.txt  bütün istekler, cevaplar, sonuçlar\n3_fizik, 4_olcum, 6_nesneler, 7_karakter, 7_vucut, 8_trafik (.csv)  sayılar\n9_kiyas.txt, 9_oyun_listesi.txt  kıyas ve oyun listesi\n\nBu izleyici sadece okur: istek göndermez, hiçbir şeyi değiştirmez.", W.on and string.format("%.0f sn", os.clock() - W.t0) or "durdu", #W.L, #W.R, #K.T, #K.isr, DIR)
+            y.Text = "İstek yolu: " .. (H.kapali and (W.sgD or "kapalı") .. " | " .. tostring(H.neden) or "SAĞLAM, 5 sn'de bir denenir" .. ((H.bozuk or 0) > 0 and " (" .. H.bozuk .. " kez düzeltildi)" or "")) .. "\n" .. string.format("Kayıt: %s\n%d olay, %d istek satırı, %d nesne, %d işaret\n\nBana gönderilecek dosya: workspace/%s/0_RAPOR.txt\n\nDiğer dosyalar aynı klasörde:\n1_olaylar.txt  her şey sırayla\n2_istekler.txt  bütün istekler, cevaplar, sonuçlar\n3_fizik, 4_olcum, 6_nesneler, 7_karakter, 7_vucut, 8_trafik (.csv)  sayılar\n9_kiyas.txt, 9_oyun_listesi.txt  kıyas ve oyun listesi\n\nBu izleyici sadece okur: istek göndermez, hiçbir şeyi değiştirmez.", W.on and string.format("%.0f sn", os.clock() - W.t0) or "durdu", #W.L, #W.R, #K.T, #K.isr, DIR)
         end
     end
     -- ===== kucult / daire =====
@@ -11392,7 +11397,7 @@ do
     UI.ciz = function()
         local n = X.say["GİDEN"] or 0
         if D0.Visible then D0.BackgroundColor3 = W.on and RGB(40, 150, 90) or RGB(90, 94, 106); D0.Text = "İZ\n" .. (n >= 1000 and string.format("%.1fk", n / 1000) or n) return end
-        durum.Text = W.on and string.format("● %.0f sn • giden %d • gelen %d", os.clock() - W.t0, n, X.say.GELEN or 0) or "durdu"; durum.TextColor3 = W.on and RGB(140, 220, 150) or SL
+        durum.Text = W.on and string.format("● %.0f sn • giden %d • gelen %d", os.clock() - W.t0, n, X.say.GELEN or 0) or "durdu"; if H.kapali and W.on then durum.Text = "! istek izleme KAPALI (Kayıt sekmesi)" end; durum.TextColor3 = H.kapali and RGB(255, 120, 90) or W.on and RGB(140, 220, 150) or SL
         local c = CIZ[UI.akt]; if c then local ok, e = pcall(c); if not ok and not UI.hata then UI.hata = true; add("ARAYUZ HATASI (" .. tostring(UI.akt) .. "): " .. tostring(e)); durum.Text = "arayüz hatası: " .. tostring(e) end end
     end
     bX.MouseButton1Click:Connect(function() W.close() end)
