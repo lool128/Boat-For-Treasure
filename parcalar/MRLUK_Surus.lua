@@ -1,4 +1,4 @@
--- MRLUK_Surus surum=17 api=1
+-- MRLUK_Surus surum=18 api=1
 -- Placer bunu kendisi indirir ve calistirir; tek basina calismaz. Ayarlar: placer icinde
 local A = ...
 if type(A) ~= "table" or A.api ~= 1 then pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Placer", Text = "\u{00D6}nce Placer'\u{0131} a\u{00E7} / Open the Placer first / Abre primero el Placer", Duration = 8}) end) return end
@@ -9,7 +9,7 @@ do
     local run, wings
     -- SERBEST BLOK (Mech Builder gibi): blok zaten sabit degilse ve kontrolu bendeyse servo takilmaz
     local function bosta(pp) local r = pp.AssemblyRootPart or pp; return not pp.Anchored and not r.Anchored and own(pp) == true end
-    D.serbest = function(m) local pp = m and m.Parent and m:FindFirstChild("PPart"); return pp ~= nil and bosta(pp) end
+    D.serbest = function(m) local pp = m and m.Parent and m:FindFirstChild("PPart"); return pp ~= nil and (D.svz and true or bosta(pp)) end
     local groups0 = groups
     groups = function(S)
         local r = groups0(S)
@@ -354,6 +354,39 @@ do
         local ok, t = pcall(GENV.MRLUK_FIZ.new, "surus " .. D.denAd(), l)
         if ok then S.fz = t else log("FIZIK HATASI: " .. tostring(t)) end
     end
+    -- SERVOSUZ DENEME (acilista bir kez, tek parcayla): sabiti ac, yukari tut, kilitle; sunucuda da yukarida kaldiysa servo gerekmez.
+    -- D.svz: "istek" = blogun kendisi icin istek yetiyor | false = servo sart
+    local function svzDene(S, gs, tRF, qrf)
+        if D.svz ~= nil then return end
+        for _, x in ipairs(gs) do if x.ser then return end end   -- serbest bloklar beklerken dusmesin
+        local g
+        for _, x in ipairs(gs) do if not x.ser and not x.map and #x.out == 0 and x.P[1] and inPlot(S, x.P[1]) and x.P[1].pp.Anchored and (not g or #x.P < #g.P) then g = x end end
+        if not g or #g.P > 20 then return end
+        D.svz = false
+        local p, t0 = g.P[1], os.clock(); local a = p.pp.CFrame; local y = a + Vector3.new(0, p.pp.Size.Magnitude + 4, 0)
+        local rel = {}; for _, e in ipairs(g.P) do rel[e] = a:ToObjectSpace(e.pp.CFrame) end
+        local tut = RunS.Heartbeat:Connect(function() for _, e in ipairs(g.P) do pcall(function() if not e.pp.Anchored then e.pp.AssemblyLinearVelocity = V0; e.pp.AssemblyAngularVelocity = V0; e.pp.CFrame = y * rel[e] end end) end end)
+        local yol, oz, ok, son
+        pcall(function()
+            if not anch(g.P, false, S) then return end
+            local ch = LP.Character; pcall(function() qrf:FireServer({{[1] = p.m, [5] = ch, [6] = true, [7] = false, [8] = true, [9] = false}}) end)
+            if waitFor(function() return own(p.pp) == true end, 1) then yol = "istek"; task.wait(0.4) end   -- en cok 1 sn: kontrol gelmezse blok sunucuda dusuyor
+            oz = own(p.pp)
+        end)
+        anch(g.P, true, S); tut:Disconnect(); task.wait(0.5)
+        if p.pp.Parent then son = (p.pp.Position - y.Position).Magnitude; ok = yol ~= nil and p.pp.Anchored and son < 0.5 end   -- kilitlenince sunucudaki yer gorunur
+        D.svz = ok and yol or false
+        if not ok and not D.svzN then D.svzN = true; D.svz = nil end   -- bir hak daha: sonraki baslatmada yine denenir
+        log(string.format("SERVOSUZ DENEME | sonuc: %s | kontrol %s (%s) | sunucuda fark %s | %.1f sn", ok and "CALISIYOR, servo takilmayacak" or "olmadi, servo kullanilacak", tostring(oz), yol or "gelmedi", son and string.format("%.1f stud", son) or "blok yok", os.clock() - t0))
+        if p.pp.Parent and (p.pp.Position - a.Position).Magnitude > 0.05 then   -- blok eski yerine
+            ensure("TrowelTool"); local ms, cf = {}, p.pp.CFrame; for i, e in ipairs(g.P) do ms[i] = e.m end
+            for _ = 1, 3 do
+                local fin; task.spawn(function() pcall(function() tRF:InvokeServer(ms, cf, a, "Move") end); fin = true end)
+                waitFor(function() return fin and (p.pp.Position - a.Position).Magnitude < 0.1 end, 1.2)
+                cf = p.pp.CFrame; if (cf.Position - a.Position).Magnitude < 0.1 then break end
+            end
+        end
+    end
     -- kontrolu al. donus: S ya da nil, sebep
     local function take(models)
         local c = v2Ctx()
@@ -379,11 +412,13 @@ do
         end
         models = {}; for i, p in ipairs(S.P) do models[i] = p.m end
         S.ser = {}; local ih, sr = 0, 0   -- ih: servo isteyen parca sayisi
+        for _, g in ipairs(gs) do g.ser = not g.map and g.P[1] and bosta(g.P[1].pp) or nil end
+        guard(S, true); pcall(svzDene, S, gs, tRF, qrf)
         for _, g in ipairs(gs) do
-            if not g.map and g.P[1] and bosta(g.P[1].pp) then g.car = true; g.ser = true; sr = sr + 1; for _, p in ipairs(g.P) do S.ser[p.m] = true end
+            if g.ser or D.svz and not g.map and g.P[1] then g.car = true; g.ser = true; sr = sr + 1; for _, p in ipairs(g.P) do S.ser[p.m] = true end
             else ih = ih + 1 end
         end
-        if sr > 0 then log(string.format("YAPIYI SUR | zaten serbest %d parca: servo takilmiyor, servo isteyen %d", sr, ih)) end
+        if sr > 0 then log(string.format("YAPIYI SUR | servosuz %d parca: servo takilmiyor, servo isteyen %d", sr, ih)) end
         for _, q in ipairs(A.queue) do if q.existing and S.byM[q.existing] then return nil, L("Bu yap\u{0131}n\u{0131}n kuyrukta i\u{015F}i var, bitsin", "This build has queued jobs, wait", "Esta obra tiene trabajos en cola, espera") end end
         guard(S, true)
         local bcf, bsz = groupAABB(models)
@@ -600,7 +635,7 @@ do
         local function badG() local r = {}; for _, g in ipairs(gs) do if not ctl(g) then r[#r + 1] = g end end return r end
         local function send(l, one)
             local ch, en = LP.Character, {}
-            for _, g in ipairs(l) do for _, m in ipairs(g.cars) do if m.Parent then en[#en + 1] = {[1] = m, [5] = ch, [6] = true, [7] = false, [8] = true, [9] = false} end end end
+            for _, g in ipairs(l) do if D.svz == "istek" and #g.cars == 0 and g.P[1] then en[#en + 1] = {[1] = g.P[1].m, [5] = ch, [6] = true, [7] = false, [8] = true, [9] = false} end for _, m in ipairs(g.cars) do if m.Parent then en[#en + 1] = {[1] = m, [5] = ch, [6] = true, [7] = false, [8] = true, [9] = false} end end end
             if one then for _, e in ipairs(en) do pcall(function() qrf:FireServer({e}) end); task.wait(0.05) end
             else for s0 = 1, #en, 50 do local q = {}; for k = s0, math.min(s0 + 49, #en) do q[#q + 1] = en[k] end; pcall(function() qrf:FireServer(q) end) end end
         end
