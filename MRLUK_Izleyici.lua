@@ -1,6 +1,6 @@
--- MRLUK_Izleyici v2.1  |  butun izleyiciler tek dosyada (9 tane)
--- SADECE IZLER: sunucuya istek gondermez, bloga / karaktere / oyuncuya dokunmaz, agdan kod indirmez.
--- Calistir -> listeden birini sec -> onun kendi penceresi acilir. Kayitlar executor'un workspace klasorune yazilir.
+-- MRLUK_Izleyici v3  |  Mr.Luk Izleyici: butun izleyiciler TEK pencerede, sekmeli
+-- SADECE IZLER: sunucuya istek gondermez, hicbir seyi degistirmez / engellemez, agdan kod indirmez.
+-- Sekmeler: Canli, Nesne, Istek, Analiz, Harpun, Alet, Envanter, Ekstra, Ek arac, Kayit. Gonderilecek dosya: workspace/MRLUK_Izleyici/0_RAPOR.txt
 local IZ = {}
 
 -- ################ TAM ################
@@ -7134,1454 +7134,6 @@ pcall(installHooks)   -- v4.6: kancalar script yuklenince acilir (BASLA beklemez
 notify("TamIzle v4.7 hazir: BASLA'ya bas (kancalar acik; BASLA oncesi istekler de kaydedilir)")
 end
 
--- ################ TAKIP ################
-IZ.takip = function(...)
--- Mr.Luk TAKIP IZLEYICI v4.1  (MRLUK_TakipIzle.lua)
--- v4: NESNE HIKAYESI (sectigin her nesnenin istekleri, hareketi, kontrolu, o an sen neredeydin), ISTEK -> SONUC, HARPUN modu, ENVANTER, ISARET (F8)
---     Gonderilecek tek dosya: 0_RAPOR.txt
--- Sadece izler: sunucuya istek gondermez, istekleri engellemez ve degistirmez; bloga ve karaktere dokunmaz. Agdan kod indirmez.
--- Dosyalar (hepsi workspace/MRLUK_Izleyici klasorunde):
---   1_olaylar.txt : olaylar + SONUC + TARIF (aynisini yapmak icin gorulenler)
---   6_nesneler.csv: izlenen nesnelerin yeri, hizi, kontrolu + senin yerin
---   4_olcum.csv : saniyede 10 olcum (sen, kamera, fare, tuslar, blok, sahiplik, ag trafigi)
---   3_fizik.csv      : her parcanin fizigi (konum, donme, hiz, ivme, hedefe uzaklik, uygulanan kuvvet, mentese acisi, sahip); tus/tik sonrasi HER KARE
---   kayit_*.json   : kaydin ozeti; iki kayit olunca 5_karsilastirma.txt farklari yazar
---   2_istekler.txt   : sunucuya giden BUTUN istekler, sunucunun cevabi ve gelen istekler
--- Diger oyuncularin adi, sohbet ve yazi kutusuna yazilanlar kaydedilmez.
-
-local GENV = (getgenv and getgenv()) or _G
-if GENV.MRLUK_TAKIP and GENV.MRLUK_TAKIP.close then pcall(GENV.MRLUK_TAKIP.close) end
-local Players, UIS, RunS, WS, RepS = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("RunService"), game:GetService("Workspace"), game:GetService("ReplicatedStorage")
-local CoreGui = game:GetService("CoreGui")
-local LP = Players.LocalPlayer
-local mouse = LP:GetMouse()
-local W = {on = false, L = {}, C = {}, conns = {}, bc = {}}
-GENV.MRLUK_TAKIP = W
-
-local DIR = "MRLUK_Izleyici"
-local hasDir = pcall(function() if not isfolder(DIR) then makefolder(DIR) end end)
-local function FP(n) return hasDir and DIR .. "/" .. n or "MRLUK_Izleyici_" .. n end
-local function WF(n, t) return writefile(FP(n), t) end
-local function AF(n, t) return appendfile(FP(n), t) end
-local function RF(n) return readfile(FP(n)) end
-
-local PROPS = {
-    BodyVelocity = {"Velocity", "MaxForce", "P"}, BodyPosition = {"Position", "MaxForce", "P", "D"}, BodyGyro = {"CFrame", "MaxTorque", "P", "D"}, BodyForce = {"Force"}, BodyThrust = {"Force", "Location"}, BodyAngularVelocity = {"AngularVelocity", "MaxTorque", "P"},
-    RocketPropulsion = {"Target", "MaxThrust", "MaxSpeed"}, VectorForce = {"Force", "RelativeTo", "Enabled"}, LineForce = {"Magnitude", "MaxForce", "Enabled"}, Torque = {"Torque", "RelativeTo", "Enabled"},
-    LinearVelocity = {"VectorVelocity", "LineVelocity", "LineDirection", "MaxForce", "RelativeTo", "VelocityConstraintMode", "Enabled"}, AngularVelocity = {"AngularVelocity", "MaxTorque", "RelativeTo", "Enabled"},
-    AlignPosition = {"Position", "Mode", "MaxForce", "MaxVelocity", "Responsiveness", "RigidityEnabled", "Enabled"}, AlignOrientation = {"CFrame", "Mode", "MaxTorque", "MaxAngularVelocity", "Responsiveness", "RigidityEnabled", "Enabled"},
-    HingeConstraint = {"ActuatorType", "AngularVelocity", "MotorMaxTorque", "MotorMaxAcceleration", "ServoMaxTorque", "AngularSpeed", "AngularResponsiveness", "TargetAngle", "LimitsEnabled", "LowerAngle", "UpperAngle", "Enabled"}, PrismaticConstraint = {"ActuatorType", "Velocity", "Speed", "TargetPosition", "MotorMaxForce", "ServoMaxForce", "Enabled"},
-    CylindricalConstraint = {"ActuatorType", "Velocity", "TargetPosition", "AngularVelocity", "Enabled"}, BallSocketConstraint = {"Enabled"}, SpringConstraint = {"Stiffness", "Damping", "FreeLength", "Enabled"}, RopeConstraint = {"Length", "Enabled"}, RodConstraint = {"Length", "Enabled"},
-    WeldConstraint = {"Part0", "Part1", "Enabled"}, Weld = {"Part0", "Part1", "C0", "C1"}, Motor6D = {"Part0", "Part1", "C0", "C1"}, ManualWeld = {"Part0", "Part1"},
-}
--- kuvvet uygulayanlar (eklem ve yapistirma haric)
-local FORCE = {BodyVelocity = 1, BodyPosition = 1, BodyGyro = 1, BodyForce = 1, BodyThrust = 1, BodyAngularVelocity = 1, RocketPropulsion = 1, VectorForce = 1, LineForce = 1, Torque = 1, LinearVelocity = 1, AngularVelocity = 1, AlignPosition = 1, AlignOrientation = 1, RopeConstraint = 1, SpringConstraint = 1, RodConstraint = 1}
-local PARTP = {"Anchored", "CanCollide", "CanTouch", "CanQuery", "Massless", "Transparency", "Size", "CastShadow", "Color", "RootPriority", "CollisionGroup", "CustomPhysicalProperties"}
-
--- ---------------------------------------------------------------- yardimcilar
-local function folder() local b = WS:FindFirstChild("Blocks"); return b and b:FindFirstChild(LP.Name) end
-local function modelOf(p)   -- kendi blogunsa modeli
-    local r = folder()
-    while p and r and p.Parent ~= r do p = p.Parent end
-    return p and r and p.Parent == r and p or nil
-end
-local function nameOf(v)
-    if not v then return "-" end
-    local r, b = folder(), WS:FindFirstChild("Blocks")
-    if r and v:IsDescendantOf(r) then local m = modelOf(v); return "kendi blogun " .. m.Name .. (W.K and W.K.by and W.K.by[m] and "(N" .. W.K.by[m].no .. ")" or W.id and W.id[m] and "#" .. W.id[m] or "") .. (m ~= v and "." .. v.Name or "") end
-    if b and v ~= b and v:IsDescendantOf(b) then local k = v; while k.Parent and k.Parent ~= b do k = k.Parent end; return (Players:FindFirstChild(k.Name) and "baska oyuncunun blogu (" or "sahipsiz oyun blogu (") .. v.Name .. ")" end
-    if v == LP.Character then return "SEN (karakterin)" end
-    if LP.Character and v:IsDescendantOf(LP.Character) then return "SEN." .. v.Name end
-    if v ~= LP and v:IsDescendantOf(Players) and not v:IsDescendantOf(LP) then return "baska oyuncu" end
-    local c = v
-    while c and c ~= WS do if c:IsA("Model") and Players:GetPlayerFromCharacter(c) then return "baska oyuncu" end c = c.Parent end
-    local ok, s = pcall(function() return v:GetFullName() end)
-    s = ok and s or tostring(v)
-    return #s > 80 and "..." .. s:sub(-77) or s
-end
-local FULL = false   -- istek dosyasi icin: hicbir sey kisaltilmaz
-local function f(v, d)
-    local t = typeof(v)
-    if t == "Vector3" then return string.format(FULL and "V3(%.3f, %.3f, %.3f)" or "%.1f/%.1f/%.1f", v.X, v.Y, v.Z) end
-    if t == "CFrame" then
-        if FULL then local c = {v:GetComponents()}; for i = 1, #c do c[i] = string.format(i < 4 and "%.3f" or "%.4g", c[i]) end return "CF(" .. table.concat(c, ", ") .. ")" end
-        local p, l = v.Position, v.LookVector; return string.format("CF(%.1f/%.1f/%.1f bakis %.2f/%.2f/%.2f)", p.X, p.Y, p.Z, l.X, l.Y, l.Z)
-    end
-    if t == "Instance" then return nameOf(v) end
-    if t == "number" then return string.format("%.5g", v) end
-    if t == "Color3" then return string.format("RGB(%.0f,%.0f,%.0f)", v.R * 255, v.G * 255, v.B * 255) end
-    if t == "EnumItem" then return v.Name end
-    if t == "string" then
-        for _, p in ipairs(Players:GetPlayers()) do if p ~= LP and #p.Name > 2 and v:find(p.Name, 1, true) then return '"(baska oyuncu)"' end end
-        return '"' .. v:sub(1, FULL and 300 or 60) .. '"'
-    end
-    if t == "buffer" then
-        local n, h = buffer.len(v), {}
-        for i = 0, math.min(n, 64) - 1 do h[#h + 1] = string.format("%02x", buffer.readu8(v, i)) end
-        return "buffer(" .. n .. " bayt: " .. table.concat(h, " ") .. ")"
-    end
-    if t == "table" then
-        d = d or 0
-        if d >= (FULL and 7 or 4) then return "{..}" end
-        local o, n, mx = {}, 0, FULL and 60 or 10
-        for k, x in pairs(v) do n = n + 1; if n <= mx then o[#o + 1] = "[" .. (type(k) == "string" and k or f(k, d + 1)) .. "]=" .. f(x, d + 1) end end
-        return "{" .. table.concat(o, ", ") .. (n > mx and ", +" .. n - mx or "") .. "}"
-    end
-    return tostring(v)
-end
-local function add(s)
-    if not W.on or #W.L >= 80000 then return end
-    W.L[#W.L + 1] = string.format("[%8.3f] %s", os.clock() - W.t0, s); W.dirty = true
-end
-local function addR(s)   -- istek dosyasi
-    if not W.on or #W.R >= 60000 then return end
-    W.R[#W.R + 1] = s; W.dirty = true
-end
-local function note(t) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Takip izleyici", Text = t, Duration = 4}) end) end
-local function conn(list, sig, fn) local ok, k = pcall(function() return sig:Connect(fn) end); if ok and k then list[#list + 1] = k end end
-local function drop(list) for i, k in ipairs(list) do pcall(function() k:Disconnect() end); list[i] = nil end end
-local function own(p) local ok, v = pcall(function() return isnetworkowner(p) end); if not ok then return "?" end return v and "SENDE" or "sende degil" end
-local function real(o, p)   -- gizli ozellikler dahil oku
-    local ok, v = pcall(function() return o[p] end)
-    if ok and v ~= nil then return v end
-    ok, v = pcall(function() return (gethiddenproperty(o, p)) end)
-    if ok then return v end
-end
-local function hrp() return LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") end
-
--- ---------------------------------------------------------------- YAPI: bagli butun parcalar
-local seen
-local function read(o, p) local ok, v = pcall(function() return o[p] end); if ok then return v end end
-local JO = {"Attachment0", "Attachment1", "Part0", "Part1"}
-local function joined(o)   -- eklemin iki ucundaki parcalar
-    local l = {}
-    for _, n in ipairs(JO) do local a = read(o, n); if typeof(a) == "Instance" then l[#l + 1] = a:IsA("BasePart") and a or a.Parent end end
-    return l
-end
-local function short(o)
-    if typeof(o) ~= "Instance" then return tostring(o) end
-    if o == WS.CurrentCamera then return "Kamera" end
-    if o == LP then return "Oyuncu" end
-    local m = modelOf(o)
-    if o:IsA("BasePart") then return m and m.Name .. "." .. o.Name or LP.Character and o:IsDescendantOf(LP.Character) and "SEN." .. o.Name or o.Name end
-    return (m and m.Name .. "." or "") .. (o:IsA("ValueBase") and o.Name or o.ClassName)
-end
-local function whoSet(o, p)   -- ozelligi az once diger script mi yazdi
-    local H = GENV.MRLUK_TAKIP_HOOK3
-    if not (H and H.wr and H.ni) then return "?" end
-    local w = H.lw[o]
-    return w and w[p] and os.clock() - w[p] < 0.08 and "SCRIPT" or "SUNUCU/OYUN"
-end
-local function hook(o, how)
-    if seen[o] then return end
-    local isV = o:IsA("ValueBase")
-    local pl = PROPS[o.ClassName] or (isV and {"Value"}) or (o:IsA("BasePart") and PARTP)
-    if not pl then return end
-    seen[o] = true
-    local t = {}
-    local set = {l = short(o), m = modelOf(o), force = FORCE[o.ClassName] or o:IsA("Constraint"), p = {}, o = {}}
-    W.set[#W.set + 1] = set
-    for _, p in ipairs(pl) do local v = read(o, p); if v ~= nil then local x = f(v); t[#t + 1] = p .. "=" .. x; set.p[p] = {a = x, z = x, n = 0}; set.o[#set.o + 1] = p end end
-    W.fdirty = true
-    for _, an in ipairs({"Attachment0", "Attachment1"}) do local a = read(o, an); if a and a.Parent then t[#t + 1] = an .. "=" .. f(a.Parent) end end
-    if FORCE[o.ClassName] then
-        W.nF = W.nF + 1; W.force[o.ClassName] = (W.force[o.ClassName] or 0) + 1
-        W.rec[#W.rec + 1] = string.format("%s @ %s | %s", o.ClassName, f(o.Parent), table.concat(t, ", "))
-        if not W.pp and o.Parent and W.auto then local m = modelOf(o.Parent) or modelOf((joined(o))[1]); if m then W.auto = false; task.defer(function() if W.on then W.setBlock(m) end end) end end
-    end
-    add(string.format("%s%s | %s %s @ %s | %s", FORCE[o.ClassName] and "*** KUVVET " or "", how, o.ClassName, o.Name, f(o.Parent), table.concat(t, ", ")))
-    if #W.bc > 6000 then return end
-    for _, p in ipairs(pl) do
-        local last, n = -1, 0
-        local ok, sig = pcall(function() return o:GetPropertyChangedSignal(p) end)
-        if ok and sig then conn(W.bc, sig, function()
-            n = n + 1
-            local k = o.ClassName .. "." .. p; W.chg[k] = (W.chg[k] or 0) + 1
-            local tot = W.chg[k]
-            if p == "Position" and o.ClassName == "BodyPosition" then W.mvt[o] = os.clock() end
-            local who, x = whoSet(o, p), f(read(o, p))
-            local e = set.p[p]; if not e then e = {a = "(yok)", n = 0}; set.p[p] = e; set.o[#set.o + 1] = p end
-            local bef = e.z; e.z = x; e.n = e.n + 1; e.w = e.w or {}; e.w[who] = (e.w[who] or 0) + 1; e.t = e.t or os.clock() - W.t0
-            if os.clock() - last < (tot > 30 and 1 or 0.1) then return end
-            add(string.format("DEGISTI (%s) | %s %s.%s @ %s | %s -> %s%s", who, o.ClassName, o.Name, p, f(o.Parent), tostring(bef), x, n > 1 and " (+" .. n - 1 .. " ara degisim)" or ""))
-            last = os.clock(); n = 0
-        end) end
-    end
-end
-local function group(p0)   -- yapistirma + mentese/ip/yay ile bagli butun kendi bloklarin
-    local ms, order, q, done = {}, {}, {p0}, {}
-    local i = 1
-    while q[i] and i <= 3000 do
-        local p = q[i]; i = i + 1
-        if not done[p] then
-            done[p] = true
-            local m = modelOf(p)
-            if m and not ms[m] then
-                ms[m] = true; order[#order + 1] = m
-                for _, o in ipairs(m:GetDescendants()) do
-                    if o:IsA("BasePart") then q[#q + 1] = o
-                    elseif PROPS[o.ClassName] and (o:IsA("Constraint") or o:IsA("JointInstance") or o:IsA("WeldConstraint")) then for _, x in ipairs(joined(o)) do if x:IsA("BasePart") then q[#q + 1] = x end end end
-                end
-            end
-            local ok, l = pcall(function() return p:GetConnectedParts(true) end)
-            if ok then for _, x in ipairs(l) do if not done[x] then q[#q + 1] = x end end end
-        end
-    end
-    return ms, order
-end
-local function joinM(m, how)
-    if W.id[m] then return end
-    if W.nid >= 500 then W.over = (W.over or 0) + 1 return end
-    W.nid = W.nid + 1; W.id[m] = W.nid
-    local pp = m:FindFirstChild("PPart")
-    local parts, mass = 0, 0
-    for _, o in ipairs(m:GetDescendants()) do if o:IsA("BasePart") then parts = parts + 1; mass = mass + o.Mass end end
-    add(string.format("%s | #%d %s | bloga gore %s | %d parca, kutle %.1f | sabit %s | %s", how, W.nid, m.Name, pp and W.pp and f(W.pp.CFrame:PointToObjectSpace(pp.Position)) or pp and "yer " .. f(pp.Position) or "?", parts, mass, tostring(pp and pp.Anchored), pp and own(pp) or "?"))
-    for _, o in ipairs(m:GetDescendants()) do hook(o, "VARDI") end
-    for k, v in pairs(m:GetAttributes()) do add(string.format("OZNITELIK | #%d %s.%s = %s", W.nid, m.Name, k, f(v))) end
-    conn(W.bc, m.AttributeChanged, function(a) add("OZNITELIK | " .. f(m) .. "." .. a .. " = " .. f(m:GetAttribute(a))) end)
-    conn(W.bc, m.DescendantAdded, function(o) task.defer(function() if W.on then hook(o, "EKLENDI") end end) end)
-    conn(W.bc, m.DescendantRemoving, function(o) if PROPS[o.ClassName] then add("SILINDI | " .. o.ClassName .. " " .. o.Name .. " @ " .. f(o.Parent)) end end)
-end
-local function snap(order)   -- tarif icin: yapinin en buyuk hali
-    if #order < (W.nsnap or 0) or not W.pp then return end
-    local root = W.pp.AssemblyRootPart or W.pp
-    W.nsnap = #order
-    local t = {"kok parca: " .. f(root) .. ", toplam kutle " .. f(W.pp.AssemblyMass) .. ", " .. #order .. " blok"}
-    for i, m in ipairs(order) do
-        if i > 150 then t[#t + 1] = "... +" .. #order - 150 break end
-        for _, p in ipairs(m:GetChildren()) do if p:IsA("BasePart") then
-            t[#t + 1] = string.format("%s | koke gore %s | boyut %s | kutle %.2f | kutlesiz %s, carpisma %s, saydamlik %s, sabit %s, sahip %s", f(p), f(root.CFrame:PointToObjectSpace(p.Position)), f(p.Size), p.Mass, tostring(p.Massless), tostring(p.CanCollide), f(p.Transparency), tostring(p.Anchored), own(p))
-        end end
-    end
-    W.shot = t
-    local mass, mv = W.pp.AssemblyMass, {}
-    if mass == mass and mass > 0 and mass < 1e12 then
-        for _, m in ipairs(order) do for _, o in ipairs(m:GetDescendants()) do if FORCE[o.ClassName] then
-            for _, p in ipairs({"P", "D"}) do local v = read(o, p); if type(v) == "number" then mv[#mv + 1] = {o.ClassName .. "." .. p, string.format("%.5g = kutle x %.4g", v, v / mass)} end end
-            local fo = read(o, "Force"); if typeof(fo) == "Vector3" then mv[#mv + 1] = {o.ClassName .. ".Force", string.format("%s, yukari = kutle x %.4g (yer cekimi %.4g)", f(fo), fo.Y / mass, WS.Gravity)} end
-            for _, p in ipairs({"MaxForce", "MaxTorque"}) do local v = read(o, p); if v ~= nil then mv[#mv + 1] = {o.ClassName .. "." .. p, f(v)} end end
-        end end end
-        if #mv > 0 then W.mv = mv; W.mass = mass end
-    end
-end
-W.setBlock = function(m)
-    W.m = m; W.pp = m:FindFirstChild("PPart") or m:FindFirstChildWhichIsA("BasePart", true)
-    if not W.pp then return end
-    W.root = nil; W.ow = nil; W.S = {}; W.nsnap = nil; W.fsw = true; W.fdirty = true; W.kwait = nil; W.kstop = nil; W.tpos = nil; W.rel = setmetatable({}, {__mode = "k"})
-    if W.box then pcall(function() W.box:Destroy() end) end
-    W.box = Instance.new("SelectionBox"); W.box.Adornee = m; W.box.LineThickness = 0.06; W.box.Color3 = Color3.fromRGB(255, 90, 200); W.box.Parent = W.gui
-    add("============ BLOK SECILDI | " .. m.Name .. " | " .. f(W.pp.CFrame))
-    local ms, order = group(W.pp)
-    W.ms = ms
-    for i, x in ipairs(order) do joinM(x, "YAPIDA") if i % 25 == 0 then task.wait() end end
-    if not W.pp then return end
-    snap(order)
-    for _, o in ipairs(WS:GetDescendants()) do
-        if FORCE[o.ClassName] and not seen[o] then for _, x in ipairs(joined(o)) do local mm = modelOf(x); if mm and ms[mm] then hook(o, "DISARIDAN BAGLI") break end end end
-    end
-    if W.K then pcall(W.K.ekle, m) end
-    note(m.Name .. " izleniyor: " .. #order .. " blokluk yap\u{0131}, " .. W.nF .. " kuvvet")
-end
-local function blocks()   -- yeni konan / silinen bloklar kendiliginden izlenir
-    local r = folder()
-    if not r then add("Blok klasoru bulunamadi: yeni bloklar kendiliginden izlenmez") return end
-    conn(W.bc, r.ChildAdded, function(m)
-        W.placed = (W.placed or 0) + 1
-        task.defer(function() if W.on and m.Parent then joinM(m, "KONDU") end end)
-    end)
-    conn(W.bc, r.ChildRemoved, function(m)
-        W.gone = (W.gone or 0) + 1
-        if W.gone <= 150 then add("BLOK SILINDI | " .. m.Name .. "#" .. (W.id[m] or "?")) end
-    end)
-    conn(W.bc, WS.DescendantAdded, function(o)
-        if not PROPS[o.ClassName] then return end
-        task.defer(function()
-            if not W.on or seen[o] or not o.Parent then return end
-            for _, x in ipairs(joined(o)) do local mm = x and modelOf(x); if mm and W.id[mm] then hook(o, "BAGLANDI") return end end
-            if FORCE[o.ClassName] and modelOf(o.Parent) then hook(o, "BAGLANDI") end
-        end)
-    end)
-    for _, o in ipairs(r:GetDescendants()) do if FORCE[o.ClassName] then
-        local m = modelOf(o); if m then add("Izleyici acilirken kuvvetli blok zaten vardi (kurulum ani kacti)"); W.auto = false; task.defer(function() if W.on then W.setBlock(m) end end) break end
-    end end
-end
-
--- ---------------------------------------------------------------- KANCALAR (sadece okur, aynen gecirir)
--- bir kez kurulur; icinde ":" cagrisi yok (oyunun cagrisi bozulmasin), tablolar hemen kopyalanir
-local H = GENV.MRLUK_TAKIP_HOOK3 or {buf = {}, wb = {}, ab = {}, fr = 0, id = 0, lw = setmetatable({}, {__mode = "k"})}
-GENV.MRLUK_TAKIP_HOOK3 = H
-if not H.set then
-    H.set = true
-    local M = {FireServer = 1, InvokeServer = 2, fireServer = 1, invokeServer = 2}
-    local ACT = {}   -- diger scriptin ilginc cagrilari
-    for _, n in ipairs({"PivotTo", "MoveTo", "SetPrimaryPartCFrame", "TranslateBy", "BulkMoveTo", "ApplyImpulse", "ApplyImpulseAtPosition", "ApplyAngularImpulse", "BreakJoints", "MakeJoints", "SetNetworkOwner", "SetNetworkOwnershipAuto", "BindToRenderStep", "UnbindFromRenderStep", "BindAction", "BindActionAtPriority", "BindCoreAction", "UnbindAction", "ChangeState", "SetStateEnabled", "EquipTool", "UnequipTools", "SetAttribute", "Destroy", "ClearAllChildren", "Clone", "Move", "Fire", "Invoke"}) do ACT[n] = true end
-    local WP = {}   -- izlenen yazmalar
-    for _, n in ipairs({"CFrame", "Position", "Orientation", "Velocity", "RotVelocity", "AssemblyLinearVelocity", "AssemblyAngularVelocity", "Force", "MaxForce", "MaxTorque", "P", "D", "AngularVelocity", "VectorVelocity", "Responsiveness", "MaxVelocity", "Attachment0", "Attachment1", "Part0", "Part1", "C0", "C1", "Anchored", "CanCollide", "CanTouch", "Massless", "CustomPhysicalProperties", "Transparency", "Size", "Parent", "Enabled", "CameraSubject", "CameraType", "FieldOfView", "PlatformStand", "WalkSpeed", "JumpPower", "JumpHeight", "AutoRotate", "Sit", "SimulationRadius", "MaximumSimulationRadius", "ReplicationFocus", "TargetAngle", "AngularSpeed", "ServoMaxTorque", "MotorMaxTorque", "MotorMaxAcceleration", "ActuatorType", "LimitsEnabled", "LowerAngle", "UpperAngle", "AngularResponsiveness", "CanQuery", "CastShadow", "Color", "RootPriority", "CollisionGroup", "Value", "Mode", "RigidityEnabled", "RelativeTo", "Stiffness", "Damping", "FreeLength", "Length", "Speed", "TargetPosition", "MotorMaxForce", "ServoMaxForce", "Torque", "Magnitude", "Target"}) do WP[n] = true end
-    H.WP = WP
-    local chk = checkcaller or function() return nil end
-    local cc = newcclosure or function(x) return x end
-    local gm = getnamecallmethod
-    local function copy(v, d)
-        if type(v) ~= "table" then return v end
-        if d > 7 then return "{..}" end
-        local t, n = {}, 0
-        for k, x in pairs(v) do n = n + 1; if n > 400 then break end t[k] = copy(x, d + 1) end
-        return t
-    end
-    local info = debug and debug.info
-    local function src()   -- cagiran satir (executor izin verirse)
-        if not info then return "" end
-        for l = 4, 9 do
-            local ok, a, b = pcall(info, l, "sl")
-            if not ok or not a then return "" end
-            if a ~= "[C]" and b and b > 0 then return a .. ":" .. b end
-        end
-        return ""
-    end
-    local function put(self, m, via, ...)
-        local b = H.buf
-        if #b >= 6000 then H.lost = (H.lost or 0) + 1 return end
-        H.id = H.id + 1
-        local e = {id = H.id, t = os.clock(), o = self, m = m, via = via, c = chk(), src = src(), a = table.pack(...)}
-        for i = 1, e.a.n do e.a[i] = copy(e.a[i], 1) end
-        b[#b + 1] = e
-        return e
-    end
-    local function fin(e, ...)   -- cevap geldi: aynen geri ver
-        if e then
-            local r = table.pack(...)
-            for i = 1, r.n do r[i] = copy(r[i], 1) end
-            H.buf[#H.buf + 1] = {res = e, t = os.clock(), a = r}
-        end
-        return ...
-    end
-    local function act(self, m, ...)
-        local b = H.ab
-        if #b < 3000 then b[#b + 1] = {t = os.clock(), o = self, m = m, src = src(), a = table.pack(...)} end
-    end
-    H.nc = pcall(function()
-        local old
-        old = hookmetamethod(game, "__namecall", cc(function(self, ...)
-            if H.on then
-                local m = gm()
-                local k = M[m]
-                if k == 2 then return fin(put(self, m, "nc", ...), old(self, ...)) end
-                if k then put(self, m, "nc", ...) elseif H.wr and ACT[m] and chk() then act(self, m, ...) end
-            end
-            return old(self, ...)
-        end))
-    end)
-    local nf = 0
-    for _, e in ipairs({{"RemoteEvent", "FireServer"}, {"RemoteFunction", "InvokeServer"}, {"UnreliableRemoteEvent", "FireServer"}}) do
-        local ok = pcall(function()
-            local old
-            old = hookfunction(Instance.new(e[1])[e[2]], cc(function(self, ...)
-                if H.on then
-                    if e[2] == "InvokeServer" then return fin(put(self, e[2], "fn", ...), old(self, ...)) end
-                    put(self, e[2], "fn", ...)
-                end
-                return old(self, ...)
-            end))
-        end)
-        if ok then nf = nf + 1 end
-    end
-    H.nf = nf
-    local function peek(o, k) return o[k] end   -- yazmadan onceki deger
-    H.ni = pcall(function()
-        local old
-        old = hookmetamethod(game, "__newindex", cc(function(self, k, v)
-            if H.wr and WP[k] and H.on and chk() then
-                local b, now = H.wb, os.clock()
-                local w = H.lw[self]; if not w then w = {}; H.lw[self] = w end
-                w[k] = now
-                local ok, ov = pcall(peek, self, k)
-                if #b < 5000 then b[#b + 1] = {now, self, k, v, H.fr, ok, ov} else H.lostw = (H.lostw or 0) + 1 end
-            end
-            return old(self, k, v)
-        end))
-    end)
-    -- sahiplik ayarlari icin kullanilan executor fonksiyonlari
-    H.ex = {}
-    for _, n in ipairs({"setsimulationradius", "sethiddenproperty", "setscriptable", "firetouchinterest", "replicatesignal"}) do
-        local fn = GENV[n]
-        if type(fn) == "function" and pcall(function()
-            local old
-            old = hookfunction(fn, cc(function(...)
-                if H.on then local b = H.ab; if #b < 3000 then b[#b + 1] = {t = os.clock(), m = n, src = src(), a = table.pack(...)} end end
-                return old(...)
-            end))
-        end) then H.ex[#H.ex + 1] = n end
-    end
-end
-local function selftest()   -- sunucuya gitmez: oyunda yeri olmayan, sadece burada duran bir nesne
-    H.buf = {}; H.wb = {}
-    local wr = H.wr; H.wr = true
-    local r, p = Instance.new("RemoteEvent"), Instance.new("Part")
-    r.Name = "MRLUK_DENEME"
-    pcall(function() r:FireServer("nc") end); pcall(function() r.FireServer(r, "fn") end)
-    p.CFrame = CFrame.new(1, 2, 3)
-    local a, b = false, false
-    for _, e in ipairs(H.buf) do if e.o == r then if e.a[1] == "nc" then a = true elseif e.a[1] == "fn" then b = true end end end
-    local c = false
-    for _, e in ipairs(H.wb) do if e[2] == p then c = true end end
-    H.buf = {}; H.wb = {}; H.ab = {}; H.wr = wr
-    r:Destroy(); p:Destroy()
-    W.okReq = a and b
-    local s = string.format("KENDINI DENEME | normal istek: %s | dogrudan cagri: %s | ozellik yazma: %s | sahiplik fonksiyonlari: %s", a and "CALISIYOR" or "YAKALANMIYOR", b and "CALISIYOR" or "YAKALANMIYOR", c and "CALISIYOR" or "YAKALANMIYOR", #H.ex > 0 and table.concat(H.ex, ", ") or "yok")
-    add(s); addR(s)
-end
-local function whoIs(c) return c == true and "SCRIPT" or c == false and "oyun" or "?" end
-local function path(o) local ok, s = pcall(function() return o:GetFullName() end); s = ok and s or "?"; return (s:gsub("Workspace%.Blocks%.[^%.]+", "Bloklar")) end
-local function args(a) local t = {}; for i = 1, a.n do t[i] = f(a[i]) end local s = table.concat(t, " ; "); return #s > 6000 and s:sub(1, 6000) .. "...(+" .. #s - 6000 .. " harf)" or s end
-local function private(n) n = n:lower(); return n:find("chat", 1, true) or n:find("saymessage", 1, true) or n:find("whisper", 1, true) end
-local function requests()
-    local b = H.buf; H.buf = {}
-    local prev
-    FULL = true
-    for _, e in ipairs(b) do
-        if e.res then
-            local q = e.res
-            if q.key then
-                local ms = (e.t - q.t) * 1000
-                if q.g then q.g.te = e.t end
-                if W.K then pcall(W.K.cvp, q, e) end
-                local r = W.req[q.key]; if r then r.ms = (r.ms or 0) + ms; r.nr = (r.nr or 0) + 1; r.mx = math.max(r.mx or 0, ms) end
-                addR(string.format("[%8.3f] CEVAP #%d | %.0f ms | %s", e.t - W.t0, q.id, ms, e.a.n == 0 and "(bos)" or args(e.a)))
-            end
-        elseif prev and prev.o == e.o and prev.m:lower() == e.m:lower() and prev.via ~= e.via and e.t - prev.t < 0.0005 and prev.a.n == e.a.n then   -- ayni istek iki kancadan gecti
-        else
-            prev = e
-            local nm = read(e.o, "Name") or "?"
-            if private(nm) then W.chat = (W.chat or 0) + 1 else
-                local key = path(e.o) .. " (" .. whoIs(e.c) .. ")"
-                e.key = key
-                local r = W.req[key]
-                if not r then r = {n = 0, m = e.m}; W.req[key] = r end
-                r.n = r.n + 1; r.lt = e.t; r.ft = r.ft or e.t
-                local par = read(e.o, "Parent")
-                local tool, a1 = (par and par.Name .. "." or "") .. nm, type(e.a[1]) == "string" and e.a[1] or ""
-                local ck
-                for i = #W.clicks, math.max(1, #W.clicks - 5), -1 do local c = W.clicks[i]; if e.t >= c.t then if e.t - c.t < 1.5 then ck = c end break end end
-                local cs = ""
-                if ck then cs = string.format(" | TIK #%d'den %.0f ms sonra", ck.n, (e.t - ck.t) * 1000); ck.r = ck.r or {}; local q = tool .. (a1 ~= "" and " " .. a1 or ""); ck.r[q] = (ck.r[q] or 0) + 1 end
-                local g = W.rq[#W.rq]
-                if g and g.tool == tool and g.a == a1 and g.who == whoIs(e.c) then g.n = g.n + 1; g.t2 = e.t else g = {tool = tool, a = a1, who = whoIs(e.c), n = 1, t = e.t, t2 = e.t, s = nil}; W.rq[#W.rq + 1] = g end
-                e.g = g
-                if W.K then local ok, er = pcall(W.K.git, e, tool, a1, whoIs(e.c)); if not ok and not W.kerr then W.kerr = true; add("NESNE HATASI: " .. tostring(er)) end FULL = true end
-                local s = args(e.a)
-                if e.c ~= false and #(r.ex or {}) < 2 then r.ex = r.ex or {}; r.ex[#r.ex + 1] = s:sub(1, 500) end
-                addR(string.format("[%8.3f] #%d GIDEN %s | %s:%s%s | %s", e.t - W.t0, e.id, whoIs(e.c), path(e.o), e.m, cs, s))
-                if r.n <= 5 then FULL = false; local q = args(e.a); FULL = true; add(string.format("GIDEN (%s) #%d | %s:%s | %s", whoIs(e.c), e.id, nm, e.m, q:sub(1, 500))) end
-            end
-        end
-    end
-    FULL = false
-    if H.lost then addR("(!) " .. H.lost .. " istek cok hizli geldigi icin yazilamadi"); H.lost = nil end
-end
-local KEEP = {"BasePart", "BodyMover", "Constraint", "JointInstance", "WeldConstraint", "Humanoid", "Camera", "Player", "Attachment", "Model"}
-local function writes()   -- diger script neye ne yaziyor, bir karede hangi sirayla
-    local b = H.wb; H.wb = {}
-    local fr, seq
-    local function close()
-        if seq and #seq > 0 then
-            local o, last, n = {}, nil, 0
-            local function push() if last then o[#o + 1] = last .. (n > 1 and " x" .. n or "") end end
-            for _, x in ipairs(seq) do if x == last then n = n + 1 else push(); last = x; n = 1 end end
-            push()
-            local k = #o > 30 and table.concat(o, " > ", 1, 30) .. " > +" .. #o - 30 or table.concat(o, " > ")
-            if W.seq[k] or W.nseq < 3000 then if not W.seq[k] then W.nseq = W.nseq + 1 end W.seq[k] = (W.seq[k] or 0) + 1 end
-            W.wfr = W.wfr + 1
-        end
-    end
-    for _, e in ipairs(b) do
-        local o, keep = e[2], false
-        for _, c in ipairs(KEEP) do if o:IsA(c) then keep = true break end end
-        if keep and (o:IsA("BasePart") or o:IsA("Model")) and not modelOf(o) and not (LP.Character and (o == LP.Character or o:IsDescendantOf(LP.Character))) then W.other = (W.other or 0) + 1; keep = false end   -- onizleme gibi yapinin disindaki parcalar
-        if keep then
-            if e[5] ~= fr then close(); fr = e[5]; seq = {} end
-            local k = short(o) .. "." .. e[3]
-            seq[#seq + 1] = k
-            local id = (W.id[o] or modelOf(o) and W.id[modelOf(o)] or 0) .. k
-            local r = W.wr[id]
-            if not r then r = {n = 0, last = -1, sk = 0}; W.wr[id] = r end
-            r.n = r.n + 1; W.wk[k] = (W.wk[k] or 0) + 1
-            local nv, ov = f(e[4]), e[6] and f(e[7]) or "?"
-            if e[3] == "Position" and o.ClassName == "BodyPosition" then W.mvt[o] = e[1] end
-            local real, gap = nv ~= ov, nil
-            if typeof(e[4]) == "CFrame" and typeof(e[7]) == "CFrame" then gap = (e[4].Position - e[7].Position).Magnitude elseif typeof(e[4]) == "Vector3" and typeof(e[7]) == "Vector3" then gap = (e[4] - e[7]).Magnitude end
-            local wc = W.wc[k]; if not wc then wc = {n = 0, r = 0, g = 0, gm = 0, gn = 0}; W.wc[k] = wc end
-            wc.n = wc.n + 1; if real then wc.r = wc.r + 1 end; wc.v = nv
-            if gap and gap > 0.5 and e[3] == "CFrame" and o:IsA("BasePart") and modelOf(o) and #W.snapd < 20000 then W.snapd[#W.snapd + 1] = gap end
-            if gap then wc.g = wc.g + gap; wc.gn = wc.gn + 1; wc.gm = math.max(wc.gm, gap) end
-            if r.n <= 4 or (e[1] - r.last >= 1 and nv ~= r.v) then
-                r.v = nv
-                add(string.format("SCRIPT YAZDI | t=%.3f kare %d | %s.%s | %s -> %s%s%s", e[1] - W.t0, e[5], f(o), e[3], ov, nv, gap and string.format(" (%.2f stud)", gap) or real and "" or " (ayni deger)", r.sk > 0 and " (+" .. r.sk .. " yazma)" or ""))
-                r.last = e[1]; r.sk = 0
-            else r.sk = r.sk + 1 end
-        end
-    end
-    close()
-    if H.lostw then add("(!) " .. H.lostw .. " yazma kaydedilemedi (cok hizli)"); H.lostw = nil end
-    local a = H.ab; H.ab = {}
-    for _, e in ipairs(a) do
-        local isI = typeof(e.o) == "Instance"
-        if not (isI and (e.o:IsA("GuiObject") or e.o:IsA("LayerCollector") or e.o:IsA("UIBase") or e.o == W.box)) then
-            local k = (isI and short(e.o) .. ":" or "") .. e.m
-            local n = (W.act[k] or 0) + 1; W.act[k] = n
-            if n <= 12 then local t = {}; for i = 1, math.min(e.a.n, 6) do t[i] = f(e.a[i]) end; add(string.format("SCRIPT CAGIRDI | t=%.3f | %s%s(%s)%s", e.t - W.t0, isI and f(e.o) .. ":" or "", e.m, table.concat(t, ", "):sub(1, 400), e.src ~= "" and " | satir " .. e.src or "")) end
-        end
-    end
-end
-
--- ---------------------------------------------------------------- SEN: tus, fare, alet, durum
-local function guiAt(x, y)   -- tikta farenin altindaki dugme / yazi (baska scriptlerin paneli dahil)
-    local out = {}
-    local roots = {CoreGui}
-    roots[#roots + 1] = LP:FindFirstChildOfClass("PlayerGui")
-    local hits = {}
-    pcall(function() if gethui then roots[#roots + 1] = gethui() end end)
-    for _, r in ipairs(roots) do
-        pcall(function() for _, g in ipairs(r:GetGuiObjectsAtPosition(x, y)) do
-            local sg = g:FindFirstAncestorWhichIsA("LayerCollector")
-            if g.Visible and #out < 3 and (g:IsA("GuiButton") or g:IsA("TextLabel")) and sg ~= W.gui and not (sg and (sg.Name:find("PlayerList") or sg.Name:find("Chat"))) then
-                local s = read(g, "Text")
-                hits[#hits + 1] = g
-                out[#out + 1] = string.format("%s %s%s [%s]", g.ClassName, g.Name, s and s ~= "" and ' "' .. s:sub(1, 40) .. '"' or "", sg and sg.Name or "?")
-            end
-        end end)
-    end
-    return out, hits
-end
-local function panel(g)   -- diger scriptin paneli: ilk tikta butun dugme ve yazilari listele, tiktan sonra degisen yaziyi yaz
-    local sg = g and g:FindFirstAncestorWhichIsA("LayerCollector")
-    if not sg then return end
-    if not W.pan[sg] then
-        W.pan[sg] = true
-        local t = {}
-        for _, o in ipairs(sg:GetDescendants()) do if (o:IsA("TextButton") or o:IsA("TextLabel")) and #t < 200 then local s = read(o, "Text"); if s and s ~= "" then t[#t + 1] = (o:IsA("TextButton") and "[" .. s:sub(1, 50) .. "]" or s:sub(1, 80)):gsub("\n", " ") end end end
-        add("PANEL " .. sg.Name .. " | " .. table.concat(t, " , "))
-    end
-    local old = read(g, "Text")
-    task.delay(0.25, function() if W.on then local n = read(g, "Text"); if n ~= old then add("DUGME YAZISI DEGISTI | " .. tostring(old) .. " -> " .. tostring(n)) end end end)
-end
-local BN = {MouseButton1 = "SOL TIK", MouseButton2 = "SAG TIK", MouseButton3 = "ORTA TIK", Touch = "DOKUNMA"}
-local function player()
-    local C = W.conns
-    conn(C, UIS.InputBegan, function(i, gp)
-        if not W.on then return end
-        local u = i.UserInputType.Name
-        if BN[u] then
-            local p, g, hits = i.Position, guiAt(i.Position.X, i.Position.Y)
-            pcall(panel, hits and hits[1])
-            local t, h = mouse.Target, mouse.Hit
-            local me = hrp()
-            W.down[u] = os.clock(); W.fine = os.clock() + 1.5
-            W.nclick = W.nclick + 1
-            local g1 = hits and hits[1]
-            W.click = {n = W.nclick, t = os.clock(), l = g1 and (read(g1, "Text") or g1.Name) or t and nameOf(t) or "bosluk", b = BN[u], me = me and me.Position, h = h and h.Position, e = W.tool}
-            if #W.clicks < 2000 then W.clicks[#W.clicks + 1] = W.click end
-            add(string.format("#%d %s | ekran %.0f/%.0f | %s | nokta %s | sana %.0f stud%s | elde %s", W.nclick, BN[u], p.X, p.Y, #g > 0 and "DUGME: " .. table.concat(g, " > ") or "neye: " .. (t and nameOf(t) or "bosluk"), h and f(h.Position) or "-", h and me and (h.Position - me.Position).Magnitude or 0, gp and " | arayuz kullandi" or "", W.tool or "bos"))
-            if not g1 and t and modelOf(t) then local m = modelOf(t); local pp = m:FindFirstChild("PPart"); add(string.format("   tiklanan blok: %s | parca %s | blogun ortasina gore %s | boyut %s | sabit %s | %s", f(m), t.Name, h and f(t.CFrame:PointToObjectSpace(h.Position)) or "?", f(t.Size), tostring(t.Anchored), pp and own(pp) or "?")) end
-        elseif u:sub(1, 7) == "Gamepad" then W.keys[i.KeyCode.Name] = true; add("KOL + " .. i.KeyCode.Name)
-        elseif u == "Keyboard" and not UIS:GetFocusedTextBox() then   -- yazi kutusuna yazilanlar kaydedilmez
-            W.keys[i.KeyCode.Name] = true; W.fine = os.clock() + 1.5; W.kdown(i.KeyCode.Name); add("TUS + " .. i.KeyCode.Name .. (gp and " (arayuz kullandi)" or ""))
-        end
-    end)
-    conn(C, UIS.InputEnded, function(i)
-        if not W.on then return end
-        local u = i.UserInputType.Name
-        if BN[u] and W.down[u] then
-            local h = mouse.Hit
-            if os.clock() - W.down[u] > 0.3 then add(string.format("%s BIRAKILDI | %.2f sn basildi | nokta %s", BN[u], os.clock() - W.down[u], h and f(h.Position) or "-")) end W.down[u] = nil
-        elseif u:sub(1, 7) == "Gamepad" then W.keys[i.KeyCode.Name] = nil; add("KOL - " .. i.KeyCode.Name)
-        elseif u == "Keyboard" and W.keys[i.KeyCode.Name] then W.keys[i.KeyCode.Name] = nil; W.fine = os.clock() + 1.5; W.kup(i.KeyCode.Name); add("TUS - " .. i.KeyCode.Name) end
-    end)
-    conn(C, UIS.InputChanged, function(i) if W.on and i.UserInputType.Name == "MouseWheel" then add("TEKERLEK | " .. (i.Position.Z > 0 and "yukari" or "asagi")) end end)
-    local function props(list, o, nm, ps)   -- kamera / karakter ayarlari degisince yaz
-        if not o then return end
-        local t = {}
-        for _, p in ipairs(ps) do
-            t[#t + 1] = p .. "=" .. f(read(o, p))
-            local ok, sig = pcall(function() return o:GetPropertyChangedSignal(p) end)
-            if ok and sig then conn(list, sig, function() W.chg[nm .. "." .. p] = (W.chg[nm .. "." .. p] or 0) + 1; if W.chg[nm .. "." .. p] <= 40 then add(nm .. " DEGISTI | " .. p .. " = " .. f(read(o, p))) end end) end
-        end
-        add(nm .. " | " .. table.concat(t, ", "))
-    end
-    props(C, WS.CurrentCamera, "KAMERA", {"CameraType", "CameraSubject", "FieldOfView"})
-    props(C, LP, "OYUNCU", {"ReplicationFocus", "CameraMode", "CameraMaxZoomDistance", "DevEnableMouseLock"})
-    local cc = {}
-    local function char(ch)
-        drop(cc)
-        if not ch then return end
-        local hu = ch:WaitForChild("Humanoid", 8)
-        props(cc, hu, "KARAKTER", {"WalkSpeed", "JumpPower", "JumpHeight", "PlatformStand", "AutoRotate", "Sit"})
-        props(cc, ch:WaitForChild("HumanoidRootPart", 8), "GOVDE", {"Anchored", "CanCollide"})
-        for _, t in ipairs(ch:GetChildren()) do if t:IsA("Tool") then W.tool = t.Name end end
-        conn(cc, ch.ChildAdded, function(t) if t:IsA("Tool") then W.tool = t.Name; add("ALET | ele alindi: " .. t.Name) end end)
-        conn(cc, ch.ChildRemoved, function(t) if t:IsA("Tool") then if W.tool == t.Name then W.tool = nil end add("ALET | birakildi: " .. t.Name) end end)
-        conn(cc, ch.DescendantAdded, function(o) if FORCE[o.ClassName] or o.ClassName == "Attachment" and not o:FindFirstAncestorWhichIsA("Accoutrement") then task.defer(function() add("SENDE YENI | " .. o.ClassName .. " " .. o.Name .. " @ " .. f(o.Parent)) end) end end)
-        if hu then conn(cc, hu.StateChanged, function(_, n) W.state = n.Name; add("DURUM | " .. n.Name) end); conn(cc, hu.Seated, function(s, seat) add("KOLTUK | " .. (s and "oturdu: " .. f(seat) or "kalkti")) end) end
-    end
-    task.spawn(char, LP.Character); conn(C, LP.CharacterAdded, function(ch) add("YENIDEN DOGDUN"); char(ch) end)
-    W.cc = cc
-    -- sunucudan gelenler: yapidaki bloklardan ya da karakterinden bahsedenler tam, digerleri sadece sayilir
-    for _, r in ipairs(RepS:GetDescendants()) do
-        if r:IsA("RemoteEvent") or r.ClassName == "UnreliableRemoteEvent" then
-            local last, nin = -1, 0
-            conn(C, r.OnClientEvent, function(...)
-                if not W.on then return end
-                W.inc[r.Name] = (W.inc[r.Name] or 0) + 1
-                if W.K and not private(r.Name) then pcall(W.K.gel, r.Name, table.pack(...)) end
-                nin = nin + 1
-                if nin <= 4 and not private(r.Name) then
-                    FULL = true; local ok, s = pcall(args, table.pack(...)); FULL = false
-                    addR(string.format("[%8.3f] GELEN | %s | %s", os.clock() - W.t0, path(r), ok and s:sub(1, 1500) or "?"))
-                end
-                if os.clock() - last < 0.3 then return end
-                local hit
-                local function scan(v, d)
-                    if hit then return end
-                    if typeof(v) == "Instance" then local m = modelOf(v); if (m and W.id[m]) or v == LP.Character then hit = true end
-                    elseif type(v) == "table" and d < 4 then for _, x in pairs(v) do scan(x, d + 1) end end
-                end
-                local a = table.pack(...)
-                for i = 1, a.n do scan(a[i], 0) end
-                if hit then last = os.clock(); local t = {}; for i = 1, math.min(a.n, 6) do t[i] = f(a[i]) end; add("GELEN | " .. r.Name .. " | " .. table.concat(t, " ; "):sub(1, 500)); addR(string.format("[%8.3f] GELEN (blogunla ilgili) | %s | %s", os.clock() - W.t0, path(r), table.concat(t, " ; "):sub(1, 1500))) end
-            end)
-        end
-    end
-end
-
--- ---------------------------------------------------------------- v4: NESNE HIKAYESI (K) - sadece okur
-local K = {}; W.K = K
-do
-    local MAXT, MAXB = 20, 800
-    local function now() return os.clock() - W.t0 end
-    local degis
-    local function kisa(s, n) s = tostring(s); return #s > n and s:sub(1, n) .. "..." or s end
-    local function ppOf(o) return o:IsA("BasePart") and o or o:FindFirstChild("PPart") or o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart", true) end
-    local function benim(p) local ok, v = pcall(function() return isnetworkowner(p) end); if ok then return v == true end end
-    local function servolar(p)   -- bagli servo / motor sayisi
-        local s, n = {}, 0
-        pcall(function() for _, x in ipairs(p:GetConnectedParts(true)) do local m = modelOf(x); if m and not s[m] and (m.Name == "Servo" or m.Name == "Motor") then s[m] = true; n = n + 1 end end end)
-        return n
-    end
-    -- o anda sen neredeydin, ne yapiyordun
-    local function ben(p)
-        local me = hrp(); local t = {}
-        if me then t[#t + 1] = "sen " .. f(me.Position) .. (p and string.format(" (%.0f stud uzakta)", (me.Position - p).Magnitude) or "") end
-        t[#t + 1] = "elde " .. (W.tool or "bos")
-        local c = W.click
-        if c and os.clock() - c.t < 5 then t[#t + 1] = string.format("son tik #%d, %.1f sn once: %s -> %s", c.n, os.clock() - c.t, c.b, kisa(c.l, 50)) end
-        local ks = {}; for k in pairs(W.keys) do ks[#ks + 1] = k end
-        if #ks > 0 then table.sort(ks); t[#t + 1] = "tus " .. table.concat(ks, "+") end
-        return table.concat(t, ", ")
-    end
-    local function yaz(t, s, b)   -- nesnenin hikayesine satir
-        if #t.l < 4000 then t.l[#t.l + 1] = string.format("[%8.3f] %s%s", now(), s, b and " | " .. ben(t.p) or "") end
-        add("N" .. t.no .. " " .. t.ad .. " | " .. s)
-    end
-    K.sifirla = function()
-        for _, t in ipairs(K.T or {}) do pcall(function() t.kutu:Destroy() end); pcall(function() t.bb:Destroy() end) end
-        K.T = {}; K.by = setmetatable({}, {__mode = "k"}); K.no = 0; K.RQ = {}; K.rm = setmetatable({}, {__mode = "k"}); K.rb = {}; K.Q = {}; K.ozet = {}; K.son = {}; K.kayip = {}; K.isr = {}; K.har = {}; K.env = {}; K.envL = {}; K.kon = {}; K.nb = 0; K.bl = {}; K.ri = 1; K.gz = {}; W.O = {}
-    end
-    -- ===== nesne ekle / cikar =====
-    K.ekle = function(o)
-        if not W.on or not o or K.by[o] then return end
-        if #K.T >= MAXT then note("En \u{00E7}ok " .. MAXT .. " nesne") return end
-        local p = ppOf(o); if not p then return end
-        K.no = K.no + 1
-        local t = {o = o, pp = p, no = K.no, ad = modelOf(o) and o.Name or (nameOf(o):match("[^%.]+$") or o.Name), l = {}, p = p.Position, q = p.Position, qt = os.clock(), anc = p.Anchored, own = benim(p), n = {git = 0, gel = 0, har = 0}}
-        K.T[#K.T + 1] = t; K.by[o] = t
-        pcall(function()
-            local b = Instance.new("SelectionBox"); b.Adornee = o; b.LineThickness = 0.05; b.Color3 = Color3.fromRGB(90, 220, 255); b.Parent = W.gui; t.kutu = b
-            local g = Instance.new("BillboardGui"); g.Adornee = p; g.Size = UDim2.new(0, 170, 0, 34); g.StudsOffset = Vector3.new(0, p.Size.Y / 2 + 2, 0); g.AlwaysOnTop = true; g.Parent = W.gui; t.bb = g
-            local x = Instance.new("TextLabel"); x.Size = UDim2.new(1, 0, 1, 0); x.BackgroundTransparency = 0.35; x.BackgroundColor3 = Color3.fromRGB(15, 15, 20); x.TextColor3 = Color3.new(1, 1, 1); x.TextSize = 11; x.Font = Enum.Font.GothamBold; x.Text = ""; x.Parent = g; t.tx = x
-        end)
-        yaz(t, string.format("IZLEME BASLADI | %s | yer %s | boyut %s | sabit %s | kontrol %s | bagli servo/motor %d", nameOf(o), f(p.Position), f(p.Size), tostring(p.Anchored), t.own == nil and "okunamiyor" or t.own and "SENDE" or "sunucuda", servolar(p)), true)
-        if not modelOf(o) then pcall(K.oyunN, t) end
-        return t
-    end
-    K.oyunN = function(t)   -- haritadaki nesne
-        local o, p = t.o, t.pp
-        local par, sb, ic = 0, 0, {}
-        local l = o:GetDescendants(); l[#l + 1] = o
-        for _, x in ipairs(l) do
-            if x:IsA("BasePart") then par = par + 1; if x.Anchored then sb = sb + 1 end
-            elseif PROPS[x.ClassName] or x:IsA("ClickDetector") or x:IsA("ProximityPrompt") or x:IsA("ValueBase") or x:IsA("LuaSourceContainer") or x:IsA("TouchTransmitter") or x:IsA("Sound") then ic[x.ClassName] = (ic[x.ClassName] or 0) + 1 end
-        end
-        local z = {}; for k, n in pairs(ic) do z[#z + 1] = n .. " " .. k end; table.sort(z)
-        yaz(t, string.format("OYUN NESNESI | %s | %d parca (%d sabit) | icinde: %s", kisa(nameOf(o), 120), par, sb, #z > 0 and table.concat(z, ", ") or "ozel bir sey yok"))
-        local a = {}; pcall(function() for k, v in pairs(o:GetAttributes()) do a[#a + 1] = k .. "=" .. f(v) end end); if #a > 0 then yaz(t, "OZNITELIKLER | " .. table.concat(a, ", ")) end
-        local function izle(sig, fn) conn(W.bc, sig, function(...) if W.on and not t.bitti and (t.ny or 0) < 1500 then t.ny = (t.ny or 0) + 1; fn(...) end end) end
-        for _, k in ipairs({{"Anchored"}, {"CanCollide"}, {"Size"}, {"Color"}, {"Transparency"}}) do
-            local ok, g = pcall(function() return p:GetPropertyChangedSignal(k[1]) end)
-            if ok and g then local son = -9; izle(g, function() if os.clock() - son < 0.2 then return end son = os.clock()
-                local v = read(p, k[1]); degis(k[1] == "Anchored" and (v and "sabitlendi" or "sabiti ACILDI") or k[1] == "CanCollide" and (v and "carpismasi acildi" or "carpismasi kapandi") or k[1] == "Size" and "boyu degisti" or k[1] == "Color" and "boyandi" or "saydamligi degisti", o, (k[1] == "Size" or k[1] == "Transparency" or k[1] == "Color") and f(v) or nil) end) end
-        end
-        pcall(function() izle(o.AttributeChanged, function(k) yaz(t, "OZNITELIK DEGISTI | " .. k .. " = " .. f(o:GetAttribute(k))) end) end)
-        pcall(function() izle(o.DescendantAdded, function(x) yaz(t, "ICINE EKLENDI | " .. x.ClassName .. " " .. x.Name) end) end)
-        pcall(function() izle(o.DescendantRemoving, function(x) yaz(t, "ICINDEN SILINDI | " .. x.ClassName .. " " .. x.Name) end) end)
-        local nd = 0
-        for _, x in ipairs(l) do
-            if x:IsA("ClickDetector") then izle(x.MouseClick, function(pl) if pl == LP then yaz(t, "SEN TIKLADIN (ClickDetector)", true) end end)
-            elseif x:IsA("ProximityPrompt") then izle(x.Triggered, function(pl) if pl == LP then yaz(t, "SEN KULLANDIN (" .. tostring(x.ActionText) .. ")", true) end end)
-            elseif x:IsA("ValueBase") then pcall(function() izle(x.Changed, function(v) yaz(t, "DEGER | " .. x.Name .. " = " .. f(v)) end) end)
-            elseif x:IsA("BasePart") and nd < 20 then nd = nd + 1; local son = -9
-                izle(x.Touched, function(h)
-                    if os.clock() - son < 1 then return end
-                    local b = LP.Character and h:IsDescendantOf(LP.Character); local m = not b and modelOf(h)
-                    if b or m then son = os.clock(); yaz(t, b and "SEN DOKUNDUN (" .. h.Name .. ")" or "BLOGUN DEGDI: " .. nameOf(h), true) end
-                end)
-            end
-        end
-    end
-    K.cikar = function(o)
-        local t = K.by[o]; if not t then return end
-        yaz(t, "IZLEME BITTI (sen cikardin)"); K.by[o] = nil; t.bitti = true
-        pcall(function() t.kutu:Destroy() end); pcall(function() t.bb:Destroy() end)
-    end
-    K.sec = function(h)   -- tiklanan sey: kendi blogun ya da haritadaki nesne
-        if not h then return end
-        local m = modelOf(h); if m then return m end
-        local c = h
-        while c and c ~= WS do if c:IsA("Model") and Players:GetPlayerFromCharacter(c) then return nil, "Oyuncular izlenmez" end c = c.Parent end
-        if h:IsA("Terrain") then return nil, "Zemin izlenmez" end
-        local b = WS:FindFirstChild("Blocks")
-        if b and h:IsDescendantOf(b) then   -- sahipsiz blok izlenir; baska oyuncunun klasorundeki izlenmez
-            local k = h; while k.Parent and k.Parent ~= b do k = k.Parent end
-            if Players:FindFirstChild(k.Name) then return nil, "Ba\u{015F}ka oyuncunun blo\u{011F}u" end
-        end
-        local md = h:FindFirstAncestorWhichIsA("Model")
-        return md and md ~= WS and #md:GetDescendants() <= 200 and md or h
-    end
-    -- ===== istekler =====
-    local function icindekiler(a)   -- istegin icinde adi gecen nesneler
-        local s, l, n = {}, {}, 0
-        local function gez(v, d)
-            if n > 3000 then return end
-            n = n + 1
-            if typeof(v) == "Instance" then local m = modelOf(v) or v; if not s[m] then s[m] = true; l[#l + 1] = m end; if m ~= v and not s[v] then s[v] = true end
-            elseif type(v) == "table" and d < 5 then for k, x in pairs(v) do if k ~= "n" then gez(x, d + 1) end end end
-        end
-        for i = 1, a.n or #a do gez(a[i], 0) end
-        return s, l
-    end
-    local function sahibi(v) local n = 0; while v and v ~= WS and n < 8 do local t = K.by[v]; if t then return t end v = v.Parent; n = n + 1 end end
-    local function izlenen(l)   -- listedeki nesneler ya da onlara bagli servolar icinden izlenenler
-        local r = {}
-        for _, m in ipairs(l) do
-            local t = sahibi(m); if t then r[t] = true end
-            if not t and (m.Name == "Servo" or m.Name == "Motor") and #K.T > 0 and #l <= 60 then pcall(function() for _, x in ipairs(m.PPart:GetConnectedParts(true)) do local q = modelOf(x); if q and K.by[q] then r[K.by[q]] = "servosu" end end end) end
-        end
-        return r
-    end
-    K.git = function(e, tool, a1, who)
-        local s, l = icindekiler(e.a)
-        local r = {id = e.id, tool = tool, a = a1, who = who, t = e.t, l = l, c = {}, d = {}, y = {}}
-        e.kr = r
-        K.RQ[#K.RQ + 1] = r
-        for _, m in ipairs(l) do local t = sahibi(m); if t then m = t.o end; local q = K.rm[m]; if not q then q = {}; K.rm[m] = q end; table.insert(q, 1, r); q[4] = nil end
-        if tool:find("BuildingTool", 1, true) and a1 ~= "" then K.rb[a1] = r end
-        for i = 1, math.min(#l, 400) do local m = l[i]; if modelOf(m) == m then local p = m:FindFirstChild("PPart"); if p then r.y[m] = {p.Position, p.Anchored} end end end
-        for t, how in pairs(izlenen(l)) do
-            t.n.git = t.n.git + 1; t.sr = r
-            if t.n.git <= 400 then local old = FULL; FULL = false; yaz(t, string.format("GIDEN ISTEK #%d (%s) | %s%s%s | %s", e.id, who, tool, a1 ~= "" and " \"" .. a1 .. "\"" or "", how == "servosu" and " | bu nesneye BAGLI SERVO icin" or "", kisa(args(e.a), 260)), true); FULL = old end
-            if tool:find("QueueBlocks", 1, true) then t.q0 = e.t end
-        end
-        local ad = tool:lower()
-        if ad:find("harpo") or ad:find("harpun") or ad:find("spear") or ad:find("grap") then K.atis("istek " .. tool, r) end
-    end
-    K.cvp = function(q, e)
-        local r = q.kr; if not r then return end
-        r.te = e.t; r.cv = e.a.n == 0 and "(bos)" or kisa(args(e.a), 160)
-        for t in pairs(izlenen(r.l)) do if (t.nc or 0) < 400 then t.nc = (t.nc or 0) + 1; yaz(t, string.format("SUNUCU CEVABI #%d | %.0f ms | %s", r.id, (e.t - r.t) * 1000, r.cv)) end end
-    end
-    K.gel = function(nm, a)   -- sunucudan gelen
-        if #K.T == 0 then return end
-        local _, l = icindekiler(a)
-        for t in pairs(izlenen(l)) do
-            t.n.gel = t.n.gel + 1
-            if t.n.gel <= 300 then yaz(t, "GELEN ISTEK | " .. nm .. " | " .. kisa(args(a), 260)) end
-        end
-    end
-    -- degisiklik -> hangi istek yapti
-    degis = function(tur, m, ek) if W.on and #K.Q < 20000 then K.Q[#K.Q + 1] = {t = os.clock(), k = tur, m = m, n = m.Name, e = ek, i = K.by[m]} end end
-    local UYGUN = {{"sabit", "Anchored"}, {"carpisma", "Collision"}, {"boyu", "Scal"}, {"boyandi", "Paint"}, {"saydam", "Transparency"}, {"silindi", "Delete"}, {"kondu", "Building"}}
-    local function uygun(k, r) for _, u in ipairs(UYGUN) do if k:find(u[1], 1, true) then return r.a:find(u[2], 1, true) or r.tool:find(u[2], 1, true) end end end
-    local function sebep(c)   -- once bu isi yapan alet, sonra nesnenin adi gecen en yeni istek (30 ms'den yeni istek sonuc vermis olamaz)
-        for g = 1, 2 do for _, r in ipairs(K.rm[c.m] or {}) do if r.t <= c.t and c.t - r.t < 3.5 and (g == 2 and c.t - r.t > 0.03 or g == 1 and uygun(c.k, r)) then return r, true end end end
-        if c.k == "kondu" then local r = K.rb[c.n]; if r and r.t <= c.t and c.t - r.t < 3.5 then return r, true end end
-        for i = #K.RQ, math.max(1, #K.RQ - 40), -1 do local r = K.RQ[i]; if r.t <= c.t then return c.t - r.t < 1.2 and r or nil, false end end
-    end
-    local function rad(r) return string.format("#%d %s%s (%s)", r.id, r.tool, r.a ~= "" and " \"" .. r.a .. "\"" or "", r.who) end
-    K.coz = function()
-        local n, kal = os.clock(), {}
-        for _, c in ipairs(K.Q) do
-            if n - c.t < 0.35 then kal[#kal + 1] = c else
-                local r, kesin = sebep(c)
-                if r and kesin then r.c[c.k] = (r.c[c.k] or 0) + 1; r.d[c.k] = r.d[c.k] or c.t - r.t end
-                if c.i then yaz(c.i, string.format("DEGISTI | %s%s | sebep: %s", c.k, c.e and " " .. c.e or "", r and rad(r) .. string.format(", %.2f sn once%s", c.t - r.t, kesin and "" or " (tahmin)") or "istek gorulmedi (sunucu ya da fizik)")) end
-                if c.k == "silindi" and not (r and kesin and r.tool:find("Delete", 1, true)) then
-                    K.nk = (K.nk or 0) + 1
-                    if #K.kayip < 300 then K.kayip[#K.kayip + 1] = string.format("[%8.3f] %s | son yeri %s | silme istegi YOK | onceki istek: %s", c.t - W.t0, c.n, c.e or "?", r and rad(r) or "yok") end
-                end
-            end
-        end
-        K.Q = kal
-        while K.ri <= #K.RQ and n - K.RQ[K.ri].t > 3.6 do   -- istegin sonucu belli oldu
-            local r = K.RQ[K.ri]; K.ri = K.ri + 1
-            local oy, top = 0, 0
-            for m, y in pairs(r.y) do local p = m.Parent and m:FindFirstChild("PPart"); if p and p.Anchored and y[2] then local d = (p.Position - y[1]).Magnitude; if d > 0.1 then oy = oy + 1; top = top + d end end end
-            local t = {}
-            for k, v in pairs(r.c) do t[#t + 1] = string.format("%d blok %s (%.2f sn sonra)", v, k, r.d[k]) end
-            if oy > 0 then t[#t + 1] = string.format("%d blok yer degistirdi (ort %.1f stud)", oy, top / oy) end
-            table.sort(t)
-            local s = #t > 0 and table.concat(t, ", ") or "gorunen degisiklik yok"
-            addR(string.format("[%8.3f] SONUC #%d | %s | %d nesne | %s", now(), r.id, r.tool .. (r.a ~= "" and " " .. r.a or ""), #r.l, s))
-            if #K.son < 3000 then K.son[#K.son + 1] = string.format("[%8.3f] %s | %d nesne -> %s%s", r.t - W.t0, rad(r), #r.l, s, r.te and string.format(" | cevap %.0f ms", (r.te - r.t) * 1000) or "") end
-            local key = r.tool .. (r.a ~= "" and " \"" .. r.a .. "\"" or "") .. " (" .. r.who .. ")"
-            local z = K.ozet[key]; if not z then z = {n = 0, bos = 0, c = {}}; K.ozet[key] = z end
-            z.n = z.n + 1; if #t == 0 then z.bos = z.bos + 1 end
-            for k, v in pairs(r.c) do z.c[k] = (z.c[k] or 0) + v end; if oy > 0 then z.c["yer degistirdi"] = (z.c["yer degistirdi"] or 0) + oy end
-            r.y = {}; r.l = {}
-        end
-        if K.ri > 2000 then local l = {}; for i = K.ri, #K.RQ do l[#l + 1] = K.RQ[i] end K.RQ = l; K.ri = 1 end
-    end
-    -- ===== kendi bloklarin: sabit / carpisma / boyut / renk =====
-    local function bagla(m)
-        if K.nb >= MAXB then K.cok = true return end
-        local p = m:FindFirstChild("PPart"); if not p then return end
-        K.nb = K.nb + 1; K.bl[m] = p
-        local function s(k, fn) local ok, g = pcall(function() return p:GetPropertyChangedSignal(k) end); if ok and g then conn(W.bc, g, fn) end end
-        s("Anchored", function() degis(p.Anchored and "sabitlendi" or "sabiti ACILDI", m) end)
-        s("CanCollide", function() degis(p.CanCollide and "carpismasi acildi" or "carpismasi kapandi", m) end)
-        s("Size", function() degis("boyu degisti", m, f(p.Size)) end)
-        s("Color", function() degis("boyandi", m) end)
-        s("Transparency", function() degis("saydamligi degisti", m, f(p.Transparency)) end)
-    end
-    local function envBak()   -- envanter: sahip olunan ve kullanilan
-        local d = LP:FindFirstChild("Data"); if not d then return end
-        for _, v in ipairs(d:GetChildren()) do if v:IsA("ValueBase") or v.ClassName:sub(-5) == "Value" then
-            local a, u = read(v, "Value"), v:GetAttribute("Used")
-            if type(a) == "number" then
-                local o = K.env[v.Name]
-                if not o then K.env[v.Name] = {a = a, u = u or 0, a0 = a, u0 = u or 0, mx = u or 0}
-                elseif o.a ~= a or o.u ~= (u or 0) then
-                    local r; for i = #K.RQ, math.max(1, #K.RQ - 20), -1 do if os.clock() - K.RQ[i].t < 1.5 then r = K.RQ[i] break end end
-                    if #K.envL < 3000 then K.envL[#K.envL + 1] = string.format("[%8.3f] %s | sahip %s -> %s | kullanimda %s -> %s | bos %s | son istek: %s", now(), v.Name, f(o.a), f(a), f(o.u), f(u or 0), f(a - (u or 0)), r and rad(r) or "-") end
-                    o.a = a; o.u = u or 0; o.mx = math.max(o.mx, o.u)
-                end
-            end
-        end end
-    end
-    -- ===== harpun =====
-    K.atis = function(neden, r)
-        local n = os.clock(); FULL = false
-        local h = K.har[#K.har]
-        if h and n - h.t < 0.8 then if r then h.l[#h.l + 1] = string.format("   +%.2f sn ISTEK %s", r.t - h.t, rad(r)) end return end
-        local mh = mouse.Hit
-        h = {t = r and r.t or n, l = {}, hy = {}}
-        h.l[1] = string.format("[%8.3f] ATIS %d | %s | %s | nisan: %s %s", h.t - W.t0, #K.har + 1, neden, ben(mh and mh.Position), mouse.Target and nameOf(mouse.Target) or "bosluk", mh and f(mh.Position) or "")
-        if r then h.l[#h.l + 1] = "   istek " .. rad(r) end
-        K.har[#K.har + 1] = h; add("HARPUN | " .. h.l[1])
-        local o = mouse.Target and K.sec(mouse.Target); if o and modelOf(o) and not K.by[o] then K.ekle(o) end
-    end
-    local BAG = {RopeConstraint = 1, RodConstraint = 1, SpringConstraint = 1, WeldConstraint = 1, Weld = 1, ManualWeld = 1, Motor6D = 1, Attachment = 1, Beam = 1}
-    K.yeni = function(o)   -- atistan sonra olusan ip / kuvvet / kaynak
-        local h = K.har[#K.har]; if not h or os.clock() - h.t > 4 or not (FORCE[o.ClassName] or BAG[o.ClassName]) then return end
-        task.defer(function()
-            if not W.on or not o.Parent or #h.l > 120 then return end
-            local u, ben_ = {}, false
-            for _, x in ipairs(joined(o)) do if x then u[#u + 1] = nameOf(x); if modelOf(x) or LP.Character and x:IsDescendantOf(LP.Character) then ben_ = true end end end
-            if not ben_ and not (modelOf(o) or LP.Character and o:IsDescendantOf(LP.Character)) then return end   -- seninle ilgisi olmayan atlanir
-            local t = {}; for _, p in ipairs(PROPS[o.ClassName] or {}) do local v = read(o, p); if v ~= nil then t[#t + 1] = p .. "=" .. f(v) end end
-            local hp = #u > 0 and " | uclar: " .. table.concat(u, " <-> ") or ""
-            h.l[#h.l + 1] = string.format("   +%.2f sn OLUSTU %s @ %s%s | %s", os.clock() - h.t, o.ClassName, f(o.Parent), hp, kisa(table.concat(t, ", "), 220))
-            for _, x in ipairs(joined(o)) do local m = x and modelOf(x); if m and FORCE[o.ClassName] and not K.by[m] then K.ekle(m) end end
-        end)
-    end
-    -- ===== her kare: izlenen nesneler =====
-    K.kare = function(dt)
-        local n = os.clock()
-        for _, t in ipairs(K.T) do if not t.bitti then
-            local p = t.pp
-            if not p.Parent or not t.o.Parent then
-                t.bitti = true; yaz(t, string.format("KAYBOLDU | son yeri %s | son hizi %.1f | kontrol %s | sabit %s | ondan onceki istek: %s", f(t.p), t.h or 0, t.own and "SENDE" or "sunucuda", tostring(t.anc), t.sr and rad(t.sr) .. string.format(", %.1f sn once", n - t.sr.t) or "yok"), true)
-                pcall(function() t.bb:Destroy() end)
-            else
-                local q = p.Position; local d = (q - t.p).Magnitude; t.p = q
-                t.h = (t.h or 0) * 0.8 + (dt > 0 and d / dt or 0) * 0.2
-                if p.Anchored ~= t.anc then   -- sabit
-                    t.anc = p.Anchored
-                    if not modelOf(t.o) then yaz(t, t.anc and "SABITLENDI" or "SABITI ACILDI") end
-                    if not t.anc then t.a0 = n; t.kg = nil elseif t.own then K.kon[#K.kon + 1] = string.format("N%d %s: sabitlendi, kontrol %.2f sn sende kalmisti", t.no, t.ad, n - (t.ot or n)) end
-                end
-                local o = benim(p); if t.anc then o = false end
-                if o ~= nil and o ~= t.own then
-                    local s
-                    if o then
-                        local sv = servolar(p); t.ot = n
-                        s = string.format("KONTROL SENDE | %s%s | bagli servo/motor: %s", t.a0 and string.format("sabit acildiktan %.2f sn sonra", n - t.a0) or "sabiti zaten acikti", t.q0 and n - t.q0 < 10 and string.format(", kontrol isteginden %.2f sn sonra", n - t.q0) or ", kontrol istegi GITMEDI", sv == 0 and "YOK (SERVOSUZ)" or tostring(sv))
-                        K.kon[#K.kon + 1] = "N" .. t.no .. " " .. t.ad .. ": " .. s
-                    elseif not t.anc then s = string.format("KONTROL GITTI (sunucuya) | %.2f sn sende kaldi | hiz %.1f", n - (t.ot or n), t.h); K.kon[#K.kon + 1] = "N" .. t.no .. " " .. t.ad .. ": " .. s end
-                    t.own = o; if s then yaz(t, s, true) end
-                end
-                -- hareket
-                local m = t.mv
-                if not m then
-                    if (q - t.q).Magnitude > 0.5 then
-                        local w = H.lw[p]; local nd = {}
-                        local r = t.sr and n - t.sr.t < 2.5 and t.sr
-                        if r then nd[#nd + 1] = "olasi istek " .. rad(r) .. string.format(" (%.2f sn once)", n - r.t) end
-                        if H.wr and w and w.CFrame and n - w.CFrame < 0.3 then nd[#nd + 1] = "bir script konumunu yaziyor" end
-                        local fo = {}; pcall(function() for _, x in ipairs(p.Parent:GetDescendants()) do if FORCE[x.ClassName] then fo[#fo + 1] = x.ClassName end end end)
-                        if #fo > 0 then nd[#nd + 1] = "ustunde kuvvet: " .. table.concat(fo, ",") end
-                        local h = K.har[#K.har]; if h and n - h.t < 4 then nd[#nd + 1] = string.format("harpun atisi %d (%.2f sn once)", #K.har, n - h.t); h.l[#h.l + 1] = string.format("   +%.2f sn HAREKET ETTI N%d %s | kontrol %s", n - h.t, t.no, t.ad, t.own and "SENDE" or "sunucuda") end
-                        if #nd == 0 then nd[1] = t.anc and "sunucu tasidi" or "yer cekimi / carpma" end
-                        t.mv = {t = n, a = t.q, y = 0, mx = 0, l = n, b = table.concat(nd, " + ")}; t.n.har = t.n.har + 1
-                        yaz(t, "HAREKET BASLADI | yer " .. f(t.q) .. " | neden: " .. t.mv.b, true)
-                    elseif n - t.qt > 1 then t.q = q; t.qt = n end
-                else
-                    m.y = m.y + d; m.mx = math.max(m.mx, t.h)
-                    if d > 0.02 then m.l = n end
-                    if n - m.l > 0.5 then
-                        yaz(t, string.format("HAREKET BITTI | %.2f sn, yol %.1f stud, en hizli %.0f | %s -> %s (%.1f stud)", m.l - m.t, m.y, m.mx, f(m.a), f(q), (q - m.a).Magnitude), true); t.mv = nil; t.q = q; t.qt = n
-                    end
-                end
-            end
-        end end
-    end
-    -- ===== saniyede 10 =====
-    local tE, tG, tB, gs = 0, 0, 0, ""
-    K.tik = function()
-        local n = os.clock()
-        K.coz()
-        local me, ks = hrp(), {}; for k in pairs(W.keys) do ks[#ks + 1] = k end; table.sort(ks)
-        for _, t in ipairs(K.T) do if not t.bitti then
-            if (t.mv or n - (t.ct or 0) > 1) and #W.O < 120000 then t.ct = n; local p = me and me.Position
-                W.O[#W.O + 1] = table.concat({string.format("%.2f", now()), t.no, t.ad, string.format("%.3f;%.3f;%.3f;%.2f", t.p.X, t.p.Y, t.p.Z, t.h or 0), t.own == nil and "?" or t.own and "sende" or "sunucuda", t.anc and "1" or "0", p and string.format("%.1f;%.1f;%.1f;%.1f", p.X, p.Y, p.Z, (p - t.p).Magnitude) or ";;;", table.concat(ks, "+"), W.tool or ""}, ";") end
-            if t.tx then t.tx.Text = string.format("N%d %s\n%s \u{2022} %.0f stud/sn", t.no, t.ad, t.anc and "SAB\u{0130}T" or t.own == nil and "?" or t.own and "KONTROL SENDE" or "KONTROL SUNUCUDA", t.h or 0); t.tx.TextColor3 = t.anc and Color3.fromRGB(200, 200, 200) or t.own and Color3.fromRGB(120, 255, 140) or Color3.fromRGB(255, 150, 120) end
-        end end
-        if n - tE > 0.5 then tE = n; envBak() end
-        if n - tG > 0.25 then tG = n   -- butun bloklar: kac serbest, kacinin kontrolu sende
-            local sb, kn, bk, sz = 0, 0, 0, 0
-            for m, p in pairs(K.bl) do if p.Parent and m.Parent then if not p.Anchored and m.Name ~= "Servo" and m.Name ~= "Motor" then sb = sb + 1; if bk < 250 then bk = bk + 1; if benim(p) then kn = kn + 1; if sz >= 0 and kn <= 15 and servolar(p) == 0 then sz = sz + 1 end end end end else K.bl[m] = nil end end
-            local s = string.format("serbest %d blok, bakilan %d, kontrolu sende %d, ilk %d'inde servosuz %d", sb, bk, kn, math.min(kn, 15), sz)
-            if s ~= gs then gs = s; if #K.gz < 3000 then K.gz[#K.gz + 1] = string.format("[%8.3f] %s", now(), s) end; K.enS = math.max(K.enS or 0, sz) end
-        end
-        if n - tB > 15 then tB = n; pcall(K.rapor) end
-    end
-    K.isaret = function() if not W.on then return end local me = mouse.Target; K.isr[#K.isr + 1] = string.format("[%8.3f] ISARET %d | %s | fare: %s", now(), #K.isr + 1, ben(), me and nameOf(me) or "bosluk"); add("################ " .. K.isr[#K.isr]); addR("################ " .. K.isr[#K.isr]); note("\u{0130}\u{015F}aret " .. #K.isr .. " kondu") end
-    -- ===== tek dosya rapor =====
-    K.rapor = function()
-        local o = {}
-        local function w(s) o[#o + 1] = s end
-        local function liste(bas, l, mx) w(""); w("======== " .. bas .. " (" .. #l .. ")"); if #l == 0 then w("  yok") end; if #l > mx then w("  ... ilk " .. #l - mx .. " satir atlandi, tamami diger dosyalarda") end; for i = math.max(1, #l - mx + 1), #l do w("  " .. l[i]) end end
-        w("MRLUK TAKIP RAPORU v4 | " .. os.date("%d.%m.%Y %H:%M:%S") .. string.format(" | kayit %.0f sn | bu dosyayi gonder", now()))
-        w("istek kancasi " .. (H.nc and "var" or "YOK") .. " | sahiplik okuma " .. (type(isnetworkowner) == "function" and "var" or "YOK") .. " | izlenen nesne " .. #K.T .. " | izlenen kendi blogun " .. K.nb .. (K.cok and " (sinir, fazlasi izlenmedi)" or ""))
-        w(""); w("======== KISA CEVAP")
-        w("  servosuz kontrol goruldu mu: " .. ((K.enS or 0) > 0 and "EVET (ayni anda en cok " .. K.enS .. " blok, ilk 15'e bakilir)" or (function() for _, s in ipairs(K.kon) do if s:find("SERVOSUZ", 1, true) then return "EVET" end end return "hayir" end)()))
-        for _, n in ipairs({"Servo", "Motor"}) do local e = K.env[n]; if e then w(string.format("  %s: basta sahip %s / kullanimda %s, simdi %s / %s, en cok kullanilan %s", n, f(e.a0), f(e.u0), f(e.a), f(e.u), f(e.mx))) end end
-        w("  istek olmadan kaybolan blok: " .. (K.nk or 0) .. " | harpun atisi: " .. #K.har .. " | isaret: " .. #K.isr)
-        w(""); w("======== HANGI ISTEK NE YAPTI")
-        local z = {}; for k, v in pairs(K.ozet) do z[#z + 1] = {k, v} end; table.sort(z, function(a, b) return a[2].n > b[2].n end)
-        for i = 1, math.min(#z, 60) do local t = {}; for k, v in pairs(z[i][2].c) do t[#t + 1] = v .. " blok " .. k end; table.sort(t); w(string.format("  %s | %d kez | %s%s", z[i][1], z[i][2].n, #t > 0 and table.concat(t, ", ") or "gorunen degisiklik yok", z[i][2].bos > 0 and #t > 0 and " | " .. z[i][2].bos .. " tanesi etkisiz" or "")) end
-        liste("KONTROL ZAMAN CIZELGESI (izlenen nesneler)", K.kon, 300)
-        liste("KONTROL: BUTUN BLOKLARIN", K.gz, 150)
-        for _, t in ipairs(K.T) do liste(string.format("NESNE N%d %s | giden %d, gelen %d, hareket %d", t.no, t.ad, t.n.git, t.n.gel, t.n.har), t.l, 400) end
-        local hl = {}; for _, h in ipairs(K.har) do for _, s in ipairs(h.l) do hl[#hl + 1] = s end end
-        liste("HARPUN", hl, 600)
-        liste("ISARETLER", K.isr, 200); liste("KAYIP BLOKLAR", K.kayip, 200); liste("ENVANTER DEGISIMI", K.envL, 250); liste("ISTEK -> SONUC (sirayla)", K.son, 300)
-        local cl = {}; for _, c in ipairs(W.clicks) do cl[#cl + 1] = string.format("[%8.3f] #%d %s -> %s%s%s", c.t - W.t0, c.n, c.b, kisa(c.l, 80), c.me and " | sen " .. f(c.me) or "", c.h and " | nokta " .. f(c.h) or "") .. (c.e and " | elde " .. c.e or "") end
-        liste("TIKLAMALARIN", cl, 300)
-        pcall(WF, "0_RAPOR.txt", table.concat(o, "\n"))
-    end
-    K.basla = function()
-        K.sifirla(); K.enS = nil; K.nk = nil; K.cok = nil; tE = 0; tG = 0; tB = os.clock(); gs = ""
-        local r = folder()
-        if r then
-            for i, m in ipairs(r:GetChildren()) do bagla(m) if i % 200 == 0 then task.wait() end end
-            conn(W.bc, r.ChildAdded, function(m) degis("kondu", m); task.defer(function() if W.on and m.Parent then bagla(m) end end) end)
-            conn(W.bc, r.ChildRemoved, function(m) local p = K.bl[m] or m:FindFirstChild("PPart"); degis("silindi", m, p and f(p.Position)); K.bl[m] = nil end)
-        end
-        conn(W.bc, WS.DescendantAdded, K.yeni)
-        conn(W.conns, UIS.InputBegan, function(i, gp)
-            if i.KeyCode == Enum.KeyCode.F8 then K.isaret() return end
-            if i.UserInputType.Name ~= "MouseButton1" and i.UserInputType.Name ~= "Touch" then return end
-            if K.seciyor and not gp then
-                local o, h = K.sec(mouse.Target); if not o then if h then note(h) end return end
-                if K.by[o] then K.cikar(o); note("\u{00C7}\u{0131}kar\u{0131}ld\u{0131}: " .. o.Name) else local t = K.ekle(o); if t then note("N" .. t.no .. " izleniyor: " .. t.ad) end end
-            elseif K.harMod and not gp then K.atis("tik (harpun modu)") end
-        end)
-        envBak()
-    end
-    K.bitir = function()
-        pcall(K.coz)
-        for _, r in ipairs(K.RQ) do r.t = math.min(r.t, os.clock() - 4) end   -- bekleyen isteklerin sonucu da yazilsin
-        pcall(K.coz); pcall(K.rapor)
-        for _, t in ipairs(K.T) do pcall(function() t.kutu:Destroy() end); pcall(function() t.bb:Destroy() end) end
-    end
-end
-
--- ---------------------------------------------------------------- olcum (saniyede 10)
-local lp0, acc, tg, q0, fps = nil, 0, 0, nil, 60
-local Stats = game:GetService("Stats")
-local function kb(n) local v = read(Stats, n); return type(v) == "number" and v or nil end
-local function n2(v) return v and string.format("%.2f", v) or "" end
-local function v3c(v) return v and string.format("%.2f;%.2f;%.2f", v.X, v.Y, v.Z) or ";;" end
-local MK = {W = 1, A = 1, S = 1, D = 1, Q = 1, E = 1, Space = 1, LeftControl = 1, Up = 1, Down = 1, Left = 1, Right = 1}
-W.kdown = function(k) if MK[k] and W.fp and W.fp[1] and W.fp[1].p.Parent and not W.fp[1].p.Anchored and not W.kwait then W.kwait = {k = k, t = os.clock(), p = W.fp[1].p.Position, tp = W.tpos} end end
-W.kup = function(k) W.kwait = nil; if MK[k] and W.fp and W.fp[1] and (W.rvm or 0) > 5 then W.kstop = {k = k, t = os.clock(), p = W.fp[1].p.Position, l = os.clock()} end end
-local function focus()   -- fizigi yazilacak parcalar: kok, secili blok, kuvvetli blok, servo/motor/teker parcalari
-    W.fdirty = false; W.fpT = os.clock(); W.fp = {}
-    local pp = W.pp
-    if not pp or not pp.Parent then return end
-    local got = {}
-    local function put(p)
-        if not p or got[p] or #W.fp >= 10 or not p:IsA("BasePart") then return end
-        got[p] = true
-        local m = modelOf(p)
-        W.fp[#W.fp + 1] = {p = p, n = f(p):gsub("kendi blogun ", ""), bp = p:FindFirstChildOfClass("BodyPosition"), bg = p:FindFirstChildOfClass("BodyGyro"), bf = p:FindFirstChildOfClass("BodyForce"), h = m and m:FindFirstChildWhichIsA("HingeConstraint", true)}
-    end
-    put(pp.AssemblyRootPart); put(pp)
-    local cs = {}
-    for m in pairs(W.ms or {}) do for _, o in ipairs(m:GetDescendants()) do if FORCE[o.ClassName] then put(o.Parent) elseif o:IsA("Constraint") then cs[#cs + 1] = o end end end
-    for _, o in ipairs(cs) do for _, x in ipairs(joined(o)) do put(x) end end
-end
-local pv = setmetatable({}, {__mode = "k"})
-local tph = 0
-local function v3(v) return v and string.format("%.3f;%.3f;%.3f", v.X, v.Y, v.Z) or ";;" end
-local function phys(now)
-    if W.fdirty or now - (W.fpT or 0) > 2 then focus() end
-    local fp = W.fp
-    if not fp or not fp[1] or not fp[1].p.Parent then return end
-    local rp = fp[1].p
-    -- tusa tepki / durma
-    local kw, ks = W.kwait, W.kstop
-    if kw then
-        if kw.tp and W.tpos and not kw.a and (W.tpos - kw.tp).Magnitude > 0.05 then kw.a = now - kw.t end
-        if (rp.Position - kw.p).Magnitude > 0.5 then
-            add(string.format("TEPKI | %s basildi | hedef %s ms'de, blok %.0f ms'de hareket etti", kw.k, kw.a and string.format("%.0f", kw.a * 1000) or "?", (now - kw.t) * 1000))
-            W.tep[#W.tep + 1] = (now - kw.t) * 1000; W.kwait = nil
-        elseif now - kw.t > 2 then add("TEPKI | " .. kw.k .. " basildi, 2 sn icinde blok kipirdamadi"); W.kwait = nil end
-    end
-    local q = pv[rp]
-    if ks then
-        if q and (rp.Position - q[1]).Magnitude > 0.03 then ks.l = now end
-        if now - ks.l > 0.2 then
-            local d = (rp.Position - ks.p).Magnitude
-            add(string.format("DURMA | %s birakildi | %.0f ms sonra durdu, bu arada %.1f stud kaydi", ks.k, (ks.l - ks.t) * 1000, d)); W.dur[#W.dur + 1] = (ks.l - ks.t) * 1000; W.kstop = nil
-        elseif now - ks.t > 4 or next(W.keys) then W.kstop = nil end
-    end
-    local fine = now < (W.fine or 0)
-    local write = fine or now - tph >= 0.1
-    if write then tph = now end
-    local keys
-    for i, e in ipairs(fp) do
-        local p = e.p
-        if p.Parent then
-            local pos, vel = p.Position, p.AssemblyLinearVelocity
-            local o = pv[p]
-            local rv, ac
-            if o and now > o[3] then local dt = now - o[3]; rv = (pos - o[1]) / dt; ac = (vel - o[2]) / dt end
-            pv[p] = {pos, vel, now}
-            local bp = e.bp and e.bp.Parent and e.bp
-            local er, fc
-            if bp then
-                W.tpos = bp.Position; er = bp.Position - pos; fc = er * bp.P - vel * bp.D
-                if er.Magnitude > (W.ermax or 0) then W.ermax = er.Magnitude end
-            end
-            if write and #W.F < 120000 then
-                if not keys then local t = {}; for k in pairs(W.keys) do t[#t + 1] = k end table.sort(t); keys = table.concat(t, "+") end
-                local mass = p.AssemblyMass
-                if mass ~= mass or mass > 1e12 then mass = nil end
-                local ge, ro
-                pcall(function() local a, b, c = p.CFrame:ToOrientation(); ro = string.format("%.1f;%.1f;%.1f", math.deg(a), math.deg(b), math.deg(c)) end)
-                if e.bg and e.bg.Parent then pcall(function() local _, a = (p.CFrame:Inverse() * e.bg.CFrame):ToAxisAngle(); ge = math.deg(a) end) end
-                W.F[#W.F + 1] = table.concat({string.format("%.3f", now - W.t0), H.fr, e.n, v3(pos), ro or ";;", v3(vel), v3(rv), v3(ac), v3(p.AssemblyAngularVelocity), v3(er), v3(fc), e.bf and e.bf.Parent and n2(e.bf.Force.Y) or "", v3(mass and ac and ac * mass), n2(ge), e.h and n2(read(e.h, "CurrentAngle")) or "", e.h and n2(read(e.h, "ServoMaxTorque")) or "", n2(mass), own(p), n2(tonumber(real(p, "ReceiveAge"))), p.Anchored and 1 or 0, keys}, ";")
-            end
-        end
-    end
-end
-local nets   -- agdaki butun sayaclar (adi ne olursa olsun)
-local function netstats(moving)
-    if not nets then
-        nets = {}
-        pcall(function() for _, o in ipairs(Stats.Network:GetDescendants()) do local ok, v = pcall(function() return o:GetValue() end); if ok and type(v) == "number" then nets[#nets + 1] = o end end end)
-        local t = {}; for _, o in ipairs(nets) do t[#t + 1] = o.Name .. "=" .. f(o:GetValue()) end
-        add("AG SAYACLARI | " .. (#t > 0 and table.concat(t, ", ") or "okunamadi"))
-    end
-    for _, o in ipairs(nets) do
-        local ok, v = pcall(function() return o:GetValue() end)
-        if ok and moving ~= nil then
-            local r = W.net[o.Name]; if not r then r = {0, 0, 0, 0}; W.net[o.Name] = r end
-            local i = moving and 1 or 3
-            r[i] = r[i] + v; r[i + 1] = r[i + 1] + 1
-        end
-    end
-end
-local function drift()   -- bloklar koke gore yerinde mi (kopma / kayma)
-    local pp = W.pp
-    local root = pp and pp.Parent and pp.AssemblyRootPart
-    if not root or root.Anchored then return end
-    local n = 0
-    for m in pairs(W.ms or {}) do
-        local p = m:FindFirstChild("PPart")
-        n = n + 1; if n > 400 then break end
-        if p and not p.Anchored then
-            local r = root.CFrame:PointToObjectSpace(p.Position)
-            local o = W.rel[p]
-            if not o or o[2] ~= root then W.rel[p] = {r, root}
-            elseif (r - o[1]).Magnitude > 0.3 then add(string.format("BLOK KAYDI | %s yapidaki yerinden %.1f stud oynadi", f(m), (r - o[1]).Magnitude)); W.rel[p] = {r, root}; W.ndrift = W.ndrift + 1 end
-        end
-    end
-end
-local function step(dt)
-    if not W.on then return end
-    H.fr = H.fr + 1
-    fps = fps + ((dt > 0 and 1 / dt or 60) - fps) * 0.1
-    local pp = W.pp
-    if pp and not pp.Parent then add("SECILI YAPI SILINDI"); W.pp = nil; W.ms = nil; W.auto = true; W.manual = false; W.fp = nil; W.kwait = nil; W.kstop = nil; pp = nil; q0 = nil end
-    if pp and pp.Parent then   -- tek karede sicrama = konum elle yaziliyor
-        local p = pp.Position
-        if lp0 and not pp.Anchored then
-            local d, v = (p - lp0).Magnitude, pp.AssemblyLinearVelocity.Magnitude
-            if d > (v + 30) * dt * 1.8 + 0.4 then W.jump = W.jump + 1; if W.jump <= 12 then add(string.format("SICRAMA | tek karede %.1f stud (hizi %.1f): konumu elle yaziliyor", d, v)) end end
-        end
-        lp0 = p
-    else lp0 = nil end
-    local okp, ep = pcall(phys, os.clock()); if not okp and not W.perr then W.perr = true; add("FIZIK HATASI: " .. tostring(ep)) end
-    if W.K then local ok, er = pcall(W.K.kare, dt); if not ok and not W.kerr then W.kerr = true; add("NESNE HATASI: " .. tostring(er)) end end
-    acc = acc + dt
-    if acc < 0.1 then return end
-    acc = 0
-    if W.K then local ok, er = pcall(W.K.tik); if not ok and not W.kerr then W.kerr = true; add("NESNE HATASI: " .. tostring(er)) end end
-    local me, cam = hrp(), WS.CurrentCamera
-    local mh = mouse.Hit and mouse.Hit.Position
-    if mh and mh.Magnitude > 1e5 then mh = nil end
-    local ks = {}
-    for k in pairs(W.keys) do ks[#ks + 1] = k end
-    table.sort(ks)
-    local mp, mv = me and me.Position, me and me.AssemblyLinearVelocity
-    local bp, bv = pp and pp.Parent and pp.Position, pp and pp.Parent and pp.AssemblyLinearVelocity
-    local now = os.clock()
-    if W.fsw then W.fsw = false; q0 = nil end
-    local rv, sp, rx = nil, kb("PhysicsSendKbps"), kb("PhysicsReceiveKbps")
-    if bp and q0 and now > q0[2] then rv = (bp - q0[1]) / (now - q0[2]) end
-    q0 = bp and {bp, now} or nil; W.rvm = rv and rv.Magnitude or 0
-    local root = bp and (pp.AssemblyRootPart or pp)
-    local ow, age = root and own(root), root and real(root, "ReceiveAge")
-    if type(age) ~= "number" then age = nil end
-    local ping
-    pcall(function() ping = Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
-    if #W.C < 60000 then W.C[#W.C + 1] = table.concat({string.format("%.2f", os.clock() - W.t0), v3c(mp), v3c(mv), v3c(me and me.CFrame.LookVector), v3c(cam and cam.CFrame.Position), v3c(cam and cam.CFrame.LookVector), v3c(mh), table.concat(ks, "+"), W.tool or "", W.state or "", W.down.MouseButton1 and "1" or "0", v3c(bp), v3c(bv), v3c(bp and pp.AssemblyAngularVelocity), rv and n2(rv.Magnitude) or "", ow or "", n2(age), n2(sp), n2(rx), n2(kb("DataSendKbps")), n2(kb("DataReceiveKbps")), n2(ping), n2(fps)}, ";") end
-    if bp then
-        local o, r = ow, pp.AssemblyRootPart
-        if o ~= W.ow then add("SAHIPLIK | hareketi hesaplayan: " .. o); W.ow = o end
-        if r ~= W.root then add(string.format("KOK PARCA | %s | kutle %.1f", r and f(r) or "-", pp.AssemblyMass)); W.root = r end
-        if mp and rv and not pp.Anchored and #W.S < 20000 then W.S[#W.S + 1] = {b = bp, v = rv, sv = bv.Magnitude, k = table.concat(ks, "+"), dn = W.down.MouseButton1, cl = cam and cam.CFrame.LookVector, sp = sp, age = age, ow = ow, me = mp, mv = mv, look = me.CFrame.LookVector, fare = mh, kam = cam and cam.CFrame.Position + cam.CFrame.LookVector * 15} end
-    end
-    local rad = real(LP, "SimulationRadius")
-    if type(rad) == "number" and math.abs(rad - (W.rad or -1)) > math.max(5, (W.rad or 0) * 0.2) then add("SAHIPLIK ALANI (SimulationRadius) = " .. f(rad)); W.rad = rad end
-    if not W.manual and now - (W.tsw or 0) > 0.5 then   -- izlenen yapi durduysa, su an surulen yapiya gec
-        W.tsw = now
-        local best, bt, cur
-        for o, t in pairs(W.mvt) do
-            local mm = o.Parent and modelOf(o.Parent)
-            if mm then if W.ms and W.ms[mm] then if now - t < 1.5 then cur = true end elseif now - t < 0.4 and (not bt or t > bt) then best, bt = mm, t end end
-        end
-        if best and not cur and best ~= W.m then add("BASKA YAPI SURULUYOR: izleme ona gecti"); W.auto = false; W.setBlock(best) return end
-    end
-    if now - tg > 2 and W.pp and W.pp.Parent then   -- yapi degisti mi
-        tg = now
-        local ms, order = group(W.pp)
-        W.ms = W.ms or {}
-        for _, m in ipairs(order) do if not W.ms[m] then W.ms[m] = true; if W.id[m] then add("YAPIYA BAGLANDI | " .. f(m)) else joinM(m, "YAPIYA KATILDI") end end end
-        for m in pairs(W.ms) do if not ms[m] then add("YAPIDAN AYRILDI | " .. f(m)); W.ms[m] = nil end end
-        snap(order); drift()
-    end
-    if now - (W.tnet or 0) > 0.5 then W.tnet = now; local m; if rv then if rv.Magnitude > 20 then m = true elseif rv.Magnitude < 2 then m = false end end netstats(m) end
-    writes()
-    requests()
-end
-
--- ---------------------------------------------------------------- SONUC: blok neyi takip ediyor
-local AX = {"X", "Y", "Z"}
-local function fit(S, key)   -- hiz = k * (hedef - blok) + c ; donus: aciklama orani, k, denge farki
-    local ssT, ssE, ks, off, n = 0, 0, {}, {}, 0
-    for _, a in ipairs(AX) do
-        local sx, sy, sxx, sxy, m = 0, 0, 0, 0, 0
-        for _, s in ipairs(S) do if s[key] then local x, y = s[key][a] - s.b[a], s.v[a]; m = m + 1; sx = sx + x; sy = sy + y; sxx = sxx + x * x; sxy = sxy + x * y end end
-        if m < 20 then return nil end
-        n = m
-        local den = m * sxx - sx * sx
-        local k = den > 1e-6 and (m * sxy - sx * sy) / den or 0
-        local c = (sy - k * sx) / m
-        for _, s in ipairs(S) do if s[key] then local e = s.v[a] - (k * (s[key][a] - s.b[a]) + c); ssE = ssE + e * e; ssT = ssT + (s.v[a] - sy / m) ^ 2 end end
-        ks[a] = k; off[a] = math.abs(k) > 0.05 and c / k or 0   -- blok hedeften bu kadar ileride durur
-    end
-    return ssT > 1 and 1 - ssE / ssT or 0, ks, off, n
-end
-local function result()
-    local S = W.S or {}
-    add("============ SONUC")
-    if #S < 20 then add("Yeterli olcum yok (blok secilmedi ya da sabitti)") else
-        local NM = {me = "SEN (karakterin)", fare = "FARENIN gosterdigi yer", kam = "KAMERANIN 15 stud onu"}
-        local L = {}
-        for _, k in ipairs({"me", "fare", "kam"}) do local r, ks, of, n = fit(S, k); if r then L[#L + 1] = {r = r, k = k, ks = ks, of = of, n = n} end end
-        table.sort(L, function(a, b) return a.r > b.r end)
-        for i, e in ipairs(L) do add(string.format("%s%s | uyum %%%.0f | hiz, 1 stud uzaklik basina X %.2f Y %.2f Z %.2f stud/sn | durdugu yer: hedefin %.1f/%.1f/%.1f yaninda | %d olcum", i == 1 and "TAKIP EDIYORSA EN OLASI HEDEF: " or "   ", NM[e.k], math.max(0, e.r) * 100, e.ks.X, e.ks.Y, e.ks.Z, e.of.X, e.of.Y, e.of.Z, e.n)) end
-        if L[1] and L[1].r < 0.5 then add("Uyum dusuk: hicbiri net degil") end
-        local vmax, st, nst = 0, Vector3.new(), 0
-        for _, s in ipairs(S) do vmax = math.max(vmax, s.v.Magnitude); if s.v.Magnitude < 2 and s.mv.Magnitude < 2 then st = st + (s.b - s.me); nst = nst + 1 end end
-        -- tuslar
-        local K, mvK, mvN, nN = {}, 0, 0, 0
-        local function med(l) table.sort(l); return #l > 0 and l[math.ceil(#l / 2)] or 0 end
-        for i = 2, #S do
-            local a, b = S[i - 1], S[i]
-            if a.k == b.k then
-                local g = K[b.k]; if not g then g = {h = {}, y = {}, a = {}, sv = {}}; K[b.k] = g end
-                local h = math.sqrt(b.v.X ^ 2 + b.v.Z ^ 2)
-                g.h[#g.h + 1] = h; g.y[#g.y + 1] = b.v.Y; g.sv[#g.sv + 1] = b.sv
-                if h > 3 and b.cl then local d = math.deg(math.atan2(b.v.X, -b.v.Z) - math.atan2(b.cl.X, -b.cl.Z)); g.a[#g.a + 1] = (d + 180) % 360 - 180 end
-                if b.k == "" and not b.dn then nN = nN + 1; if b.v.Magnitude > 3 then mvN = mvN + 1 end elseif b.v.Magnitude > 3 then mvK = mvK + 1 end
-            end
-        end
-        local me0, still = S[1].me, true
-        for _, s in ipairs(S) do if (s.me - me0).Magnitude > 3 then still = false break end end
-        if mvK >= 10 and nN >= 10 and mvN / nN < 0.35 then add(string.format("SURUS: TUSLA SURULUYOR | tus yokken olcumlerin %%%.0f'inde hareket var%s", mvN / nN * 100, still and " | karakterin hic kipirdamadi, yani blok seni takip etmiyor" or ""))
-        else add(string.format("SURUS: tusla suruldugu net degil | tus yokken hareket %d/%d olcum", mvN, nN)) end
-        local kl = {}
-        for k, g in pairs(K) do if #g.h >= 3 then kl[#kl + 1] = {k, g} end end
-        table.sort(kl, function(a, b) return #a[2].h > #b[2].h end)
-        W.spd = {}
-        for i = 1, math.min(14, #kl) do local k, g = kl[i][1], kl[i][2]; W.spd[#W.spd + 1] = {k == "" and "(tus yok)" or k, string.format("yatay %.0f, dikey %.0f", med(g.h), med(g.y))}; add(string.format("   tus %-16s gercek hiz yatay %.0f, dikey %.0f | oyunun gosterdigi hiz %.0f | kameraya gore yon %s | %d olcum", k == "" and "(yok)" or k, med(g.h), med(g.y), med(g.sv), #g.a > 0 and string.format("%.0f derece", med(g.a)) or "-", #g.h)) end
-        -- hareket sunucuya gidiyor mu
-        local mo, st2, nm2, ns2, ow, ag, na = 0, 0, 0, 0, 0, 0, 0
-        for _, s in ipairs(S) do
-            if s.ow == "SENDE" then ow = ow + 1 end
-            if s.age then ag = math.max(ag, s.age); na = na + 1 end
-            if s.sp then if s.v.Magnitude > 20 then mo = mo + s.sp; nm2 = nm2 + 1 elseif s.v.Magnitude < 2 then st2 = st2 + s.sp; ns2 = ns2 + 1 end end
-        end
-        local up = nm2 >= 10 and ns2 >= 10 and (mo / nm2 > st2 / ns2 * 1.4 + 0.3)
-        local zero = mo + st2 == 0
-        add(string.format("HAREKET SUNUCUYA GIDIYOR MU: %s | giden fizik verisi: hareketliyken %s, dururken %s KB/sn | sahiplik olcumlerin %%%.0f'inde sende | blogun son guncelleme yasi en cok %s", ow / #S > 0.9 and "BUYUK IHTIMALLE EVET (kontrol hep sende)" or zero and "fizik verisi okunamadi (hep 0)" or (nm2 < 10 or ns2 < 10) and "karar icin olcum az (biraz da dur)" or up and "ISARET VAR (fizik verisi artiyor)" or "ISARET YOK", nm2 > 0 and n2(mo / nm2) or "?", ns2 > 0 and n2(st2 / ns2) or "?", ow / #S * 100, na > 0 and n2(ag) .. " sn (0 = sen hesapliyorsun)" or "okunamadi"))
-        add("(kesin cevap: ikinci hesapla bak)")
-        for n, r in pairs(W.net) do if r[2] >= 5 and r[4] >= 5 then local a, b = r[1] / r[2], r[3] / r[4]; if a < 1e6 and a > b * 1.3 + 0.2 then add(string.format("   ag %-28s hareketliyken %.2f, dururken %.2f%s", n, a, b, a > b * 1.3 + 0.2 and "  <-- hareketle artiyor" or "")) end end end
-        add(string.format("en buyuk hiz %.1f%s | sicrama %d", vmax, nst > 0 and " | ikiniz de dururken blok sana gore " .. f(st / nst) or "", W.jump))
-    end
-end
-local function avg(l) local s = 0; for _, v in ipairs(l) do s = s + v end return #l > 0 and s / #l or nil end
-local function settings()   -- ayarlarin once / sonra tablosu; ayni olanlar birlesir
-    local rows, ix = {}, {}
-    for _, x in ipairs(W.set) do
-        for _, p in ipairs(x.o) do
-            local e = x.p[p]
-            if e.n > 0 or x.force then
-                local who = {}; for w, n in pairs(e.w or {}) do who[#who + 1] = w end table.sort(who)
-                local k, v = x.l .. "." .. p, e.n == 0 and e.z .. " (degismedi)" or e.a .. " -> " .. e.z .. " (" .. table.concat(who, "+") .. ")"
-                if p == "Position" or p == "CFrame" then v = "surekli degisiyor (" .. table.concat(who, "+") .. ")" end
-                if (p == "Size" or p == "Color") and e.n > 0 then v = "blok basina ayarlandi (" .. table.concat(who, "+") .. ")" end
-                local id = k .. "|" .. v
-                if ix[id] then ix[id].n = ix[id].n + 1 else ix[id] = {k = k, v = v, n = 1, t = e.t}; rows[#rows + 1] = ix[id] end
-            end
-        end
-    end
-    return rows
-end
-local function compare()   -- kaydi ozetle, digeriyle karsilastir
-    local HS = game:GetService("HttpService")
-    local o, seenk = {}, {}
-    local function put(g, k, v) local id = g .. " | " .. k; local n = 2; while seenk[id] do id = g .. " | " .. k .. " (" .. n .. ")"; n = n + 1 end seenk[id] = true; o[#o + 1] = {id, tostring(v)} end
-    local cnt = {}
-    for m, id in pairs(W.id) do if id > (W.id0 or 0) then cnt[m.Name] = (cnt[m.Name] or 0) + 1 end end
-    for k, n in pairs(cnt) do put("BLOK", k, n .. " adet") end
-    if W.mass then put("YAPI", "toplam kutle", f(W.mass)) end
-    if W.shot then put("YAPI", "kok parca", (W.shot[1]:match("kok parca: (.-),") or "?"):gsub("#%d+", "")) end
-    for i, g in ipairs(W.rq) do if g.who == "SCRIPT" and i <= 60 then put("ISTEK SIRASI", g.tool .. (g.a ~= "" and " " .. g.a or ""), g.n .. " istek") end end
-    for _, r in ipairs(settings()) do put("AYAR", r.k, r.v .. (r.n > 1 and " x" .. r.n or "")) end
-    for _, x in ipairs(W.mv or {}) do put("KUVVET", x[1], x[2]:match("= (kutle x .+)") or x[2]) end
-    for k, w in pairs(W.wc) do put("YAZMA", k, w.n < 20 and "birkac kez" or w.r / w.n > 0.5 and "surekli, degistirerek" or "surekli, ayni degeri") end
-    for k, n in pairs(W.act) do put("CAGRI", k, n < 20 and "birkac kez" or "surekli") end
-    for _, x in ipairs(W.spd or {}) do put("HIZ", x[1], x[2]) end
-    if avg(W.tep) then put("TEPKI", "tusa basinca", string.format("%.0f ms", avg(W.tep))) end
-    if avg(W.dur) then put("TEPKI", "durma", string.format("%.0f ms", avg(W.dur))) end
-    put("KOPMA", "yerinden oynayan blok", W.ndrift)
-    local me, ot = W.mine and "bizim" or "diger", W.mine and "diger" or "bizim"
-    pcall(function() WF("kayit_" .. me .. ".json", HS:JSONEncode(o)) end)
-    local ok, b = pcall(function() return HS:JSONDecode(RF("kayit_" .. ot .. ".json")) end)
-    if not ok or type(b) ~= "table" then add("KARSILASTIRMA: " .. ot .. " kaydi henuz yok; onu da kaydedince farklar yazilir") return end
-    local A, B = W.mine and b or o, W.mine and o or b   -- A = diger script, B = bizim
-    local mb, ma, L, same = {}, {}, {}, 0
-    for _, x in ipairs(B) do mb[x[1]] = x[2] end
-    for _, x in ipairs(A) do ma[x[1]] = x[2] end
-    for _, x in ipairs(A) do if mb[x[1]] == nil then L[#L + 1] = "BIZDE YOK  | " .. x[1] .. " | diger: " .. x[2] elseif mb[x[1]] ~= x[2] then L[#L + 1] = "FARKLI     | " .. x[1] .. " | diger: " .. x[2] .. " | bizim: " .. mb[x[1]] else same = same + 1 end end
-    for _, x in ipairs(B) do if ma[x[1]] == nil then L[#L + 1] = "BIZDE FAZLA| " .. x[1] .. " | bizim: " .. x[2] end end
-    table.sort(L)
-    table.insert(L, 1, "DIGER SCRIPT ile BIZIM karsilastirma | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | ayni olan " .. same .. ", fark " .. #L)
-    pcall(function() WF("5_karsilastirma.txt", table.concat(L, "\n")) end)
-    for i = 1, math.min(#L, 80) do add((i == 1 and "KARSILASTIRMA: " or "   ") .. L[i]) end
-end
-local function recipe()
-    local function top(t, n) local l = {}; for k, v in pairs(t or {}) do l[#l + 1] = {k, v} end table.sort(l, function(a, b) return a[2] > b[2] end); local o = {}; for i = 1, math.min(n, #l) do o[i] = l[i][1] .. " x" .. l[i][2] end return #o > 0 and table.concat(o, ", ") or "YOK" end
-    add("yapidaki kuvvetler: " .. top(W.force, 15)); add("en cok degisen: " .. top(W.chg, 15))
-    add("============ ISTEKLER (ayrinti 2_istekler.txt)" .. (W.okReq and "" or " | DIKKAT: kendini deneme tam gecmedi, liste eksik olabilir"))
-    local ql = {}
-    for k, r in pairs(W.req) do ql[#ql + 1] = {k, r} end
-    table.sort(ql, function(a, b) return a[2].n > b[2].n end)
-    if #ql == 0 then add("giden istek YOK") end
-    addR("============ OZET")
-    for i, x in ipairs(ql) do
-        local r = x[2]
-        local s = string.format("x%-5d %s:%s | ilk %.1f sn, son %.1f sn%s", r.n, x[1], r.m, r.ft - W.t0, r.lt - W.t0, r.nr and string.format(" | cevap ort %.0f ms, en uzun %.0f ms", r.ms / r.nr, r.mx) or r.m:lower() == "invokeserver" and " | CEVAP GELMEDI" or "")
-        if i <= 40 then add(s) end addR(s)
-    end
-    if W.chat then add("(sohbet istekleri yazilmadi: " .. W.chat .. ")") end
-    add("gelen istekler: " .. top(W.inc, 25))
-    add("============ TARIF (bu yapinin aynisi icin gorulenler)")
-    add("1) YAPI"); for _, x in ipairs(W.shot or {"yakalanamadi"}) do add("   " .. x) end
-    add("2) KUVVETLER (ilk degerleri)"); for i = 1, math.min(20, #W.rec) do add("   " .. W.rec[i]) end if #W.rec == 0 then add("   yok") end
-    for _, x in ipairs(W.mv or {}) do add("   SON DEGER " .. x[1] .. " = " .. x[2]) end
-    add("   hedeften en cok geride kalma: " .. (W.ermax and n2(W.ermax) .. " stud" or "?") .. " | tusa tepki ort " .. (avg(W.tep) and string.format("%.0f ms", avg(W.tep)) or "?") .. " | durma ort " .. (avg(W.dur) and string.format("%.0f ms", avg(W.dur)) or "?") .. " | yerinden oynayan blok " .. W.ndrift)
-    add("2b) AYARLAR: ILK DEGER -> SON DEGER (kim degistirdi)")
-    for i, r in ipairs(settings()) do if i > 120 then break end add(string.format("   %s%s = %s%s", r.k, r.n > 1 and " x" .. r.n or "", r.v, r.t and string.format(" | %.2f sn", r.t) or "")) end
-    add("2c) ISTEK SIRASI")
-    local t1
-    for i, g in ipairs(W.rq) do if g.who ~= "oyun" and i <= 80 then t1 = t1 or g.t; add(string.format("   +%.2f sn | %s %s | %d istek%s", g.t - t1, g.tool, g.a, g.n, g.te and string.format(" | hepsi %.0f ms'de cevaplandi", (g.te - g.t) * 1000) or "")) end end
-    add("2d) TIKLAMALAR VE ARDINDAN GIDEN ISTEKLER (1,5 sn icinde)")
-    local any1
-    for _, c in ipairs(W.clicks) do if c.r then any1 = true; add(string.format("   #%d %s %s | %s", c.n, c.b, tostring(c.l):sub(1, 50), top(c.r, 10))) end end
-    if not any1 then add("   istek gonderten tik yok") end
-    add("3) BIR KAREDE YAZDIKLARI, SIRAYLA (" .. W.wfr .. " karede)")
-    local sl = {}
-    for k, n in pairs(W.seq) do sl[#sl + 1] = {k, n} end
-    table.sort(sl, function(a, b) return a[2] > b[2] end)
-    for i = 1, math.min(8, #sl) do add(string.format("   %d karede: %s", sl[i][2], sl[i][1])) end
-    if #sl == 0 then add("   yakalanmadi" .. (H.ni and "" or " (executor desteklemiyor)")) end
-    add("   toplam yazma: " .. top(W.wk, 25))
-    local wl = {}
-    for k, w in pairs(W.wc) do wl[#wl + 1] = {k, w} end
-    table.sort(wl, function(a, b) return a[2].n > b[2].n end)
-    for i = 1, math.min(30, #wl) do local w = wl[i][2]; add(string.format("   %s: %d kez yazdi, %d'inde deger gercekten degisti%s", wl[i][1], w.n, w.r, w.gn > 0 and string.format(" | adim ort %.2f, en cok %.2f stud", w.g / w.gn, w.gm) or " | son deger " .. tostring(w.v))) end
-    if W.other then add("   (yapinin disindaki parcalara " .. W.other .. " yazma sayilmadi)") end
-    if #W.snapd > 0 then table.sort(W.snapd); add(string.format("   ELLE CEKME: %d kez; hedeften geride kalma en az %.1f, orta %.1f, en cok %.1f stud iken cekildi", #W.snapd, W.snapd[1], W.snapd[math.ceil(#W.snapd / 2)], W.snapd[#W.snapd])) end
-    add("4) CAGIRDIKLARI: " .. top(W.act, 30))
-    add("5) SCRIPTIN SUNUCUYA ISTEKLERI (ornek)")
-    local any
-    for _, x in ipairs(ql) do if x[2].ex then for _, e in ipairs(x[2].ex) do any = true; add("   " .. x[1] .. ":" .. x[2].m .. " | " .. e) end end end
-    if not any then add("   yok") end
-    add(string.format("6) konan blok %d, silinen %d%s", W.placed or 0, W.gone or 0, W.over and " | 500'den sonrasi izlenmedi: " .. W.over or ""))
-end
-local HEAD = "sn;ben x;ben y;ben z;hizim x;hizim y;hizim z;bakis x;bakis y;bakis z;kamera x;kamera y;kamera z;kamera bakis x;kamera bakis y;kamera bakis z;fare x;fare y;fare z;tuslar;alet;durum;sol tik;blok x;blok y;blok z;blok hiz x;blok hiz y;blok hiz z;donme x;donme y;donme z;gercek hiz;sahip;guncelleme yasi;fizik giden;fizik gelen;veri giden;veri gelen;ping;fps"
-local FHEAD = "sn;kare;parca;x;y;z;donme x;donme y;donme z;hiz x;hiz y;hiz z;gercek hiz x;gercek hiz y;gercek hiz z;ivme x;ivme y;ivme z;acisal x;acisal y;acisal z;hedefe x;hedefe y;hedefe z;konum kuvveti x (hesap);konum kuvveti y (hesap);konum kuvveti z (hesap);yukari kuvvet;net kuvvet x;net kuvvet y;net kuvvet z;yon hatasi derece;mentese acisi;servo tork;kutle;sahip;guncelleme yasi;sabit;tuslar"
-local function save(all)   -- sadece yeni satirlar eklenir (kasmasin)
-    for _, x in ipairs({{"1_olaylar.txt", W.L, "L"}, {"2_istekler.txt", W.R, "R"}, {"4_olcum.csv", W.C, "C"}, {"3_fizik.csv", W.F, "F"}, {"6_nesneler.csv", W.O or {}, "O"}}) do
-        local n, l, k = x[1], x[2], x[3]
-        local from = W.sv[k] or 0
-        if all or not appendfile or from == 0 then
-            if pcall(function() WF(n, (k == "C" and HEAD .. "\n" or k == "F" and FHEAD .. "\n" or k == "O" and "sn;no;ad;x;y;z;hiz;kontrol;sabit;sen x;sen y;sen z;uzaklik;tuslar;alet\n" or "") .. table.concat(l, "\n") .. "\n") end) then W.sv[k] = #l end
-        elseif #l > from then
-            if pcall(function() AF(n, table.concat(l, "\n", from + 1) .. "\n") end) then W.sv[k] = #l end
-        end
-    end
-end
-W.start = function()
-    W.R = {}; W.sv = {}; W.id = {}; W.nid = 0; W.rec = {}; W.seq = {}; W.nseq = 0; W.wfr = 0; W.wr = {}; W.wk = {}; W.act = {}; W.pan = {}; W.auto = true; W.pp = nil; W.m = nil; W.ms = nil; W.shot = nil; W.nsnap = nil; W.placed = nil; W.gone = nil; W.over = nil; W.chat = nil; W.rad = nil; W.err = nil; W.stepN = 0; seen = setmetatable({}, {__mode = "k"})
-    W.mvt = setmetatable({}, {__mode = "k"}); W.manual = false; W.tsw = nil; W.fsw = nil; W.id0 = 0; W.set = {}; W.wc = {}; W.snapd = {}; W.rq = {}; W.clicks = {}; W.nclick = 0; W.click = nil; W.F = {}; W.fp = nil; W.fdirty = false; W.fine = 0; W.tep = {}; W.dur = {}; W.net = {}; W.rel = setmetatable({}, {__mode = "k"}); W.ndrift = 0; W.mv = nil; W.mass = nil; W.kwait = nil; W.kstop = nil; W.tpos = nil; W.ermax = nil; W.perr = nil; W.other = nil; W.spd = nil; nets = nil; pv = setmetatable({}, {__mode = "k"})
-    W.L = {}; W.C = {}; W.req = {}; W.inc = {}; W.keys = {}; W.down = {}; W.S = {}; W.force = {}; W.chg = {}; W.jump = 0; W.nF = 0; W.t0 = os.clock(); W.on = true
-    H.buf = {}; H.wb = {}; H.ab = {}; H.on = true; if W.wrOn == nil then W.wrOn = true end H.wr = W.wrOn
-    add("TAKIP IZLEYICI v4.1 | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | istek kancasi " .. (H.nc and "kuruldu" or "KURULAMADI") .. ", dogrudan cagri " .. tostring(H.nf) .. "/3, yazma kancasi " .. (H.ni and "kuruldu" or "KURULAMADI"))
-    addR("GIDEN / GELEN ISTEKLER | " .. os.date("%d.%m.%Y %H:%M:%S"))
-    W.kerr = nil; selftest(); blocks(); local okK, eK = pcall(W.K.basla); if not okK then add("NESNE HATASI: " .. tostring(eK)) end
-    player(); conn(W.conns, RunS.Heartbeat, function(dt) local ok, e = pcall(step, dt); if not ok and not W.err then W.err = true; add("OLCUM HATASI: " .. tostring(e)) end end)
-    task.spawn(function() while W.on do task.wait(3); if W.on and W.dirty then W.dirty = false; save() end end end)
-end
-W.stop = function()
-    if not W.on then return end
-    pcall(writes); pcall(requests); H.on = false; H.wr = false; pcall(W.K.bitir)
-    for _, fn in ipairs({result, recipe, compare}) do local ok, e = pcall(fn); FULL = false; if not ok then add("SONUC HATASI: " .. tostring(e)) end end
-    W.on = false
-    drop(W.conns); drop(W.bc); if W.cc then drop(W.cc) end
-    if W.wait then W.wait:Disconnect(); W.wait = nil end
-    if W.box then pcall(function() W.box:Destroy() end); W.box = nil end
-    W.pp = nil; W.ms = nil; save(true)
-    note(hasDir and "Kaydedildi: workspace/MRLUK_Izleyici klas\u{00F6}r\u{00FC}" or "Kaydedildi: MRLUK_Izleyici_ ile ba\u{015F}layan dosyalar")
-end
-
--- ---------------------------------------------------------------- panel
-local gui = Instance.new("ScreenGui"); gui.Name = "MRLUK_Takip"; gui.ResetOnSpawn = false; gui.DisplayOrder = 1000002
-W.gui = gui
-if not pcall(function() gui.Parent = gethui() end) or not gui.Parent then if not pcall(function() gui.Parent = CoreGui end) or not gui.Parent then gui.Parent = LP:FindFirstChildOfClass("PlayerGui") end end
-local fr = Instance.new("Frame", gui); fr.Size = UDim2.new(0, 230, 0, 424); fr.Position = UDim2.new(1, -246, 0, 80); fr.BackgroundColor3 = Color3.fromRGB(18, 18, 22); fr.BackgroundTransparency = 0.06; fr.BorderSizePixel = 0; fr.Active = true; fr.Draggable = true
-Instance.new("UICorner", fr).CornerRadius = UDim.new(0, 8)
-local function el(cls, x, y, w, h, txt, col)
-    local o = Instance.new(cls, fr); o.Position = UDim2.new(0, x, 0, y); o.Size = UDim2.new(0, w, 0, h); o.Font = Enum.Font.GothamBold; o.TextSize = 13; o.TextColor3 = Color3.new(1, 1, 1); o.Text = txt; o.BorderSizePixel = 0
-    if col then o.BackgroundColor3 = col; Instance.new("UICorner", o).CornerRadius = UDim.new(0, 6) else o.BackgroundTransparency = 1; o.TextXAlignment = Enum.TextXAlignment.Left end
-    return o
-end
-el("TextLabel", 10, 6, 180, 20, "Takip izleyici v4.1")
-local bX = el("TextButton", 200, 6, 22, 20, "X", Color3.fromRGB(110, 40, 40))
-local st = el("TextLabel", 10, 28, 212, 34, ""); st.TextSize = 11; st.TextWrapped = true; st.TextColor3 = Color3.fromRGB(170, 200, 170)
-local bB = el("TextButton", 10, 66, 210, 32, "BLOK SE\u{00C7}", Color3.fromRGB(50, 90, 150))
-local bS = el("TextButton", 10, 252, 210, 34, "", Color3.fromRGB(160, 60, 60))
-local bW = el("TextButton", 10, 102, 210, 26, "", Color3.fromRGB(50, 90, 60)); bW.TextSize = 12
-local STEP = {"Di\u{011F}er scripti a\u{00E7}, yap\u{0131}y\u{0131} KUR", "5 sn hi\u{00E7}bir \u{015F}eye dokunma", "Sadece W ile s\u{00FC}r (5 sn)", "A, S, D: tek tek bas", "Space, sonra Ctrl", "BOOST a\u{00E7}/kapat, her birinde W", "Panel: ROT ve UP/DOWN d\u{00FC}\u{011F}meleri", "5 sn hi\u{00E7}bir \u{015F}eye dokunma", "STOP & CLEAR ALL, 5 sn bekle, KAYDET"}
-local sl = el("TextLabel", 10, 132, 212, 44, ""); sl.TextSize = 12; sl.TextWrapped = true; sl.TextColor3 = Color3.fromRGB(255, 215, 120)
-local bN = el("TextButton", 10, 180, 210, 30, "", Color3.fromRGB(110, 85, 30))
-local bK = el("TextButton", 10, 216, 210, 28, "", Color3.fromRGB(70, 60, 110)); bK.TextSize = 12
-local bO = el("TextButton", 10, 294, 210, 32, "", Color3.fromRGB(40, 110, 130))
-local bH = el("TextButton", 10, 330, 103, 28, "", Color3.fromRGB(120, 70, 40)); bH.TextSize = 11
-local bI = el("TextButton", 117, 330, 103, 28, "\u{0130}\u{015E}ARET (F8)", Color3.fromRGB(120, 100, 30)); bI.TextSize = 11
-local kl = el("TextLabel", 10, 362, 212, 56, ""); kl.TextSize = 11; kl.TextWrapped = true; kl.TextColor3 = Color3.fromRGB(150, 220, 255)
-local function draw()
-    local K = W.K
-    bO.Text = K.seciyor and "SE\u{00C7}\u{0130}M A\u{00C7}IK: t\u{0131}kla ekle/\u{00E7}\u{0131}kar" or "NESNE EKLE / \u{00C7}IKAR"; bO.BackgroundColor3 = K.seciyor and Color3.fromRGB(45, 130, 70) or Color3.fromRGB(40, 110, 130)
-    bH.Text = "HARPUN: " .. (K.harMod and "A\u{00C7}IK" or "OTO"); bH.BackgroundColor3 = K.harMod and Color3.fromRGB(170, 90, 40) or Color3.fromRGB(90, 62, 45)
-    do local n, k = 0, 0; for _, t in ipairs(K.T or {}) do if not t.bitti then n = n + 1; if t.own then k = k + 1 end end end
-        local e = K.env and K.env.Servo; kl.Text = string.format("%d nesne izleniyor, %d'inin kontrol\u{00FC} sende\nServo: %s \u{2022} at\u{0131}\u{015F} %d \u{2022} i\u{015F}aret %d\nBana g\u{00F6}nder: 0_RAPOR.txt", n, k, e and string.format("%d kullan\u{0131}mda / %d", e.u, e.a) or "?", #(K.har or {}), #(K.isr or {})) end
-    bK.Text = "Kaydedilen: " .. (W.mine and "B\u{0130}Z\u{0130}M TEST" or "D\u{0130}\u{011E}ER SCRIPT")
-    bW.Text = "Kim yaz\u{0131}yor: " .. (W.wrOn and "A\u{00C7}IK" or "KAPALI (kasmaz)"); bW.BackgroundColor3 = W.wrOn and Color3.fromRGB(45, 110, 65) or Color3.fromRGB(70, 70, 80)
-    local n = W.stepN or 0
-    sl.Text = n == 0 and "S\u{0131}ray\u{0131} kaydetmek i\u{00E7}in alttaki d\u{00FC}\u{011F}meye bas" or "Ad\u{0131}m " .. n .. "/" .. #STEP .. ": " .. STEP[n]
-    bN.Text = n == 0 and "ADIM 1'E BA\u{015E}LA" or n < #STEP and "BU ADIM B\u{0130}TT\u{0130} \u{2192} SONRAK\u{0130}" or "SON ADIM"
-    st.Text = W.wait and "Takip eden blo\u{011F}a t\u{0131}kla" or not W.on and "Durdu. Klas\u{00F6}r: workspace/MRLUK_Izleyici" or string.format("Kay\u{0131}tta %.0f sn \u{2022} %d sat\u{0131}r\n%s", os.clock() - W.t0, #W.L, W.pp and W.m.Name .. " \u{2022} " .. W.nF .. " kuvvet" or "yap\u{0131} bekleniyor") .. (W.on and " \u{2022} " .. #W.R .. " istek" or "")
-    bB.Text = W.wait and "vazge\u{00E7}" or "BLOK SE\u{00C7} (gerekirse)"
-    bS.Text = W.on and "\u{25A0} DURDUR VE KAYDET" or "\u{25CF} YEN\u{0130}DEN BA\u{015E}LAT"; bS.BackgroundColor3 = W.on and Color3.fromRGB(160, 60, 60) or Color3.fromRGB(45, 130, 70)
-end
-bB.MouseButton1Click:Connect(function()
-    if W.wait then W.wait:Disconnect(); W.wait = nil draw() return end
-    if not W.on then W.start() end
-    W.wait = UIS.InputBegan:Connect(function(i, gp)
-        if gp or (i.UserInputType.Name ~= "MouseButton1" and i.UserInputType.Name ~= "Touch") then return end
-        local m = modelOf(mouse.Target)
-        if not m then note("Kendi blogun degil, tekrar tikla") return end
-        W.wait:Disconnect(); W.wait = nil
-        W.manual = true; local ok, e = pcall(W.setBlock, m); if not ok then add("SECIM HATASI: " .. tostring(e)) end
-        draw()
-    end)
-    draw()
-end)
-bO.MouseButton1Click:Connect(function() if not W.on then W.start() end W.K.seciyor = not W.K.seciyor; draw() end)
-bH.MouseButton1Click:Connect(function() W.K.harMod = not W.K.harMod; add("HARPUN MODU " .. (W.K.harMod and "acildi" or "kapandi")); draw() end)
-bI.MouseButton1Click:Connect(function() W.K.isaret(); draw() end)
-bK.MouseButton1Click:Connect(function() W.mine = not W.mine; add("KAYDEDILEN: " .. (W.mine and "bizim test" or "diger script")); draw() end)
-bW.MouseButton1Click:Connect(function() W.wrOn = not W.wrOn; H.wr = W.on and W.wrOn; add("KIM YAZIYOR izlemesi " .. (W.wrOn and "acildi" or "kapandi")); draw() end)
-bN.MouseButton1Click:Connect(function() if W.on and W.stepN < #STEP then W.stepN = W.stepN + 1
-        if W.stepN == 1 then   -- onceki denemeler ozete karismasin
-            pcall(requests); pcall(writes)
-            W.id0 = W.nid; W.set = {}; W.wc = {}; W.snapd = {}; W.rq = {}; W.wr = {}; W.wk = {}; W.seq = {}; W.nseq = 0; W.wfr = 0; W.act = {}; W.S = {}; W.tep = {}; W.dur = {}; W.rec = {}; W.force = {}; W.nF = 0; W.chg = {}; W.net = {}; W.clicks = {}; W.click = nil; W.mv = nil; W.mass = nil; W.shot = nil; W.nsnap = nil; W.ndrift = 0; W.ermax = nil; W.jump = 0; W.req = {}; W.placed = nil; W.gone = nil; W.other = nil; W.F = {}; W.sv.F = 0; W.manual = false
-            add("OZET SIFIRLANDI: sonuc ve tarif bundan sonrasini anlatir")
-        end; add("######## ADIM " .. W.stepN .. " | " .. STEP[W.stepN]); addR(string.format("[%8.3f] ######## ADIM %d", os.clock() - W.t0, W.stepN)) end draw() end)
-bS.MouseButton1Click:Connect(function() if W.on then W.stop() else W.start() end draw() end)
-W.close = function() pcall(W.stop); pcall(function() gui:Destroy() end); GENV.MRLUK_TAKIP = nil end
-bX.MouseButton1Click:Connect(W.close)
-W.start(); draw()
-task.spawn(function() while gui.Parent do draw(); task.wait(0.5) end end)
-note("Kay\u{0131}t ba\u{015F}lad\u{0131}. \u{015E}imdi di\u{011F}er scripti a\u{00E7} ve yap\u{0131}y\u{0131} kur.")
-end
-
 -- ################ EFEKT ################
 IZ.efekt = function(...)
 --[[
@@ -9901,398 +8453,6 @@ log("Yapi Izleyici v1 hazir")
 notify("haz\u{0131}r: yap\u{0131} kur, sonra YAPIYI KAYDET")
 end
 
--- ################ BLOK ################
-IZ.blok = function(...)
---[[ MRLUK_BlokIzle.lua  -- BLOK AKTIVITE izleyicisi (bagimsiz)
-     Amac: arsaya KONAN / SILINEN / TASINAN bloklari ve ozelliklerini kaydeder:
-           ne blok, hangi konum/pozisyon, ANCHOR mi, COLLISION acik mi, boyut, materyal, yogunluk, golge, saydamlik.
-     SADECE gozlem (Workspace.Blocks okunur). Kod cikarmaz, korumayi atlatmaz.
-     Kullanim: calistir -> (gerekirse oyuncu adi yaz) -> BASLA -> DURDUR ve KAYDET -> MRLUK_blokizle.txt'yi at.
-]]--
-local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
-local LP = Players.LocalPlayer
-local OUT = "MRLUK_blokizle.txt"
-
-pcall(function() local o = CoreGui:FindFirstChild("MRLUK_BlokIzleGui"); if o then o:Destroy() end end)
-
-local buf, t0 = {}, os.clock()
-local function stamp() return string.format("%8.3f", os.clock() - t0) end
-local function L(s) buf[#buf+1] = "["..stamp().."] "..tostring(s); pcall(function() writefile(OUT, table.concat(buf,"\n")) end) end
-local function notify(t) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title="BlokIzle", Text=tostring(t), Duration=3}) end) end
-local function v3(v) return string.format("%.1f/%.1f/%.1f", v.X, v.Y, v.Z) end
-
--- bir blogun PPart'indan ozellikleri oku
-local function blockInfo(model)
-    local pp = model:FindFirstChild("PPart") or model:FindFirstChildWhichIsA("BasePart")
-    if not pp then return nil end
-    local dens
-    pcall(function()
-        local cpp = pp.CustomPhysicalProperties
-        if cpp then dens = cpp.Density end
-    end)
-    if not dens then
-        local dv = model:FindFirstChild("Density") or pp:FindFirstChild("Density")
-        if dv and dv:IsA("ValueBase") then dens = dv.Value end
-    end
-    return {
-        name = model.Name,
-        pos = pp.Position,
-        size = pp.Size,
-        anchored = pp.Anchored,
-        cancollide = pp.CanCollide,
-        castshadow = pp.CastShadow,
-        transparency = pp.Transparency,
-        material = pp.Material and pp.Material.Name or "?",
-        color = pp.Color,
-        density = dens,
-        pp = pp,
-    }
-end
-local function fmtInfo(i)
-    return string.format("%s | konum %s | boyut %s | ANCHOR %s | COLLISION %s | golge %s | saydam %.2f | materyal %s | yogunluk %s | renk %d,%d,%d",
-        i.name, v3(i.pos), v3(i.size), tostring(i.anchored), tostring(i.cancollide), tostring(i.castshadow),
-        i.transparency, i.material, (i.density and string.format("%.2f", i.density) or "-"),
-        math.floor(i.color.R*255), math.floor(i.color.G*255), math.floor(i.color.B*255))
-end
-
--- durum
-local tracking = false
-local folder = nil
-local conns = {}
-local propConns = {}
-local counts = {}       -- [name] = adet
-local anchTrue, anchFalse, colTrue, colFalse = 0, 0, 0, 0
-local placed, removed, moved = 0, 0, 0
-local watched = {}      -- [model] = son konum (tasima tespiti)
-
-local function clearConns()
-    for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-    for _, c in ipairs(propConns) do pcall(function() c:Disconnect() end) end
-    conns, propConns = {}, {}
-end
-
-local function onNewBlock(model, ilk)
-    if not tracking or not model:IsA("Model") then return end
-    task.spawn(function()
-        local tries = 0
-        local info = blockInfo(model)
-        while not info and tries < 20 do task.wait(0.05); info = blockInfo(model); tries += 1 end
-        if not info then return end
-        counts[info.name] = (counts[info.name] or 0) + 1
-        if info.anchored then anchTrue += 1 else anchFalse += 1 end
-        if info.cancollide then colTrue += 1 else colFalse += 1 end
-        if not ilk then placed += 1 end
-        watched[model] = info.pos
-        L((ilk and "VAR  | " or "KONDU | ") .. fmtInfo(info))
-        -- ozellik DEGISIMI izle (anchor/collision/pozisyon sonradan degisebilir)
-        local pp = info.pp
-        if pp then
-            propConns[#propConns+1] = pp:GetPropertyChangedSignal("Anchored"):Connect(function()
-                if tracking then L("  DEGIS anchor | " .. info.name .. " -> " .. tostring(pp.Anchored)) end
-            end)
-            propConns[#propConns+1] = pp:GetPropertyChangedSignal("CanCollide"):Connect(function()
-                if tracking then L("  DEGIS collision | " .. info.name .. " -> " .. tostring(pp.CanCollide)) end
-            end)
-        end
-    end)
-end
-
-local function onRemove(model)
-    if not tracking or not model:IsA("Model") then return end
-    if watched[model] then
-        removed += 1
-        L("SILINDI | " .. model.Name .. " | son konum " .. v3(watched[model]))
-        watched[model] = nil
-    end
-end
-
--- tasima tespiti (periyodik: izlenen bloklarin konumu degistiyse)
-local function moveScan()
-    while tracking do
-        for model, lastPos in pairs(watched) do
-            if model and model.Parent then
-                local pp = model:FindFirstChild("PPart") or model:FindFirstChildWhichIsA("BasePart")
-                if pp then
-                    local d = (pp.Position - lastPos).Magnitude
-                    if d > 0.5 then
-                        moved += 1
-                        L(string.format("TASINDI | %s | %s -> %s (%.1f stud)", model.Name, v3(lastPos), v3(pp.Position), d))
-                        watched[model] = pp.Position
-                    end
-                end
-            else
-                watched[model] = nil
-            end
-        end
-        task.wait(0.3)
-    end
-end
-
-local function hookFolder(name)
-    clearConns()
-    local blocksF = workspace:FindFirstChild("Blocks")
-    folder = blocksF and blocksF:FindFirstChild(name)
-    if not folder then L("UYARI: '" .. name .. "' arsa klasoru bulunamadi (Workspace.Blocks altinda). Dogru ad?") return false end
-    L("izlenen arsa: Workspace.Blocks." .. name .. " (su an " .. #folder:GetChildren() .. " nesne)")
-    for _, c in ipairs(folder:GetChildren()) do onNewBlock(c, true) end
-    conns[#conns+1] = folder.ChildAdded:Connect(function(c) onNewBlock(c, false) end)
-    conns[#conns+1] = folder.ChildRemoved:Connect(function(c) onRemove(c) end)
-    task.spawn(moveScan)
-    return true
-end
-
-local function dumpSummary()
-    L("")
-    L("========== OZET ==========")
-    L(string.format("sure %.1f sn | konan %d | silinen %d | tasinan %d", os.clock()-t0, placed, removed, moved))
-    local names = {}
-    for nm in pairs(counts) do names[#names+1] = nm end
-    table.sort(names, function(a,b) return counts[a] > counts[b] end)
-    L("----- TUR BASINA adet -----")
-    local line = {}
-    for _, nm in ipairs(names) do line[#line+1] = nm .. "=" .. counts[nm] end
-    L("  " .. table.concat(line, " "))
-    L(string.format("----- ANCHOR: acik %d, kapali %d | COLLISION: acik %d, kapali %d -----", anchTrue, anchFalse, colTrue, colFalse))
-    L("========== OZET SONU ==========")
-    pcall(function() writefile(OUT, table.concat(buf,"\n")) end)
-end
-
--- ---- UI ----
-local gui = Instance.new("ScreenGui"); gui.Name = "MRLUK_BlokIzleGui"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 9999
-local _p=false
-pcall(function() if gethui then gui.Parent=gethui(); _p=gui.Parent~=nil end end)
-if not _p then pcall(function() gui.Parent=CoreGui; _p=gui.Parent~=nil end) end
-if not _p then pcall(function() gui.Parent=LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui",5) end) end
-local lbl = Instance.new("TextLabel", gui)
-lbl.Size = UDim2.new(0,340,0,34); lbl.Position = UDim2.new(0,12,0,12)
-lbl.BackgroundColor3 = Color3.fromRGB(20,20,24); lbl.BackgroundTransparency = 0.1
-lbl.TextColor3 = Color3.fromRGB(150,220,160); lbl.Font = Enum.Font.Code; lbl.TextSize = 13
-lbl.Text = " BlokIzle: arsa bloklari (BASLA'ya bas)"
-local nameBox = Instance.new("TextBox", gui)
-nameBox.Size = UDim2.new(0,340,0,28); nameBox.Position = UDim2.new(0,12,0,50)
-nameBox.BackgroundColor3 = Color3.fromRGB(32,33,38); nameBox.TextColor3 = Color3.fromRGB(235,235,240)
-nameBox.PlaceholderText = "oyuncu adi (bos = kendin)"; nameBox.PlaceholderColor3 = Color3.fromRGB(120,120,130)
-nameBox.Text = ""; nameBox.Font = Enum.Font.Code; nameBox.TextSize = 13; nameBox.ClearTextOnFocus = false
-local b1 = Instance.new("TextButton", gui)
-b1.Size = UDim2.new(0,165,0,30); b1.Position = UDim2.new(0,12,0,84)
-b1.BackgroundColor3 = Color3.fromRGB(60,110,70); b1.TextColor3 = Color3.fromRGB(255,255,255)
-b1.Font = Enum.Font.Code; b1.TextSize = 14; b1.Text = "BASLA"
-local b2 = Instance.new("TextButton", gui)
-b2.Size = UDim2.new(0,165,0,30); b2.Position = UDim2.new(0,187,0,84)
-b2.BackgroundColor3 = Color3.fromRGB(150,60,60); b2.TextColor3 = Color3.fromRGB(255,255,255)
-b2.Font = Enum.Font.Code; b2.TextSize = 14; b2.Text = "DURDUR ve KAYDET"
-
-b1.MouseButton1Click:Connect(function()
-    if tracking then return end
-    buf = {}; t0 = os.clock(); counts = {}; watched = {}
-    anchTrue, anchFalse, colTrue, colFalse = 0,0,0,0; placed, removed, moved = 0,0,0
-    tracking = true
-    local who = nameBox.Text ~= "" and nameBox.Text or LP.Name
-    L("=== MRLUK BlokIzle === izlenen oyuncu=" .. who)
-    L("satir: KONDU = yeni blok | SILINDI = silinen | TASINDI = yer degisti | DEGIS = anchor/collision degisti")
-    if not hookFolder(who) then tracking = false; b1.Text = "BASLA"; lbl.Text = " BlokIzle: klasor yok"; return end
-    lbl.Text = " BlokIzle: izliyor (" .. who .. ")"
-    b1.Text = "calisiyor"
-    notify("BlokIzle basladi")
-end)
-b2.MouseButton1Click:Connect(function()
-    if not tracking then return end
-    tracking = false
-    clearConns()
-    dumpSummary()
-    lbl.Text = " BlokIzle: bitti -> " .. OUT
-    b1.Text = "BASLA"
-    notify("BlokIzle kaydedildi: " .. OUT)
-end)
-end
-
--- ################ ALET ################
-IZ.alet = function(...)
---[[ MRLUK_ToolIzle.lua  -- TOOL AKTIVITE izleyicisi (bagimsiz)
-     Amac: Backpack/Character'daki TUM tool'lari (oyunun + executor/baska script enjekte) listeler;
-           ele alma / birakma olaylarini zaman, siklik ve SIRA ile kaydeder.
-     SADECE gozlem: tool varligi + equip/unequip telemetrisi. Kod cikarmaz, korumayi atlatmaz.
-     Kullanim: calistir -> "BASLA" -> "DURDUR ve KAYDET" -> MRLUK_toolizle.txt'yi at.
-]]--
-local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
-local LP = Players.LocalPlayer
-local OUT = "MRLUK_toolizle.txt"
-
-pcall(function() local o = CoreGui:FindFirstChild("MRLUK_ToolIzleGui"); if o then o:Destroy() end end)
-
-local buf, t0 = {}, os.clock()
-local function stamp() return string.format("%8.3f", os.clock() - t0) end
-local function L(s) buf[#buf+1] = "["..stamp().."] "..tostring(s); pcall(function() writefile(OUT, table.concat(buf,"\n")) end) end
-local function notify(t) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title="ToolIzle", Text=tostring(t), Duration=3}) end) end
-
--- bir tool'un kokeni/ozeti (OYUN mu, ENJEKTE mi)
-local function toolInfo(t)
-    local rfs, scripts, vals, parts = {}, 0, 0, 0
-    for _, c in ipairs(t:GetDescendants()) do
-        if c:IsA("RemoteFunction") or c:IsA("RemoteEvent") or c:IsA("UnreliableRemoteEvent") then rfs[#rfs+1] = c.Name
-        elseif c:IsA("LuaSourceContainer") then scripts += 1
-        elseif c:IsA("ValueBase") then vals += 1
-        elseif c:IsA("BasePart") then parts += 1 end
-    end
-    -- koken tahmini: oyun tool'u genelde RF + script tasir; enjekte tool genelde Instance.new (RF/script yok)
-    local koken
-    if #rfs > 0 or scripts > 0 then koken = "OYUN (RF/script var)"
-    else koken = "ENJEKTE? (executor/baska script - RF/script yok)" end
-    return koken, rfs, scripts, vals, parts
-end
-
--- durum
-local tracking = false
-local stats = {}      -- [name] = {equip, unequip, firstT, lastEquipT, heldTotal, minGap, lastEquipClock, order}
-local orderSeq = {}   -- ele alma sirasi (ad listesi)
-local orderN = 0
-local lastAnyEquip = nil   -- herhangi bir tool'un son ele alinma ani (degisim ms'i icin)
-local seen = {}       -- goruldu mu (ilk gorme logu icin)
-
-local function ensureStat(nm)
-    if not stats[nm] then
-        stats[nm] = {equip=0, unequip=0, firstT=os.clock()-t0, heldTotal=0, minGap=math.huge, lastEquipClock=nil, order=0}
-    end
-    return stats[nm]
-end
-
-local function onNewTool(t, nereden)
-    if not tracking then return end
-    if seen[t] then return end
-    seen[t] = true
-    local koken, rfs, scripts, vals, parts = toolInfo(t)
-    L(string.format("TOOL YENI | %s | %s | yer %s | parca %d, istek %d (%s), script %d, deger %d",
-        t.Name, koken, nereden, parts, #rfs, table.concat(rfs, ","), scripts, vals))
-end
-
-local function onEquip(t)
-    if not tracking then return end
-    local nm = t.Name
-    local s = ensureStat(nm)
-    s.equip += 1
-    orderN += 1
-    s.order = s.order == 0 and orderN or s.order
-    orderSeq[#orderSeq+1] = nm
-    local now = os.clock()
-    if s.lastEquipClock then
-        local gap = now - s.lastEquipClock
-        if gap < s.minGap then s.minGap = gap end
-    end
-    s.lastEquipClock = now
-    s.lastEquipT = now
-    local swMs = lastAnyEquip and (now - lastAnyEquip) * 1000 or nil
-    lastAnyEquip = now
-    L(string.format("ELE ALINDI | %-14s | #%d | toplam %d | onceki degisimden %s", nm, orderN, s.equip, swMs and string.format("%.0f ms", swMs) or "-"))
-end
-
-local function onUnequip(t)
-    if not tracking then return end
-    local nm = t.Name
-    local s = ensureStat(nm)
-    s.unequip += 1
-    local heldMs = nil
-    if s.lastEquipT then local h = os.clock() - s.lastEquipT; s.heldTotal += h; heldMs = h * 1000 end
-    L(string.format("BIRAKILDI  | %-14s | toplam %d | elde tuttu %s", nm, s.unequip, heldMs and string.format("%.0f ms", heldMs) or "-"))
-end
-
--- baglanti kurulumu
-local conns = {}
-local function clearConns() for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end conns = {} end
-
-local function hookContainers()
-    clearConns()
-    local char = LP.Character
-    local bp = LP:FindFirstChild("Backpack")
-    -- mevcut tool'lari tani
-    if bp then for _, c in ipairs(bp:GetChildren()) do if c:IsA("Tool") then onNewTool(c, "Backpack") end end end
-    if char then for _, c in ipairs(char:GetChildren()) do if c:IsA("Tool") then onNewTool(c, "Character"); if tracking then end end end end
-    -- Character: Tool eklenmesi = ELE ALMA, cikmasi = BIRAKMA
-    if char then
-        conns[#conns+1] = char.ChildAdded:Connect(function(c) if c:IsA("Tool") then onNewTool(c, "Character"); onEquip(c) end end)
-        conns[#conns+1] = char.ChildRemoved:Connect(function(c) if c:IsA("Tool") then onUnequip(c) end end)
-    end
-    -- Backpack: yeni tool belirmesi (enjekte dahil)
-    if bp then
-        conns[#conns+1] = bp.ChildAdded:Connect(function(c) if c:IsA("Tool") then onNewTool(c, "Backpack") end end)
-    end
-    -- karakter yenilenince yeniden bagla
-    conns[#conns+1] = LP.CharacterAdded:Connect(function() task.wait(0.5); if tracking then hookContainers() end end)
-end
-
-local function dumpSummary()
-    L("")
-    L("========== OZET ==========")
-    L("sure: " .. string.format("%.1f", os.clock()-t0) .. " sn")
-    -- tool tablosu
-    local names = {}
-    for nm in pairs(stats) do names[#names+1] = nm end
-    table.sort(names, function(a,b) return (stats[a].equip or 0) > (stats[b].equip or 0) end)
-    L("----- TOOL BASINA (ele alma sayisi / birakma / toplam elde tutma / en kisa ele alma araligi / ilk sira) -----")
-    for _, nm in ipairs(names) do
-        local s = stats[nm]
-        L(string.format("  %-15s | ele alma %3d | birakma %3d | elde toplam %7.0f ms | ort elde %6.0f ms | en kisa ara %s ms | ilk #%d",
-            nm, s.equip, s.unequip, s.heldTotal*1000, (s.equip>0 and s.heldTotal/s.equip*1000 or 0),
-            (s.minGap==math.huge and "-" or string.format("%.0f", s.minGap*1000)), s.order))
-    end
-    -- sira dizisi (ilk 120)
-    L("----- ELE ALMA SIRASI (ad dizisi) -----")
-    local seq = {}
-    for i, nm in ipairs(orderSeq) do seq[#seq+1] = nm; if i >= 120 then seq[#seq+1] = "..."; break end end
-    L("  " .. table.concat(seq, " > "))
-    -- siklik (equip/dakika)
-    local dur = math.max(0.001, os.clock()-t0)
-    L("----- SIKLIK (ele alma / dakika) -----")
-    for _, nm in ipairs(names) do
-        L(string.format("  %-20s | %.1f /dk", nm, stats[nm].equip / dur * 60))
-    end
-    L("========== OZET SONU ==========")
-    pcall(function() writefile(OUT, table.concat(buf,"\n")) end)
-end
-
--- ---- UI ----
-local gui = Instance.new("ScreenGui"); gui.Name = "MRLUK_ToolIzleGui"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true; gui.DisplayOrder = 9999
-local _p=false
-pcall(function() if gethui then gui.Parent=gethui(); _p=gui.Parent~=nil end end)
-if not _p then pcall(function() gui.Parent=CoreGui; _p=gui.Parent~=nil end) end
-if not _p then pcall(function() gui.Parent=LP:FindFirstChildOfClass("PlayerGui") or LP:WaitForChild("PlayerGui",5) end) end
-local lbl = Instance.new("TextLabel", gui)
-lbl.Size = UDim2.new(0,320,0,36); lbl.Position = UDim2.new(0,12,0,12)
-lbl.BackgroundColor3 = Color3.fromRGB(20,20,24); lbl.BackgroundTransparency = 0.1
-lbl.TextColor3 = Color3.fromRGB(150,200,255); lbl.Font = Enum.Font.Code; lbl.TextSize = 13
-lbl.Text = " ToolIzle: tum tool'lar (BASLA'ya bas)"
-local b1 = Instance.new("TextButton", gui)
-b1.Size = UDim2.new(0,155,0,30); b1.Position = UDim2.new(0,12,0,52)
-b1.BackgroundColor3 = Color3.fromRGB(60,110,70); b1.TextColor3 = Color3.fromRGB(255,255,255)
-b1.Font = Enum.Font.Code; b1.TextSize = 14; b1.Text = "BASLA"
-local b2 = Instance.new("TextButton", gui)
-b2.Size = UDim2.new(0,155,0,30); b2.Position = UDim2.new(0,177,0,52)
-b2.BackgroundColor3 = Color3.fromRGB(150,60,60); b2.TextColor3 = Color3.fromRGB(255,255,255)
-b2.Font = Enum.Font.Code; b2.TextSize = 14; b2.Text = "DURDUR ve KAYDET"
-
-b1.MouseButton1Click:Connect(function()
-    if tracking then return end
-    tracking = true
-    buf = {}; t0 = os.clock(); stats = {}; orderSeq = {}; orderN = 0; seen = {}
-    L("=== MRLUK ToolIzle === oyuncu=" .. LP.Name .. " | executor tool aktivite izleme")
-    L("izleme basladi: Character'a giren Tool = ELE ALMA, cikan = BIRAKMA. Backpack'e gelen yeni Tool loglanir (enjekte dahil).")
-    hookContainers()
-    lbl.Text = " ToolIzle: izliyor..."
-    b1.Text = "calisiyor"
-    notify("ToolIzle basladi")
-end)
-b2.MouseButton1Click:Connect(function()
-    if not tracking then return end
-    tracking = false
-    clearConns()
-    dumpSummary()
-    lbl.Text = " ToolIzle: bitti -> " .. OUT
-    b1.Text = "BASLA"
-    notify("ToolIzle kaydedildi: " .. OUT)
-end)
-end
-
 -- ################ ENVANTER ################
 IZ.envanter = function(...)
 --[[ MRLUK_InfObserve.lua -- BOYUT/KLON/YERLESTIRME envanter tuketimi izleyicisi (bagimsiz)
@@ -10781,39 +8941,1867 @@ btn.MouseButton1Click:Connect(function()
 end)
 end
 
--- ################ MENU ################
-local LISTE = {
-    {"tam", "TAM \u{0130}ZLEY\u{0130}C\u{0130} v4.7", "Her \u{015F}ey: istekler, bloklar, servolar, t\u{0131}klamalar. Ne se\u{00E7}ece\u{011F}ini bilmiyorsan bu"},
-    {"takip", "TAK\u{0130}P v4.1", "Nesne se\u{00E7}: istekleri, hareketi, kontrol\u{00FC}, harpun, servo. Tek rapor"},
-    {"efekt", "EFEKT v3", "M\u{0131}knat\u{0131}s, jet, balon, motor... bloklara ne yap\u{0131}yor"},
-    {"yapi", "YAPI", "Arsandaki yap\u{0131}y\u{0131} birebir dosyaya kaydeder"},
-    {"blok", "BLOK", "Konan, silinen, ta\u{015F}\u{0131}nan bloklar"},
-    {"alet", "ALET", "Hangi alet ne zaman ele al\u{0131}nd\u{0131}"},
-    {"envanter", "ENVANTER", "Boyut / klon / koyma ka\u{00E7} blok harc\u{0131}yor"},
-    {"dup", "\u{00C7}O\u{011E}ALTMA", "\u{00C7}o\u{011F}altma s\u{0131}ras\u{0131}nda giden ve gelen her \u{015F}ey"},
-    {"dupk", "\u{00C7}O\u{011E}ALTMA HIZI", "Saniyede ka\u{00E7} kopya, toplam s\u{00FC}re"},
+-- ################ CEKIRDEK + ARAYUZ ################
+-- Mr.Luk TAKIP IZLEYICI v5  (MRLUK_TakipIzle.lua)
+-- v4: NESNE HIKAYESI (sectigin her nesnenin istekleri, hareketi, kontrolu, o an sen neredeydin), ISTEK -> SONUC, HARPUN modu, ENVANTER, ISARET (F8)
+--     Gonderilecek tek dosya: 0_RAPOR.txt
+-- Sadece izler: sunucuya istek gondermez, istekleri engellemez ve degistirmez; bloga ve karaktere dokunmaz. Agdan kod indirmez.
+-- Dosyalar (hepsi workspace/MRLUK_Izleyici klasorunde):
+--   1_olaylar.txt : olaylar + SONUC + TARIF (aynisini yapmak icin gorulenler)
+--   6_nesneler.csv: izlenen nesnelerin yeri, hizi, kontrolu + senin yerin
+--   4_olcum.csv : saniyede 10 olcum (sen, kamera, fare, tuslar, blok, sahiplik, ag trafigi)
+--   3_fizik.csv      : her parcanin fizigi (konum, donme, hiz, ivme, hedefe uzaklik, uygulanan kuvvet, mentese acisi, sahip); tus/tik sonrasi HER KARE
+--   kayit_*.json   : kaydin ozeti; iki kayit olunca 5_karsilastirma.txt farklari yazar
+--   2_istekler.txt   : sunucuya giden BUTUN istekler, sunucunun cevabi ve gelen istekler
+-- Diger oyuncularin adi, sohbet ve yazi kutusuna yazilanlar kaydedilmez.
+
+local GENV = (getgenv and getgenv()) or _G
+if GENV.MRLUK_TAKIP and GENV.MRLUK_TAKIP.close then pcall(GENV.MRLUK_TAKIP.close) end
+local Players, UIS, RunS, WS, RepS = game:GetService("Players"), game:GetService("UserInputService"), game:GetService("RunService"), game:GetService("Workspace"), game:GetService("ReplicatedStorage")
+local CoreGui = game:GetService("CoreGui")
+local LP = Players.LocalPlayer
+local mouse = LP:GetMouse()
+local W = {on = false, L = {}, C = {}, conns = {}, bc = {}}
+GENV.MRLUK_TAKIP = W
+
+local DIR = "MRLUK_Izleyici"
+local hasDir = pcall(function() if not isfolder(DIR) then makefolder(DIR) end end)
+local function FP(n) return hasDir and DIR .. "/" .. n or "MRLUK_Izleyici_" .. n end
+local function WF(n, t) return writefile(FP(n), t) end
+local function AF(n, t) return appendfile(FP(n), t) end
+local function RF(n) return readfile(FP(n)) end
+
+local PROPS = {
+    BodyVelocity = {"Velocity", "MaxForce", "P"}, BodyPosition = {"Position", "MaxForce", "P", "D"}, BodyGyro = {"CFrame", "MaxTorque", "P", "D"}, BodyForce = {"Force"}, BodyThrust = {"Force", "Location"}, BodyAngularVelocity = {"AngularVelocity", "MaxTorque", "P"},
+    RocketPropulsion = {"Target", "MaxThrust", "MaxSpeed"}, VectorForce = {"Force", "RelativeTo", "Enabled"}, LineForce = {"Magnitude", "MaxForce", "Enabled"}, Torque = {"Torque", "RelativeTo", "Enabled"},
+    LinearVelocity = {"VectorVelocity", "LineVelocity", "LineDirection", "MaxForce", "RelativeTo", "VelocityConstraintMode", "Enabled"}, AngularVelocity = {"AngularVelocity", "MaxTorque", "RelativeTo", "Enabled"},
+    AlignPosition = {"Position", "Mode", "MaxForce", "MaxVelocity", "Responsiveness", "RigidityEnabled", "Enabled"}, AlignOrientation = {"CFrame", "Mode", "MaxTorque", "MaxAngularVelocity", "Responsiveness", "RigidityEnabled", "Enabled"},
+    HingeConstraint = {"ActuatorType", "AngularVelocity", "MotorMaxTorque", "MotorMaxAcceleration", "ServoMaxTorque", "AngularSpeed", "AngularResponsiveness", "TargetAngle", "LimitsEnabled", "LowerAngle", "UpperAngle", "Enabled"}, PrismaticConstraint = {"ActuatorType", "Velocity", "Speed", "TargetPosition", "MotorMaxForce", "ServoMaxForce", "Enabled"},
+    CylindricalConstraint = {"ActuatorType", "Velocity", "TargetPosition", "AngularVelocity", "Enabled"}, BallSocketConstraint = {"Enabled"}, SpringConstraint = {"Stiffness", "Damping", "FreeLength", "Enabled"}, RopeConstraint = {"Length", "Enabled"}, RodConstraint = {"Length", "Enabled"},
+    WeldConstraint = {"Part0", "Part1", "Enabled"}, Weld = {"Part0", "Part1", "C0", "C1"}, Motor6D = {"Part0", "Part1", "C0", "C1"}, ManualWeld = {"Part0", "Part1"},
 }
-local CG = game:GetService("CoreGui")
-local GE = (getgenv and getgenv()) or _G
-local ACIK = GE.MRLUK_IZACIK or {}; GE.MRLUK_IZACIK = ACIK
-pcall(function() local o = CG:FindFirstChild("MRLUK_IzMenu"); if o then o:Destroy() end end)
-local g = Instance.new("ScreenGui"); g.Name = "MRLUK_IzMenu"; g.ResetOnSpawn = false; g.Parent = CG
-local f = Instance.new("Frame"); f.Size = UDim2.new(0, 330, 0, 74 + #LISTE * 44); f.Position = UDim2.new(0, 20, 0, 60); f.BackgroundColor3 = Color3.fromRGB(28, 28, 36); f.BorderSizePixel = 0; f.Active = true; f.Draggable = true; f.Parent = g
-local function yazi(cls, x, y, w, h, t, sz, renk, par)
-    local l = Instance.new(cls); l.Position = UDim2.new(0, x, 0, y); l.Size = UDim2.new(0, w, 0, h); l.Text = t; l.TextSize = sz; l.TextColor3 = Color3.fromRGB(235, 235, 240); l.Font = Enum.Font.GothamBold
-    l.BorderSizePixel = 0; if renk then l.BackgroundColor3 = renk else l.BackgroundTransparency = 1 end; l.Parent = par; return l
+-- kuvvet uygulayanlar (eklem ve yapistirma haric)
+local FORCE = {BodyVelocity = 1, BodyPosition = 1, BodyGyro = 1, BodyForce = 1, BodyThrust = 1, BodyAngularVelocity = 1, RocketPropulsion = 1, VectorForce = 1, LineForce = 1, Torque = 1, LinearVelocity = 1, AngularVelocity = 1, AlignPosition = 1, AlignOrientation = 1, RopeConstraint = 1, SpringConstraint = 1, RodConstraint = 1}
+local PARTP = {"Anchored", "CanCollide", "CanTouch", "CanQuery", "Massless", "Transparency", "Size", "CastShadow", "Color", "RootPriority", "CollisionGroup", "CustomPhysicalProperties"}
+
+-- ---------------------------------------------------------------- yardimcilar
+local function folder() local b = WS:FindFirstChild("Blocks"); return b and b:FindFirstChild(LP.Name) end
+local function modelOf(p)   -- kendi blogunsa modeli
+    local r = folder()
+    while p and r and p.Parent ~= r do p = p.Parent end
+    return p and r and p.Parent == r and p or nil
 end
-local b0 = yazi("TextLabel", 10, 4, 260, 26, "\u{0130}ZLEY\u{0130}C\u{0130}LER", 15, nil, f); b0.TextXAlignment = Enum.TextXAlignment.Left
-local kp = yazi("TextButton", 298, 5, 26, 24, "X", 13, Color3.fromRGB(150, 50, 50), f)
-local alt = yazi("TextLabel", 10, 36 + #LISTE * 44, 310, 32, "Birini se\u{00E7}. Ayn\u{0131} anda tek izleyici a\u{00E7} (kasmas\u{0131}n)", 11, nil, f); alt.TextWrapped = true
-kp.MouseButton1Click:Connect(function() g:Destroy() end)
-for i, e in ipairs(LISTE) do
-    local b = yazi("TextButton", 10, 34 + (i - 1) * 44, 310, 40, "", 12, ACIK[e[1]] and Color3.fromRGB(45, 110, 70) or Color3.fromRGB(48, 50, 64), f)
-    local u = yazi("TextLabel", 8, 2, 294, 17, e[2], 13, nil, b); u.TextXAlignment = Enum.TextXAlignment.Left
-    local a = yazi("TextLabel", 8, 18, 294, 20, e[3], 10, nil, b); a.TextXAlignment = Enum.TextXAlignment.Left; a.TextWrapped = true; a.TextColor3 = Color3.fromRGB(170, 172, 185)
-    b.MouseButton1Click:Connect(function()
-        local ok, h = pcall(IZ[e[1]])
-        if ok then ACIK[e[1]] = true; b.BackgroundColor3 = Color3.fromRGB(45, 110, 70); alt.Text = e[2] .. " a\u{00E7}\u{0131}ld\u{0131}. Durdurmak i\u{00E7}in onun kendi penceresini kullan"
-        else b.BackgroundColor3 = Color3.fromRGB(140, 50, 50); alt.Text = "Hata: " .. tostring(h); warn("[IZLEYICI] " .. e[1] .. ": " .. tostring(h)) end
+local function nameOf(v)
+    if not v then return "-" end
+    local r, b = folder(), WS:FindFirstChild("Blocks")
+    if r and v:IsDescendantOf(r) then local m = modelOf(v); return "kendi blogun " .. m.Name .. (W.K and W.K.by and W.K.by[m] and "(N" .. W.K.by[m].no .. ")" or W.id and W.id[m] and "#" .. W.id[m] or "") .. (m ~= v and "." .. v.Name or "") end
+    if b and v ~= b and v:IsDescendantOf(b) then local k = v; while k.Parent and k.Parent ~= b do k = k.Parent end; return (Players:FindFirstChild(k.Name) and "baska oyuncunun blogu (" or "sahipsiz oyun blogu (") .. v.Name .. ")" end
+    if v == LP.Character then return "SEN (karakterin)" end
+    if LP.Character and v:IsDescendantOf(LP.Character) then return "SEN." .. v.Name end
+    if v ~= LP and v:IsDescendantOf(Players) and not v:IsDescendantOf(LP) then return "baska oyuncu" end
+    local c = v
+    while c and c ~= WS do if c:IsA("Model") and Players:GetPlayerFromCharacter(c) then return "baska oyuncu" end c = c.Parent end
+    local ok, s = pcall(function() return v:GetFullName() end)
+    s = ok and s or tostring(v)
+    return #s > 80 and "..." .. s:sub(-77) or s
+end
+local FULL = false   -- istek dosyasi icin: hicbir sey kisaltilmaz
+local function f(v, d)
+    local t = typeof(v)
+    if t == "Vector3" then return string.format(FULL and "V3(%.3f, %.3f, %.3f)" or "%.1f/%.1f/%.1f", v.X, v.Y, v.Z) end
+    if t == "CFrame" then
+        if FULL then local c = {v:GetComponents()}; for i = 1, #c do c[i] = string.format(i < 4 and "%.3f" or "%.4g", c[i]) end return "CF(" .. table.concat(c, ", ") .. ")" end
+        local p, l = v.Position, v.LookVector; return string.format("CF(%.1f/%.1f/%.1f bakis %.2f/%.2f/%.2f)", p.X, p.Y, p.Z, l.X, l.Y, l.Z)
+    end
+    if t == "Instance" then return nameOf(v) end
+    if t == "number" then return string.format("%.5g", v) end
+    if t == "Color3" then return string.format("RGB(%.0f,%.0f,%.0f)", v.R * 255, v.G * 255, v.B * 255) end
+    if t == "EnumItem" then return v.Name end
+    if t == "string" then
+        for _, p in ipairs(Players:GetPlayers()) do if p ~= LP and #p.Name > 2 and v:find(p.Name, 1, true) then return '"(baska oyuncu)"' end end
+        return '"' .. v:sub(1, FULL and 300 or 60) .. '"'
+    end
+    if t == "buffer" then
+        local n, h = buffer.len(v), {}
+        for i = 0, math.min(n, 64) - 1 do h[#h + 1] = string.format("%02x", buffer.readu8(v, i)) end
+        return "buffer(" .. n .. " bayt: " .. table.concat(h, " ") .. ")"
+    end
+    if t == "table" then
+        d = d or 0
+        if d >= (FULL and 7 or 4) then return "{..}" end
+        local o, n, mx = {}, 0, FULL and 60 or 10
+        for k, x in pairs(v) do n = n + 1; if n <= mx then o[#o + 1] = "[" .. (type(k) == "string" and k or f(k, d + 1)) .. "]=" .. f(x, d + 1) end end
+        return "{" .. table.concat(o, ", ") .. (n > mx and ", +" .. n - mx or "") .. "}"
+    end
+    return tostring(v)
+end
+local function add(s)
+    if not W.on or #W.L >= 80000 then return end
+    W.L[#W.L + 1] = string.format("[%8.3f] %s", os.clock() - W.t0, s); W.dirty = true
+end
+local function addR(s)   -- istek dosyasi
+    if not W.on or #W.R >= 60000 then return end
+    W.R[#W.R + 1] = s; W.dirty = true
+end
+local function note(t) pcall(function() game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Takip izleyici", Text = t, Duration = 4}) end) end
+local function conn(list, sig, fn) local ok, k = pcall(function() return sig:Connect(fn) end); if ok and k then list[#list + 1] = k end end
+local function drop(list) for i, k in ipairs(list) do pcall(function() k:Disconnect() end); list[i] = nil end end
+local function own(p) local ok, v = pcall(function() return isnetworkowner(p) end); if not ok then return "?" end return v and "SENDE" or "sende degil" end
+local function real(o, p)   -- gizli ozellikler dahil oku
+    local ok, v = pcall(function() return o[p] end)
+    if ok and v ~= nil then return v end
+    ok, v = pcall(function() return (gethiddenproperty(o, p)) end)
+    if ok then return v end
+end
+local function hrp() return LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") end
+
+-- ---------------------------------------------------------------- YAPI: bagli butun parcalar
+local seen
+local function read(o, p) local ok, v = pcall(function() return o[p] end); if ok then return v end end
+local JO = {"Attachment0", "Attachment1", "Part0", "Part1"}
+local function joined(o)   -- eklemin iki ucundaki parcalar
+    local l = {}
+    for _, n in ipairs(JO) do local a = read(o, n); if typeof(a) == "Instance" then l[#l + 1] = a:IsA("BasePart") and a or a.Parent end end
+    return l
+end
+local function short(o)
+    if typeof(o) ~= "Instance" then return tostring(o) end
+    if o == WS.CurrentCamera then return "Kamera" end
+    if o == LP then return "Oyuncu" end
+    local m = modelOf(o)
+    if o:IsA("BasePart") then return m and m.Name .. "." .. o.Name or LP.Character and o:IsDescendantOf(LP.Character) and "SEN." .. o.Name or o.Name end
+    return (m and m.Name .. "." or "") .. (o:IsA("ValueBase") and o.Name or o.ClassName)
+end
+local function whoSet(o, p)   -- ozelligi az once diger script mi yazdi
+    local H = GENV.MRLUK_TAKIP_HOOK3
+    if not (H and H.wr and H.ni) then return "?" end
+    local w = H.lw[o]
+    return w and w[p] and os.clock() - w[p] < 0.08 and "SCRIPT" or "SUNUCU/OYUN"
+end
+local function hook(o, how)
+    if seen[o] then return end
+    local isV = o:IsA("ValueBase")
+    local pl = PROPS[o.ClassName] or (isV and {"Value"}) or (o:IsA("BasePart") and PARTP)
+    if not pl then return end
+    seen[o] = true
+    local t = {}
+    local set = {l = short(o), m = modelOf(o), force = FORCE[o.ClassName] or o:IsA("Constraint"), p = {}, o = {}}
+    W.set[#W.set + 1] = set
+    for _, p in ipairs(pl) do local v = read(o, p); if v ~= nil then local x = f(v); t[#t + 1] = p .. "=" .. x; set.p[p] = {a = x, z = x, n = 0}; set.o[#set.o + 1] = p end end
+    W.fdirty = true
+    for _, an in ipairs({"Attachment0", "Attachment1"}) do local a = read(o, an); if a and a.Parent then t[#t + 1] = an .. "=" .. f(a.Parent) end end
+    if FORCE[o.ClassName] then
+        W.nF = W.nF + 1; W.force[o.ClassName] = (W.force[o.ClassName] or 0) + 1
+        W.rec[#W.rec + 1] = string.format("%s @ %s | %s", o.ClassName, f(o.Parent), table.concat(t, ", "))
+        if not W.pp and o.Parent and W.auto then local m = modelOf(o.Parent) or modelOf((joined(o))[1]); if m then W.auto = false; task.defer(function() if W.on then W.setBlock(m) end end) end end
+    end
+    add(string.format("%s%s | %s %s @ %s | %s", FORCE[o.ClassName] and "*** KUVVET " or "", how, o.ClassName, o.Name, f(o.Parent), table.concat(t, ", ")))
+    if #W.bc > 6000 then return end
+    for _, p in ipairs(pl) do
+        local last, n = -1, 0
+        local ok, sig = pcall(function() return o:GetPropertyChangedSignal(p) end)
+        if ok and sig then conn(W.bc, sig, function()
+            n = n + 1
+            local k = o.ClassName .. "." .. p; W.chg[k] = (W.chg[k] or 0) + 1
+            local tot = W.chg[k]
+            if p == "Position" and o.ClassName == "BodyPosition" then W.mvt[o] = os.clock() end
+            local who, x = whoSet(o, p), f(read(o, p))
+            local e = set.p[p]; if not e then e = {a = "(yok)", n = 0}; set.p[p] = e; set.o[#set.o + 1] = p end
+            local bef = e.z; e.z = x; e.n = e.n + 1; e.w = e.w or {}; e.w[who] = (e.w[who] or 0) + 1; e.t = e.t or os.clock() - W.t0
+            if os.clock() - last < (tot > 30 and 1 or 0.1) then return end
+            add(string.format("DEGISTI (%s) | %s %s.%s @ %s | %s -> %s%s", who, o.ClassName, o.Name, p, f(o.Parent), tostring(bef), x, n > 1 and " (+" .. n - 1 .. " ara degisim)" or ""))
+            last = os.clock(); n = 0
+        end) end
+    end
+end
+local function group(p0)   -- yapistirma + mentese/ip/yay ile bagli butun kendi bloklarin
+    local ms, order, q, done = {}, {}, {p0}, {}
+    local i = 1
+    while q[i] and i <= 3000 do
+        local p = q[i]; i = i + 1
+        if not done[p] then
+            done[p] = true
+            local m = modelOf(p)
+            if m and not ms[m] then
+                ms[m] = true; order[#order + 1] = m
+                for _, o in ipairs(m:GetDescendants()) do
+                    if o:IsA("BasePart") then q[#q + 1] = o
+                    elseif PROPS[o.ClassName] and (o:IsA("Constraint") or o:IsA("JointInstance") or o:IsA("WeldConstraint")) then for _, x in ipairs(joined(o)) do if x:IsA("BasePart") then q[#q + 1] = x end end end
+                end
+            end
+            local ok, l = pcall(function() return p:GetConnectedParts(true) end)
+            if ok then for _, x in ipairs(l) do if not done[x] then q[#q + 1] = x end end end
+        end
+    end
+    return ms, order
+end
+local function joinM(m, how)
+    if W.id[m] then return end
+    if W.nid >= 500 then W.over = (W.over or 0) + 1 return end
+    W.nid = W.nid + 1; W.id[m] = W.nid
+    local pp = m:FindFirstChild("PPart")
+    local parts, mass = 0, 0
+    for _, o in ipairs(m:GetDescendants()) do if o:IsA("BasePart") then parts = parts + 1; mass = mass + o.Mass end end
+    add(string.format("%s | #%d %s | bloga gore %s | %d parca, kutle %.1f | sabit %s | %s", how, W.nid, m.Name, pp and W.pp and f(W.pp.CFrame:PointToObjectSpace(pp.Position)) or pp and "yer " .. f(pp.Position) or "?", parts, mass, tostring(pp and pp.Anchored), pp and own(pp) or "?"))
+    for _, o in ipairs(m:GetDescendants()) do hook(o, "VARDI") end
+    for k, v in pairs(m:GetAttributes()) do add(string.format("OZNITELIK | #%d %s.%s = %s", W.nid, m.Name, k, f(v))) end
+    conn(W.bc, m.AttributeChanged, function(a) add("OZNITELIK | " .. f(m) .. "." .. a .. " = " .. f(m:GetAttribute(a))) end)
+    conn(W.bc, m.DescendantAdded, function(o) task.defer(function() if W.on then hook(o, "EKLENDI") end end) end)
+    conn(W.bc, m.DescendantRemoving, function(o) if PROPS[o.ClassName] then add("SILINDI | " .. o.ClassName .. " " .. o.Name .. " @ " .. f(o.Parent)) end end)
+end
+local function snap(order)   -- tarif icin: yapinin en buyuk hali
+    if #order < (W.nsnap or 0) or not W.pp then return end
+    local root = W.pp.AssemblyRootPart or W.pp
+    W.nsnap = #order
+    local t = {"kok parca: " .. f(root) .. ", toplam kutle " .. f(W.pp.AssemblyMass) .. ", " .. #order .. " blok"}
+    for i, m in ipairs(order) do
+        if i > 150 then t[#t + 1] = "... +" .. #order - 150 break end
+        for _, p in ipairs(m:GetChildren()) do if p:IsA("BasePart") then
+            t[#t + 1] = string.format("%s | koke gore %s | boyut %s | kutle %.2f | kutlesiz %s, carpisma %s, saydamlik %s, sabit %s, sahip %s", f(p), f(root.CFrame:PointToObjectSpace(p.Position)), f(p.Size), p.Mass, tostring(p.Massless), tostring(p.CanCollide), f(p.Transparency), tostring(p.Anchored), own(p))
+        end end
+    end
+    W.shot = t
+    local mass, mv = W.pp.AssemblyMass, {}
+    if mass == mass and mass > 0 and mass < 1e12 then
+        for _, m in ipairs(order) do for _, o in ipairs(m:GetDescendants()) do if FORCE[o.ClassName] then
+            for _, p in ipairs({"P", "D"}) do local v = read(o, p); if type(v) == "number" then mv[#mv + 1] = {o.ClassName .. "." .. p, string.format("%.5g = kutle x %.4g", v, v / mass)} end end
+            local fo = read(o, "Force"); if typeof(fo) == "Vector3" then mv[#mv + 1] = {o.ClassName .. ".Force", string.format("%s, yukari = kutle x %.4g (yer cekimi %.4g)", f(fo), fo.Y / mass, WS.Gravity)} end
+            for _, p in ipairs({"MaxForce", "MaxTorque"}) do local v = read(o, p); if v ~= nil then mv[#mv + 1] = {o.ClassName .. "." .. p, f(v)} end end
+        end end end
+        if #mv > 0 then W.mv = mv; W.mass = mass end
+    end
+end
+W.setBlock = function(m)
+    W.m = m; W.pp = m:FindFirstChild("PPart") or m:FindFirstChildWhichIsA("BasePart", true)
+    if not W.pp then return end
+    W.root = nil; W.ow = nil; W.S = {}; W.nsnap = nil; W.fsw = true; W.fdirty = true; W.kwait = nil; W.kstop = nil; W.tpos = nil; W.rel = setmetatable({}, {__mode = "k"})
+    if W.box then pcall(function() W.box:Destroy() end) end
+    W.box = Instance.new("SelectionBox"); W.box.Adornee = m; W.box.LineThickness = 0.06; W.box.Color3 = Color3.fromRGB(255, 90, 200); W.box.Parent = W.gui
+    add("============ BLOK SECILDI | " .. m.Name .. " | " .. f(W.pp.CFrame))
+    local ms, order = group(W.pp)
+    W.ms = ms
+    for i, x in ipairs(order) do joinM(x, "YAPIDA") if i % 25 == 0 then task.wait() end end
+    if not W.pp then return end
+    snap(order)
+    for _, o in ipairs(WS:GetDescendants()) do
+        if FORCE[o.ClassName] and not seen[o] then for _, x in ipairs(joined(o)) do local mm = modelOf(x); if mm and ms[mm] then hook(o, "DISARIDAN BAGLI") break end end end
+    end
+    if W.K then pcall(W.K.ekle, m) end
+    note(m.Name .. " izleniyor: " .. #order .. " blokluk yap\u{0131}, " .. W.nF .. " kuvvet")
+end
+local function blocks()   -- yeni konan / silinen bloklar kendiliginden izlenir
+    local r = folder()
+    if not r then add("Blok klasoru bulunamadi: yeni bloklar kendiliginden izlenmez") return end
+    conn(W.bc, r.ChildAdded, function(m)
+        W.placed = (W.placed or 0) + 1
+        task.defer(function() if W.on and m.Parent then joinM(m, "KONDU") end end)
     end)
+    conn(W.bc, r.ChildRemoved, function(m)
+        W.gone = (W.gone or 0) + 1
+        if W.gone <= 150 then add("BLOK SILINDI | " .. m.Name .. "#" .. (W.id[m] or "?")) end
+    end)
+    conn(W.bc, WS.DescendantAdded, function(o)
+        if not PROPS[o.ClassName] then return end
+        task.defer(function()
+            if not W.on or seen[o] or not o.Parent then return end
+            for _, x in ipairs(joined(o)) do local mm = x and modelOf(x); if mm and W.id[mm] then hook(o, "BAGLANDI") return end end
+            if FORCE[o.ClassName] and modelOf(o.Parent) then hook(o, "BAGLANDI") end
+        end)
+    end)
+    for _, o in ipairs(r:GetDescendants()) do if FORCE[o.ClassName] then
+        local m = modelOf(o); if m then add("Izleyici acilirken kuvvetli blok zaten vardi (kurulum ani kacti)"); W.auto = false; task.defer(function() if W.on then W.setBlock(m) end end) break end
+    end end
 end
+
+-- ---------------------------------------------------------------- KANCALAR (sadece okur, aynen gecirir)
+-- bir kez kurulur; icinde ":" cagrisi yok (oyunun cagrisi bozulmasin), tablolar hemen kopyalanir
+local H = GENV.MRLUK_TAKIP_HOOK3 or {buf = {}, wb = {}, ab = {}, fr = 0, id = 0, lw = setmetatable({}, {__mode = "k"})}
+GENV.MRLUK_TAKIP_HOOK3 = H
+if not H.set then
+    H.set = true
+    local M = {FireServer = 1, InvokeServer = 2, fireServer = 1, invokeServer = 2}
+    local ACT = {}   -- diger scriptin ilginc cagrilari
+    for _, n in ipairs({"PivotTo", "MoveTo", "SetPrimaryPartCFrame", "TranslateBy", "BulkMoveTo", "ApplyImpulse", "ApplyImpulseAtPosition", "ApplyAngularImpulse", "BreakJoints", "MakeJoints", "SetNetworkOwner", "SetNetworkOwnershipAuto", "BindToRenderStep", "UnbindFromRenderStep", "BindAction", "BindActionAtPriority", "BindCoreAction", "UnbindAction", "ChangeState", "SetStateEnabled", "EquipTool", "UnequipTools", "SetAttribute", "Destroy", "ClearAllChildren", "Clone", "Move", "Fire", "Invoke"}) do ACT[n] = true end
+    local WP = {}   -- izlenen yazmalar
+    for _, n in ipairs({"CFrame", "Position", "Orientation", "Velocity", "RotVelocity", "AssemblyLinearVelocity", "AssemblyAngularVelocity", "Force", "MaxForce", "MaxTorque", "P", "D", "AngularVelocity", "VectorVelocity", "Responsiveness", "MaxVelocity", "Attachment0", "Attachment1", "Part0", "Part1", "C0", "C1", "Anchored", "CanCollide", "CanTouch", "Massless", "CustomPhysicalProperties", "Transparency", "Size", "Parent", "Enabled", "CameraSubject", "CameraType", "FieldOfView", "PlatformStand", "WalkSpeed", "JumpPower", "JumpHeight", "AutoRotate", "Sit", "SimulationRadius", "MaximumSimulationRadius", "ReplicationFocus", "TargetAngle", "AngularSpeed", "ServoMaxTorque", "MotorMaxTorque", "MotorMaxAcceleration", "ActuatorType", "LimitsEnabled", "LowerAngle", "UpperAngle", "AngularResponsiveness", "CanQuery", "CastShadow", "Color", "RootPriority", "CollisionGroup", "Value", "Mode", "RigidityEnabled", "RelativeTo", "Stiffness", "Damping", "FreeLength", "Length", "Speed", "TargetPosition", "MotorMaxForce", "ServoMaxForce", "Torque", "Magnitude", "Target"}) do WP[n] = true end
+    H.WP = WP
+    local chk = checkcaller or function() return nil end
+    local cc = newcclosure or function(x) return x end
+    local gm = getnamecallmethod
+    local function copy(v, d)
+        if type(v) ~= "table" then return v end
+        if d > 7 then return "{..}" end
+        local t, n = {}, 0
+        for k, x in pairs(v) do n = n + 1; if n > 400 then break end t[k] = copy(x, d + 1) end
+        return t
+    end
+    local info = debug and debug.info
+    local function src()   -- cagiran satir (executor izin verirse)
+        if not info then return "" end
+        for l = 4, 9 do
+            local ok, a, b = pcall(info, l, "sl")
+            if not ok or not a then return "" end
+            if a ~= "[C]" and b and b > 0 then return a .. ":" .. b end
+        end
+        return ""
+    end
+    local function put(self, m, via, ...)
+        local b = H.buf
+        if #b >= 6000 then H.lost = (H.lost or 0) + 1 return end
+        H.id = H.id + 1
+        local e = {id = H.id, t = os.clock(), o = self, m = m, via = via, c = chk(), src = src(), a = table.pack(...)}
+        for i = 1, e.a.n do e.a[i] = copy(e.a[i], 1) end
+        b[#b + 1] = e
+        return e
+    end
+    local function fin(e, ...)   -- cevap geldi: aynen geri ver
+        if e then
+            local r = table.pack(...)
+            for i = 1, r.n do r[i] = copy(r[i], 1) end
+            H.buf[#H.buf + 1] = {res = e, t = os.clock(), a = r}
+        end
+        return ...
+    end
+    local function act(self, m, ...)
+        local b = H.ab
+        if #b < 3000 then b[#b + 1] = {t = os.clock(), o = self, m = m, src = src(), a = table.pack(...)} end
+    end
+    H.nc = pcall(function()
+        local old
+        old = hookmetamethod(game, "__namecall", cc(function(self, ...)
+            if H.on then
+                local m = gm()
+                local k = M[m]
+                if k == 2 then return fin(put(self, m, "nc", ...), old(self, ...)) end
+                if k then put(self, m, "nc", ...) elseif H.wr and ACT[m] and chk() then act(self, m, ...) end
+            end
+            return old(self, ...)
+        end))
+    end)
+    local nf = 0
+    for _, e in ipairs({{"RemoteEvent", "FireServer"}, {"RemoteFunction", "InvokeServer"}, {"UnreliableRemoteEvent", "FireServer"}}) do
+        local ok = pcall(function()
+            local old
+            old = hookfunction(Instance.new(e[1])[e[2]], cc(function(self, ...)
+                if H.on then
+                    if e[2] == "InvokeServer" then return fin(put(self, e[2], "fn", ...), old(self, ...)) end
+                    put(self, e[2], "fn", ...)
+                end
+                return old(self, ...)
+            end))
+        end)
+        if ok then nf = nf + 1 end
+    end
+    H.nf = nf
+    local function peek(o, k) return o[k] end   -- yazmadan onceki deger
+    H.ni = pcall(function()
+        local old
+        old = hookmetamethod(game, "__newindex", cc(function(self, k, v)
+            if H.wr and WP[k] and H.on and chk() then
+                local b, now = H.wb, os.clock()
+                local w = H.lw[self]; if not w then w = {}; H.lw[self] = w end
+                w[k] = now
+                local ok, ov = pcall(peek, self, k)
+                if #b < 5000 then b[#b + 1] = {now, self, k, v, H.fr, ok, ov} else H.lostw = (H.lostw or 0) + 1 end
+            end
+            return old(self, k, v)
+        end))
+    end)
+    -- sahiplik ayarlari icin kullanilan executor fonksiyonlari
+    H.ex = {}
+    for _, n in ipairs({"setsimulationradius", "sethiddenproperty", "setscriptable", "firetouchinterest", "replicatesignal"}) do
+        local fn = GENV[n]
+        if type(fn) == "function" and pcall(function()
+            local old
+            old = hookfunction(fn, cc(function(...)
+                if H.on then local b = H.ab; if #b < 3000 then b[#b + 1] = {t = os.clock(), m = n, src = src(), a = table.pack(...)} end end
+                return old(...)
+            end))
+        end) then H.ex[#H.ex + 1] = n end
+    end
+end
+local function selftest()   -- sunucuya gitmez: oyunda yeri olmayan, sadece burada duran bir nesne
+    H.buf = {}; H.wb = {}
+    local wr = H.wr; H.wr = true
+    local r, p = Instance.new("RemoteEvent"), Instance.new("Part")
+    r.Name = "MRLUK_DENEME"
+    pcall(function() r:FireServer("nc") end); pcall(function() r.FireServer(r, "fn") end)
+    p.CFrame = CFrame.new(1, 2, 3)
+    local a, b = false, false
+    for _, e in ipairs(H.buf) do if e.o == r then if e.a[1] == "nc" then a = true elseif e.a[1] == "fn" then b = true end end end
+    local c = false
+    for _, e in ipairs(H.wb) do if e[2] == p then c = true end end
+    H.buf = {}; H.wb = {}; H.ab = {}; H.wr = wr
+    r:Destroy(); p:Destroy()
+    W.okReq = a and b
+    local s = string.format("KENDINI DENEME | normal istek: %s | dogrudan cagri: %s | ozellik yazma: %s | sahiplik fonksiyonlari: %s", a and "CALISIYOR" or "YAKALANMIYOR", b and "CALISIYOR" or "YAKALANMIYOR", c and "CALISIYOR" or "YAKALANMIYOR", #H.ex > 0 and table.concat(H.ex, ", ") or "yok")
+    add(s); addR(s)
+end
+local function whoIs(c) return c == true and "SCRIPT" or c == false and "oyun" or "?" end
+local function path(o) local ok, s = pcall(function() return o:GetFullName() end); s = ok and s or "?"; return (s:gsub("Workspace%.Blocks%.[^%.]+", "Bloklar")) end
+local function args(a) local t = {}; for i = 1, a.n do t[i] = f(a[i]) end local s = table.concat(t, " ; "); return #s > 6000 and s:sub(1, 6000) .. "...(+" .. #s - 6000 .. " harf)" or s end
+local function private(n) n = n:lower(); return n:find("chat", 1, true) or n:find("saymessage", 1, true) or n:find("whisper", 1, true) end
+local function requests()
+    local b = H.buf; H.buf = {}
+    local prev
+    FULL = true
+    for _, e in ipairs(b) do
+        if e.res then
+            local q = e.res
+            if q.key then
+                local ms = (e.t - q.t) * 1000
+                if q.g then q.g.te = e.t end
+                if W.K then pcall(W.K.cvp, q, e); pcall(W.X.cvp, q, e) end
+                local r = W.req[q.key]; if r then r.ms = (r.ms or 0) + ms; r.nr = (r.nr or 0) + 1; r.mx = math.max(r.mx or 0, ms) end
+                addR(string.format("[%8.3f] CEVAP #%d | %.0f ms | %s", e.t - W.t0, q.id, ms, e.a.n == 0 and "(bos)" or args(e.a)))
+            end
+        elseif prev and prev.o == e.o and prev.m:lower() == e.m:lower() and prev.via ~= e.via and e.t - prev.t < 0.0005 and prev.a.n == e.a.n then   -- ayni istek iki kancadan gecti
+        else
+            prev = e
+            local nm = read(e.o, "Name") or "?"
+            if private(nm) then W.chat = (W.chat or 0) + 1 else
+                local key = path(e.o) .. " (" .. whoIs(e.c) .. ")"
+                e.key = key
+                local r = W.req[key]
+                if not r then r = {n = 0, m = e.m}; W.req[key] = r end
+                r.n = r.n + 1; r.lt = e.t; r.ft = r.ft or e.t
+                local par = read(e.o, "Parent")
+                local tool, a1 = (par and par.Name .. "." or "") .. nm, type(e.a[1]) == "string" and e.a[1] or ""
+                local ck
+                for i = #W.clicks, math.max(1, #W.clicks - 5), -1 do local c = W.clicks[i]; if e.t >= c.t then if e.t - c.t < 1.5 then ck = c end break end end
+                local cs = ""
+                if ck then cs = string.format(" | TIK #%d'den %.0f ms sonra", ck.n, (e.t - ck.t) * 1000); ck.r = ck.r or {}; local q = tool .. (a1 ~= "" and " " .. a1 or ""); ck.r[q] = (ck.r[q] or 0) + 1 end
+                local g = W.rq[#W.rq]
+                if g and g.tool == tool and g.a == a1 and g.who == whoIs(e.c) then g.n = g.n + 1; g.t2 = e.t else g = {tool = tool, a = a1, who = whoIs(e.c), n = 1, t = e.t, t2 = e.t, s = nil}; W.rq[#W.rq + 1] = g end
+                e.g = g
+                if W.K then local ok, er = pcall(W.K.git, e, tool, a1, whoIs(e.c)); if ok then ok, er = pcall(W.X.git, e, tool, a1, whoIs(e.c)) end; if not ok and not W.kerr then W.kerr = true; add("NESNE HATASI: " .. tostring(er)) end FULL = true end
+                local s = args(e.a)
+                if e.c ~= false and #(r.ex or {}) < 2 then r.ex = r.ex or {}; r.ex[#r.ex + 1] = s:sub(1, 500) end
+                addR(string.format("[%8.3f] #%d GIDEN %s | %s:%s%s | %s", e.t - W.t0, e.id, whoIs(e.c), path(e.o), e.m, cs, s))
+                if r.n <= 5 then FULL = false; local q = args(e.a); FULL = true; add(string.format("GIDEN (%s) #%d | %s:%s | %s", whoIs(e.c), e.id, nm, e.m, q:sub(1, 500))) end
+            end
+        end
+    end
+    FULL = false
+    if H.lost then addR("(!) " .. H.lost .. " istek cok hizli geldigi icin yazilamadi"); H.lost = nil end
+end
+local KEEP = {"BasePart", "BodyMover", "Constraint", "JointInstance", "WeldConstraint", "Humanoid", "Camera", "Player", "Attachment", "Model"}
+local function writes()   -- diger script neye ne yaziyor, bir karede hangi sirayla
+    local b = H.wb; H.wb = {}
+    local fr, seq
+    local function close()
+        if seq and #seq > 0 then
+            local o, last, n = {}, nil, 0
+            local function push() if last then o[#o + 1] = last .. (n > 1 and " x" .. n or "") end end
+            for _, x in ipairs(seq) do if x == last then n = n + 1 else push(); last = x; n = 1 end end
+            push()
+            local k = #o > 30 and table.concat(o, " > ", 1, 30) .. " > +" .. #o - 30 or table.concat(o, " > ")
+            if W.seq[k] or W.nseq < 3000 then if not W.seq[k] then W.nseq = W.nseq + 1 end W.seq[k] = (W.seq[k] or 0) + 1 end
+            W.wfr = W.wfr + 1
+        end
+    end
+    for _, e in ipairs(b) do
+        local o, keep = e[2], false
+        for _, c in ipairs(KEEP) do if o:IsA(c) then keep = true break end end
+        if keep and (o:IsA("BasePart") or o:IsA("Model")) and not modelOf(o) and not (LP.Character and (o == LP.Character or o:IsDescendantOf(LP.Character))) then W.other = (W.other or 0) + 1; keep = false end   -- onizleme gibi yapinin disindaki parcalar
+        if keep then
+            if e[5] ~= fr then close(); fr = e[5]; seq = {} end
+            local k = short(o) .. "." .. e[3]
+            seq[#seq + 1] = k
+            local id = (W.id[o] or modelOf(o) and W.id[modelOf(o)] or 0) .. k
+            local r = W.wr[id]
+            if not r then r = {n = 0, last = -1, sk = 0}; W.wr[id] = r end
+            r.n = r.n + 1; W.wk[k] = (W.wk[k] or 0) + 1
+            local nv, ov = f(e[4]), e[6] and f(e[7]) or "?"
+            if e[3] == "Position" and o.ClassName == "BodyPosition" then W.mvt[o] = e[1] end
+            local real, gap = nv ~= ov, nil
+            if typeof(e[4]) == "CFrame" and typeof(e[7]) == "CFrame" then gap = (e[4].Position - e[7].Position).Magnitude elseif typeof(e[4]) == "Vector3" and typeof(e[7]) == "Vector3" then gap = (e[4] - e[7]).Magnitude end
+            local wc = W.wc[k]; if not wc then wc = {n = 0, r = 0, g = 0, gm = 0, gn = 0}; W.wc[k] = wc end
+            wc.n = wc.n + 1; if real then wc.r = wc.r + 1 end; wc.v = nv
+            if gap and gap > 0.5 and e[3] == "CFrame" and o:IsA("BasePart") and modelOf(o) and #W.snapd < 20000 then W.snapd[#W.snapd + 1] = gap end
+            if gap then wc.g = wc.g + gap; wc.gn = wc.gn + 1; wc.gm = math.max(wc.gm, gap) end
+            if r.n <= 4 or (e[1] - r.last >= 1 and nv ~= r.v) then
+                r.v = nv
+                add(string.format("SCRIPT YAZDI | t=%.3f kare %d | %s.%s | %s -> %s%s%s", e[1] - W.t0, e[5], f(o), e[3], ov, nv, gap and string.format(" (%.2f stud)", gap) or real and "" or " (ayni deger)", r.sk > 0 and " (+" .. r.sk .. " yazma)" or ""))
+                r.last = e[1]; r.sk = 0
+            else r.sk = r.sk + 1 end
+        end
+    end
+    close()
+    if H.lostw then add("(!) " .. H.lostw .. " yazma kaydedilemedi (cok hizli)"); H.lostw = nil end
+    local a = H.ab; H.ab = {}
+    for _, e in ipairs(a) do
+        local isI = typeof(e.o) == "Instance"
+        if not (isI and (e.o:IsA("GuiObject") or e.o:IsA("LayerCollector") or e.o:IsA("UIBase") or e.o == W.box)) then
+            local k = (isI and short(e.o) .. ":" or "") .. e.m
+            local n = (W.act[k] or 0) + 1; W.act[k] = n
+            if n <= 12 then local t = {}; for i = 1, math.min(e.a.n, 6) do t[i] = f(e.a[i]) end; add(string.format("SCRIPT CAGIRDI | t=%.3f | %s%s(%s)%s", e.t - W.t0, isI and f(e.o) .. ":" or "", e.m, table.concat(t, ", "):sub(1, 400), e.src ~= "" and " | satir " .. e.src or "")) end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------- SEN: tus, fare, alet, durum
+local function guiAt(x, y)   -- tikta farenin altindaki dugme / yazi (baska scriptlerin paneli dahil)
+    local out = {}
+    local roots = {CoreGui}
+    roots[#roots + 1] = LP:FindFirstChildOfClass("PlayerGui")
+    local hits = {}
+    pcall(function() if gethui then roots[#roots + 1] = gethui() end end)
+    for _, r in ipairs(roots) do
+        pcall(function() for _, g in ipairs(r:GetGuiObjectsAtPosition(x, y)) do
+            local sg = g:FindFirstAncestorWhichIsA("LayerCollector")
+            if g.Visible and #out < 3 and (g:IsA("GuiButton") or g:IsA("TextLabel")) and sg ~= W.gui and not (sg and (sg.Name:find("PlayerList") or sg.Name:find("Chat"))) then
+                local s = read(g, "Text")
+                hits[#hits + 1] = g
+                out[#out + 1] = string.format("%s %s%s [%s]", g.ClassName, g.Name, s and s ~= "" and ' "' .. s:sub(1, 40) .. '"' or "", sg and sg.Name or "?")
+            end
+        end end)
+    end
+    return out, hits
+end
+local function panel(g)   -- diger scriptin paneli: ilk tikta butun dugme ve yazilari listele, tiktan sonra degisen yaziyi yaz
+    local sg = g and g:FindFirstAncestorWhichIsA("LayerCollector")
+    if not sg then return end
+    if not W.pan[sg] then
+        W.pan[sg] = true
+        local t = {}
+        for _, o in ipairs(sg:GetDescendants()) do if (o:IsA("TextButton") or o:IsA("TextLabel")) and #t < 200 then local s = read(o, "Text"); if s and s ~= "" then t[#t + 1] = (o:IsA("TextButton") and "[" .. s:sub(1, 50) .. "]" or s:sub(1, 80)):gsub("\n", " ") end end end
+        add("PANEL " .. sg.Name .. " | " .. table.concat(t, " , "))
+    end
+    local old = read(g, "Text")
+    task.delay(0.25, function() if W.on then local n = read(g, "Text"); if n ~= old then add("DUGME YAZISI DEGISTI | " .. tostring(old) .. " -> " .. tostring(n)) end end end)
+end
+local BN = {MouseButton1 = "SOL TIK", MouseButton2 = "SAG TIK", MouseButton3 = "ORTA TIK", Touch = "DOKUNMA"}
+local function player()
+    local C = W.conns
+    conn(C, UIS.InputBegan, function(i, gp)
+        if not W.on then return end
+        local u = i.UserInputType.Name
+        if BN[u] then
+            local p, g, hits = i.Position, guiAt(i.Position.X, i.Position.Y)
+            pcall(panel, hits and hits[1])
+            local t, h = mouse.Target, mouse.Hit
+            local me = hrp()
+            W.down[u] = os.clock(); W.fine = os.clock() + 1.5
+            W.nclick = W.nclick + 1
+            local g1 = hits and hits[1]
+            W.click = {n = W.nclick, t = os.clock(), l = g1 and (read(g1, "Text") or g1.Name) or t and nameOf(t) or "bosluk", b = BN[u], me = me and me.Position, h = h and h.Position, e = W.tool}
+            if #W.clicks < 2000 then W.clicks[#W.clicks + 1] = W.click end
+            add(string.format("#%d %s | ekran %.0f/%.0f | %s | nokta %s | sana %.0f stud%s | elde %s", W.nclick, BN[u], p.X, p.Y, #g > 0 and "DUGME: " .. table.concat(g, " > ") or "neye: " .. (t and nameOf(t) or "bosluk"), h and f(h.Position) or "-", h and me and (h.Position - me.Position).Magnitude or 0, gp and " | arayuz kullandi" or "", W.tool or "bos"))
+            if not g1 and t and modelOf(t) then local m = modelOf(t); local pp = m:FindFirstChild("PPart"); add(string.format("   tiklanan blok: %s | parca %s | blogun ortasina gore %s | boyut %s | sabit %s | %s", f(m), t.Name, h and f(t.CFrame:PointToObjectSpace(h.Position)) or "?", f(t.Size), tostring(t.Anchored), pp and own(pp) or "?")) end
+        elseif u:sub(1, 7) == "Gamepad" then W.keys[i.KeyCode.Name] = true; add("KOL + " .. i.KeyCode.Name)
+        elseif u == "Keyboard" and not UIS:GetFocusedTextBox() then   -- yazi kutusuna yazilanlar kaydedilmez
+            W.keys[i.KeyCode.Name] = true; W.fine = os.clock() + 1.5; W.kdown(i.KeyCode.Name); add("TUS + " .. i.KeyCode.Name .. (gp and " (arayuz kullandi)" or ""))
+        end
+    end)
+    conn(C, UIS.InputEnded, function(i)
+        if not W.on then return end
+        local u = i.UserInputType.Name
+        if BN[u] and W.down[u] then
+            local h = mouse.Hit
+            if os.clock() - W.down[u] > 0.3 then add(string.format("%s BIRAKILDI | %.2f sn basildi | nokta %s", BN[u], os.clock() - W.down[u], h and f(h.Position) or "-")) end W.down[u] = nil
+        elseif u:sub(1, 7) == "Gamepad" then W.keys[i.KeyCode.Name] = nil; add("KOL - " .. i.KeyCode.Name)
+        elseif u == "Keyboard" and W.keys[i.KeyCode.Name] then W.keys[i.KeyCode.Name] = nil; W.fine = os.clock() + 1.5; W.kup(i.KeyCode.Name); add("TUS - " .. i.KeyCode.Name) end
+    end)
+    conn(C, UIS.InputChanged, function(i) if W.on and i.UserInputType.Name == "MouseWheel" then add("TEKERLEK | " .. (i.Position.Z > 0 and "yukari" or "asagi")) end end)
+    local function props(list, o, nm, ps)   -- kamera / karakter ayarlari degisince yaz
+        if not o then return end
+        local t = {}
+        for _, p in ipairs(ps) do
+            t[#t + 1] = p .. "=" .. f(read(o, p))
+            local ok, sig = pcall(function() return o:GetPropertyChangedSignal(p) end)
+            if ok and sig then conn(list, sig, function() W.chg[nm .. "." .. p] = (W.chg[nm .. "." .. p] or 0) + 1; if W.chg[nm .. "." .. p] <= 40 then add(nm .. " DEGISTI | " .. p .. " = " .. f(read(o, p))) end end) end
+        end
+        add(nm .. " | " .. table.concat(t, ", "))
+    end
+    props(C, WS.CurrentCamera, "KAMERA", {"CameraType", "CameraSubject", "FieldOfView"})
+    props(C, LP, "OYUNCU", {"ReplicationFocus", "CameraMode", "CameraMaxZoomDistance", "DevEnableMouseLock"})
+    local cc = {}
+    local function char(ch)
+        drop(cc)
+        if not ch then return end
+        local hu = ch:WaitForChild("Humanoid", 8)
+        props(cc, hu, "KARAKTER", {"WalkSpeed", "JumpPower", "JumpHeight", "PlatformStand", "AutoRotate", "Sit"})
+        props(cc, ch:WaitForChild("HumanoidRootPart", 8), "GOVDE", {"Anchored", "CanCollide"})
+        for _, t in ipairs(ch:GetChildren()) do if t:IsA("Tool") then W.tool = t.Name end end
+        conn(cc, ch.ChildAdded, function(t) if t:IsA("Tool") then W.tool = t.Name; add("ALET | ele alindi: " .. t.Name) end end)
+        conn(cc, ch.ChildRemoved, function(t) if t:IsA("Tool") then if W.tool == t.Name then W.tool = nil end add("ALET | birakildi: " .. t.Name) end end)
+        conn(cc, ch.DescendantAdded, function(o) if FORCE[o.ClassName] or o.ClassName == "Attachment" and not o:FindFirstAncestorWhichIsA("Accoutrement") then task.defer(function() add("SENDE YENI | " .. o.ClassName .. " " .. o.Name .. " @ " .. f(o.Parent)) end) end end)
+        if hu then conn(cc, hu.StateChanged, function(_, n) W.state = n.Name; add("DURUM | " .. n.Name) end); conn(cc, hu.Seated, function(s, seat) add("KOLTUK | " .. (s and "oturdu: " .. f(seat) or "kalkti")) end) end
+    end
+    task.spawn(char, LP.Character); conn(C, LP.CharacterAdded, function(ch) add("YENIDEN DOGDUN"); char(ch) end)
+    W.cc = cc
+    -- sunucudan gelenler: yapidaki bloklardan ya da karakterinden bahsedenler tam, digerleri sadece sayilir
+    for _, r in ipairs(RepS:GetDescendants()) do
+        if r:IsA("RemoteEvent") or r.ClassName == "UnreliableRemoteEvent" then
+            local last, nin = -1, 0
+            conn(C, r.OnClientEvent, function(...)
+                if not W.on then return end
+                W.inc[r.Name] = (W.inc[r.Name] or 0) + 1
+                if W.K and not private(r.Name) then local pk = table.pack(...); pcall(W.K.gel, r.Name, pk); pcall(W.X.gel, r, pk) end
+                nin = nin + 1
+                if nin <= 4 and not private(r.Name) then
+                    FULL = true; local ok, s = pcall(args, table.pack(...)); FULL = false
+                    addR(string.format("[%8.3f] GELEN | %s | %s", os.clock() - W.t0, path(r), ok and s:sub(1, 1500) or "?"))
+                end
+                if os.clock() - last < 0.3 then return end
+                local hit
+                local function scan(v, d)
+                    if hit then return end
+                    if typeof(v) == "Instance" then local m = modelOf(v); if (m and W.id[m]) or v == LP.Character then hit = true end
+                    elseif type(v) == "table" and d < 4 then for _, x in pairs(v) do scan(x, d + 1) end end
+                end
+                local a = table.pack(...)
+                for i = 1, a.n do scan(a[i], 0) end
+                if hit then last = os.clock(); local t = {}; for i = 1, math.min(a.n, 6) do t[i] = f(a[i]) end; add("GELEN | " .. r.Name .. " | " .. table.concat(t, " ; "):sub(1, 500)); addR(string.format("[%8.3f] GELEN (blogunla ilgili) | %s | %s", os.clock() - W.t0, path(r), table.concat(t, " ; "):sub(1, 1500))) end
+            end)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------- v4: NESNE HIKAYESI (K) - sadece okur
+local K = {}; W.K = K
+do
+    local MAXT, MAXB = 20, 800
+    local function now() return os.clock() - W.t0 end
+    local degis
+    local function kisa(s, n) s = tostring(s); return #s > n and s:sub(1, n) .. "..." or s end
+    local function ppOf(o) return o:IsA("BasePart") and o or o:FindFirstChild("PPart") or o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart", true) end
+    local function benim(p) local ok, v = pcall(function() return isnetworkowner(p) end); if ok then return v == true end end
+    local function servolar(p)   -- bagli servo / motor sayisi
+        local s, n = {}, 0
+        pcall(function() for _, x in ipairs(p:GetConnectedParts(true)) do local m = modelOf(x); if m and not s[m] and (m.Name == "Servo" or m.Name == "Motor") then s[m] = true; n = n + 1 end end end)
+        return n
+    end
+    -- o anda sen neredeydin, ne yapiyordun
+    local function ben(p)
+        local me = hrp(); local t = {}
+        if me then t[#t + 1] = "sen " .. f(me.Position) .. (p and string.format(" (%.0f stud uzakta)", (me.Position - p).Magnitude) or "") end
+        t[#t + 1] = "elde " .. (W.tool or "bos")
+        local c = W.click
+        if c and os.clock() - c.t < 5 then t[#t + 1] = string.format("son tik #%d, %.1f sn once: %s -> %s", c.n, os.clock() - c.t, c.b, kisa(c.l, 50)) end
+        local ks = {}; for k in pairs(W.keys) do ks[#ks + 1] = k end
+        if #ks > 0 then table.sort(ks); t[#t + 1] = "tus " .. table.concat(ks, "+") end
+        return table.concat(t, ", ")
+    end
+    local function yaz(t, s, b)   -- nesnenin hikayesine satir
+        if #t.l < 4000 then t.l[#t.l + 1] = string.format("[%8.3f] %s%s", now(), s, b and " | " .. ben(t.p) or "") end
+        add("N" .. t.no .. " " .. t.ad .. " | " .. s)
+    end
+    K.sifirla = function()
+        for _, t in ipairs(K.T or {}) do pcall(function() t.kutu:Destroy() end); pcall(function() t.bb:Destroy() end) end
+        K.T = {}; K.by = setmetatable({}, {__mode = "k"}); K.no = 0; K.RQ = {}; K.rm = setmetatable({}, {__mode = "k"}); K.rb = {}; K.Q = {}; K.ozet = {}; K.son = {}; K.kayip = {}; K.isr = {}; K.har = {}; K.env = {}; K.envL = {}; K.kon = {}; K.nb = 0; K.bl = {}; K.ri = 1; K.gz = {}; W.O = {}
+    end
+    -- ===== nesne ekle / cikar =====
+    K.ekle = function(o)
+        if not W.on or not o or K.by[o] then return end
+        if #K.T >= MAXT then note("En \u{00E7}ok " .. MAXT .. " nesne") return end
+        local p = ppOf(o); if not p then return end
+        K.no = K.no + 1
+        local t = {o = o, pp = p, no = K.no, ad = modelOf(o) and o.Name or (nameOf(o):match("[^%.]+$") or o.Name), l = {}, p = p.Position, q = p.Position, qt = os.clock(), anc = p.Anchored, own = benim(p), n = {git = 0, gel = 0, har = 0}}
+        K.T[#K.T + 1] = t; K.by[o] = t
+        pcall(function()
+            local b = Instance.new("SelectionBox"); b.Adornee = o; b.LineThickness = 0.05; b.Color3 = Color3.fromRGB(90, 220, 255); b.Parent = W.gui; t.kutu = b
+            local g = Instance.new("BillboardGui"); g.Adornee = p; g.Size = UDim2.new(0, 170, 0, 34); g.StudsOffset = Vector3.new(0, p.Size.Y / 2 + 2, 0); g.AlwaysOnTop = true; g.Parent = W.gui; t.bb = g
+            local x = Instance.new("TextLabel"); x.Size = UDim2.new(1, 0, 1, 0); x.BackgroundTransparency = 0.35; x.BackgroundColor3 = Color3.fromRGB(15, 15, 20); x.TextColor3 = Color3.new(1, 1, 1); x.TextSize = 11; x.Font = Enum.Font.GothamBold; x.Text = ""; x.Parent = g; t.tx = x
+        end)
+        yaz(t, string.format("IZLEME BASLADI | %s | yer %s | boyut %s | sabit %s | kontrol %s | bagli servo/motor %d", nameOf(o), f(p.Position), f(p.Size), tostring(p.Anchored), t.own == nil and "okunamiyor" or t.own and "SENDE" or "sunucuda", servolar(p)), true)
+        if not modelOf(o) then pcall(K.oyunN, t) end
+        return t
+    end
+    K.oyunN = function(t)   -- haritadaki nesne
+        local o, p = t.o, t.pp
+        local par, sb, ic = 0, 0, {}
+        local l = o:GetDescendants(); l[#l + 1] = o
+        for _, x in ipairs(l) do
+            if x:IsA("BasePart") then par = par + 1; if x.Anchored then sb = sb + 1 end
+            elseif PROPS[x.ClassName] or x:IsA("ClickDetector") or x:IsA("ProximityPrompt") or x:IsA("ValueBase") or x:IsA("LuaSourceContainer") or x:IsA("TouchTransmitter") or x:IsA("Sound") then ic[x.ClassName] = (ic[x.ClassName] or 0) + 1 end
+        end
+        local z = {}; for k, n in pairs(ic) do z[#z + 1] = n .. " " .. k end; table.sort(z)
+        yaz(t, string.format("OYUN NESNESI | %s | %d parca (%d sabit) | icinde: %s", kisa(nameOf(o), 120), par, sb, #z > 0 and table.concat(z, ", ") or "ozel bir sey yok"))
+        local a = {}; pcall(function() for k, v in pairs(o:GetAttributes()) do a[#a + 1] = k .. "=" .. f(v) end end); if #a > 0 then yaz(t, "OZNITELIKLER | " .. table.concat(a, ", ")) end
+        local function izle(sig, fn) conn(W.bc, sig, function(...) if W.on and not t.bitti and (t.ny or 0) < 1500 then t.ny = (t.ny or 0) + 1; fn(...) end end) end
+        for _, k in ipairs({{"Anchored"}, {"CanCollide"}, {"Size"}, {"Color"}, {"Transparency"}}) do
+            local ok, g = pcall(function() return p:GetPropertyChangedSignal(k[1]) end)
+            if ok and g then local son = -9; izle(g, function() if os.clock() - son < 0.2 then return end son = os.clock()
+                local v = read(p, k[1]); degis(k[1] == "Anchored" and (v and "sabitlendi" or "sabiti ACILDI") or k[1] == "CanCollide" and (v and "carpismasi acildi" or "carpismasi kapandi") or k[1] == "Size" and "boyu degisti" or k[1] == "Color" and "boyandi" or "saydamligi degisti", o, (k[1] == "Size" or k[1] == "Transparency" or k[1] == "Color") and f(v) or nil) end) end
+        end
+        pcall(function() izle(o.AttributeChanged, function(k) yaz(t, "OZNITELIK DEGISTI | " .. k .. " = " .. f(o:GetAttribute(k))) end) end)
+        pcall(function() izle(o.DescendantAdded, function(x) yaz(t, "ICINE EKLENDI | " .. x.ClassName .. " " .. x.Name) end) end)
+        pcall(function() izle(o.DescendantRemoving, function(x) yaz(t, "ICINDEN SILINDI | " .. x.ClassName .. " " .. x.Name) end) end)
+        local nd = 0
+        for _, x in ipairs(l) do
+            if x:IsA("ClickDetector") then izle(x.MouseClick, function(pl) if pl == LP then yaz(t, "SEN TIKLADIN (ClickDetector)", true) end end)
+            elseif x:IsA("ProximityPrompt") then izle(x.Triggered, function(pl) if pl == LP then yaz(t, "SEN KULLANDIN (" .. tostring(x.ActionText) .. ")", true) end end)
+            elseif x:IsA("ValueBase") then pcall(function() izle(x.Changed, function(v) yaz(t, "DEGER | " .. x.Name .. " = " .. f(v)) end) end)
+            elseif x:IsA("BasePart") and nd < 20 then nd = nd + 1; local son = -9
+                izle(x.Touched, function(h)
+                    if os.clock() - son < 1 then return end
+                    local b = LP.Character and h:IsDescendantOf(LP.Character); local m = not b and modelOf(h)
+                    if b or m then son = os.clock(); yaz(t, b and "SEN DOKUNDUN (" .. h.Name .. ")" or "BLOGUN DEGDI: " .. nameOf(h), true) end
+                end)
+            end
+        end
+    end
+    K.cikar = function(o)
+        local t = K.by[o]; if not t then return end
+        yaz(t, "IZLEME BITTI (sen cikardin)"); K.by[o] = nil; t.bitti = true
+        pcall(function() t.kutu:Destroy() end); pcall(function() t.bb:Destroy() end)
+    end
+    K.sec = function(h)   -- tiklanan sey: kendi blogun ya da haritadaki nesne
+        if not h then return end
+        local m = modelOf(h); if m then return m end
+        local c = h
+        while c and c ~= WS do if c:IsA("Model") and Players:GetPlayerFromCharacter(c) then return nil, "Oyuncular izlenmez" end c = c.Parent end
+        if h:IsA("Terrain") then return nil, "Zemin izlenmez" end
+        local b = WS:FindFirstChild("Blocks")
+        if b and h:IsDescendantOf(b) then   -- sahipsiz blok izlenir; baska oyuncunun klasorundeki izlenmez
+            local k = h; while k.Parent and k.Parent ~= b do k = k.Parent end
+            if k ~= h then local m = h; while m.Parent and m.Parent ~= k do m = m.Parent end return m end
+        end
+        local md = h:FindFirstAncestorWhichIsA("Model")
+        return md and md ~= WS and #md:GetDescendants() <= 200 and md or h
+    end
+    -- ===== istekler =====
+    local function icindekiler(a)   -- istegin icinde adi gecen nesneler
+        local s, l, n = {}, {}, 0
+        local function gez(v, d)
+            if n > 3000 then return end
+            n = n + 1
+            if typeof(v) == "Instance" then local m = modelOf(v) or v; if not s[m] then s[m] = true; l[#l + 1] = m end; if m ~= v and not s[v] then s[v] = true end
+            elseif type(v) == "table" and d < 5 then for k, x in pairs(v) do if k ~= "n" then gez(x, d + 1) end end end
+        end
+        for i = 1, a.n or #a do gez(a[i], 0) end
+        return s, l
+    end
+    local function sahibi(v) local n = 0; while v and v ~= WS and n < 8 do local t = K.by[v]; if t then return t end v = v.Parent; n = n + 1 end end
+    local function izlenen(l)   -- listedeki nesneler ya da onlara bagli servolar icinden izlenenler
+        local r = {}
+        for _, m in ipairs(l) do
+            local t = sahibi(m); if t then r[t] = true end
+            if not t and (m.Name == "Servo" or m.Name == "Motor") and #K.T > 0 and #l <= 60 then pcall(function() for _, x in ipairs(m.PPart:GetConnectedParts(true)) do local q = modelOf(x); if q and K.by[q] then r[K.by[q]] = "servosu" end end end) end
+        end
+        return r
+    end
+    K.git = function(e, tool, a1, who)
+        local s, l = icindekiler(e.a)
+        local r = {id = e.id, tool = tool, a = a1, who = who, t = e.t, l = l, c = {}, d = {}, y = {}}
+        e.kr = r
+        K.RQ[#K.RQ + 1] = r
+        for _, m in ipairs(l) do local t = sahibi(m); if t then m = t.o end; local q = K.rm[m]; if not q then q = {}; K.rm[m] = q end; table.insert(q, 1, r); q[4] = nil end
+        if tool:find("BuildingTool", 1, true) and a1 ~= "" then K.rb[a1] = r end
+        for i = 1, math.min(#l, 400) do local m = l[i]; if modelOf(m) == m then local p = m:FindFirstChild("PPart"); if p then r.y[m] = {p.Position, p.Anchored} end end end
+        for t, how in pairs(izlenen(l)) do
+            t.n.git = t.n.git + 1; t.sr = r
+            if t.n.git <= 400 then local old = FULL; FULL = false; yaz(t, string.format("GIDEN ISTEK #%d (%s) | %s%s%s | %s", e.id, who, tool, a1 ~= "" and " \"" .. a1 .. "\"" or "", how == "servosu" and " | bu nesneye BAGLI SERVO icin" or "", kisa(args(e.a), 260)), true); FULL = old end
+            if tool:find("QueueBlocks", 1, true) then t.q0 = e.t end
+        end
+        local ad = tool:lower()
+        if ad:find("harpo") or ad:find("harpun") or ad:find("spear") or ad:find("grap") then K.atis("istek " .. tool, r) end
+    end
+    K.cvp = function(q, e)
+        local r = q.kr; if not r then return end
+        r.te = e.t; r.cv = e.a.n == 0 and "(bos)" or kisa(args(e.a), 160)
+        for t in pairs(izlenen(r.l)) do if (t.nc or 0) < 400 then t.nc = (t.nc or 0) + 1; yaz(t, string.format("SUNUCU CEVABI #%d | %.0f ms | %s", r.id, (e.t - r.t) * 1000, r.cv)) end end
+    end
+    K.gel = function(nm, a)   -- sunucudan gelen
+        if #K.T == 0 then return end
+        local _, l = icindekiler(a)
+        for t in pairs(izlenen(l)) do
+            t.n.gel = t.n.gel + 1
+            if t.n.gel <= 300 then yaz(t, "GELEN ISTEK | " .. nm .. " | " .. kisa(args(a), 260)) end
+        end
+    end
+    -- degisiklik -> hangi istek yapti
+    degis = function(tur, m, ek) if W.on and #K.Q < 20000 then K.Q[#K.Q + 1] = {t = os.clock(), k = tur, m = m, n = m.Name, e = ek, i = K.by[m]} end end
+    local UYGUN = {{"sabit", "Anchored"}, {"carpisma", "Collision"}, {"boyu", "Scal"}, {"boyandi", "Paint"}, {"saydam", "Transparency"}, {"silindi", "Delete"}, {"kondu", "Building"}}
+    local function uygun(k, r) for _, u in ipairs(UYGUN) do if k:find(u[1], 1, true) then return r.a:find(u[2], 1, true) or r.tool:find(u[2], 1, true) end end end
+    local function sebep(c)   -- once bu isi yapan alet, sonra nesnenin adi gecen en yeni istek (30 ms'den yeni istek sonuc vermis olamaz)
+        for g = 1, 2 do for _, r in ipairs(K.rm[c.m] or {}) do if r.t <= c.t and c.t - r.t < 3.5 and (g == 2 and c.t - r.t > 0.03 or g == 1 and uygun(c.k, r)) then return r, true end end end
+        if c.k == "kondu" then local r = K.rb[c.n]; if r and r.t <= c.t and c.t - r.t < 3.5 then return r, true end end
+        for i = #K.RQ, math.max(1, #K.RQ - 40), -1 do local r = K.RQ[i]; if r.t <= c.t then return c.t - r.t < 1.2 and r or nil, false end end
+    end
+    local function rad(r) return string.format("#%d %s%s (%s)", r.id, r.tool, r.a ~= "" and " \"" .. r.a .. "\"" or "", r.who) end
+    K.coz = function()
+        local n, kal = os.clock(), {}
+        for _, c in ipairs(K.Q) do
+            if n - c.t < 0.35 then kal[#kal + 1] = c else
+                local r, kesin = sebep(c)
+                if r and kesin then r.c[c.k] = (r.c[c.k] or 0) + 1; r.d[c.k] = r.d[c.k] or c.t - r.t end
+                if c.i then yaz(c.i, string.format("DEGISTI | %s%s | sebep: %s", c.k, c.e and " " .. c.e or "", r and rad(r) .. string.format(", %.2f sn once%s", c.t - r.t, kesin and "" or " (tahmin)") or "istek gorulmedi (sunucu ya da fizik)")) end
+                if c.k == "silindi" and not (r and kesin and r.tool:find("Delete", 1, true)) then
+                    K.nk = (K.nk or 0) + 1
+                    if #K.kayip < 300 then K.kayip[#K.kayip + 1] = string.format("[%8.3f] %s | son yeri %s | silme istegi YOK | onceki istek: %s", c.t - W.t0, c.n, c.e or "?", r and rad(r) or "yok") end
+                end
+            end
+        end
+        K.Q = kal
+        while K.ri <= #K.RQ and n - K.RQ[K.ri].t > 3.6 do   -- istegin sonucu belli oldu
+            local r = K.RQ[K.ri]; K.ri = K.ri + 1
+            local oy, top = 0, 0
+            for m, y in pairs(r.y) do local p = m.Parent and m:FindFirstChild("PPart"); if p and p.Anchored and y[2] then local d = (p.Position - y[1]).Magnitude; if d > 0.1 then oy = oy + 1; top = top + d end end end
+            local t = {}
+            for k, v in pairs(r.c) do t[#t + 1] = string.format("%d blok %s (%.2f sn sonra)", v, k, r.d[k]) end
+            if oy > 0 then t[#t + 1] = string.format("%d blok yer degistirdi (ort %.1f stud)", oy, top / oy) end
+            table.sort(t)
+            local s = #t > 0 and table.concat(t, ", ") or "gorunen degisiklik yok"
+            addR(string.format("[%8.3f] SONUC #%d | %s | %d nesne | %s", now(), r.id, r.tool .. (r.a ~= "" and " " .. r.a or ""), #r.l, s))
+            if #K.son < 3000 then K.son[#K.son + 1] = string.format("[%8.3f] %s | %d nesne -> %s%s", r.t - W.t0, rad(r), #r.l, s, r.te and string.format(" | cevap %.0f ms", (r.te - r.t) * 1000) or "") end
+            local key = r.tool .. (r.a ~= "" and " \"" .. r.a .. "\"" or "") .. " (" .. r.who .. ")"
+            local z = K.ozet[key]; if not z then z = {n = 0, bos = 0, c = {}}; K.ozet[key] = z end
+            z.n = z.n + 1; if #t == 0 then z.bos = z.bos + 1 end
+            for k, v in pairs(r.c) do z.c[k] = (z.c[k] or 0) + v end; if oy > 0 then z.c["yer degistirdi"] = (z.c["yer degistirdi"] or 0) + oy end
+            r.y = {}; r.l = {}
+        end
+        if K.ri > 2000 then local l = {}; for i = K.ri, #K.RQ do l[#l + 1] = K.RQ[i] end K.RQ = l; K.ri = 1 end
+    end
+    -- ===== kendi bloklarin: sabit / carpisma / boyut / renk =====
+    local function bagla(m)
+        if K.nb >= MAXB then K.cok = true return end
+        local p = m:FindFirstChild("PPart"); if not p then return end
+        K.nb = K.nb + 1; K.bl[m] = p
+        local function s(k, fn) local ok, g = pcall(function() return p:GetPropertyChangedSignal(k) end); if ok and g then conn(W.bc, g, fn) end end
+        s("Anchored", function() degis(p.Anchored and "sabitlendi" or "sabiti ACILDI", m) end)
+        s("CanCollide", function() degis(p.CanCollide and "carpismasi acildi" or "carpismasi kapandi", m) end)
+        s("Size", function() degis("boyu degisti", m, f(p.Size)) end)
+        s("Color", function() degis("boyandi", m) end)
+        s("Transparency", function() degis("saydamligi degisti", m, f(p.Transparency)) end)
+    end
+    local function envBak()   -- envanter: sahip olunan ve kullanilan
+        local d = LP:FindFirstChild("Data"); if not d then return end
+        for _, v in ipairs(d:GetChildren()) do if v:IsA("ValueBase") or v.ClassName:sub(-5) == "Value" then
+            local a, u = read(v, "Value"), v:GetAttribute("Used")
+            if type(a) == "number" then
+                local o = K.env[v.Name]
+                if not o then K.env[v.Name] = {a = a, u = u or 0, a0 = a, u0 = u or 0, mx = u or 0}
+                elseif o.a ~= a or o.u ~= (u or 0) then
+                    local r; for i = #K.RQ, math.max(1, #K.RQ - 20), -1 do if os.clock() - K.RQ[i].t < 1.5 then r = K.RQ[i] break end end
+                    if #K.envL < 3000 then K.envL[#K.envL + 1] = string.format("[%8.3f] %s | sahip %s -> %s | kullanimda %s -> %s | bos %s | son istek: %s", now(), v.Name, f(o.a), f(a), f(o.u), f(u or 0), f(a - (u or 0)), r and rad(r) or "-") end
+                    o.a = a; o.u = u or 0; o.mx = math.max(o.mx, o.u)
+                end
+            end
+        end end
+    end
+    -- ===== harpun =====
+    K.atis = function(neden, r)
+        local n = os.clock(); FULL = false
+        local h = K.har[#K.har]
+        if h and n - h.t < 0.8 then if r then h.l[#h.l + 1] = string.format("   +%.2f sn ISTEK %s", r.t - h.t, rad(r)) end return end
+        local mh = mouse.Hit
+        h = {t = r and r.t or n, l = {}, hy = {}}
+        h.l[1] = string.format("[%8.3f] ATIS %d | %s | %s | nisan: %s %s", h.t - W.t0, #K.har + 1, neden, ben(mh and mh.Position), mouse.Target and nameOf(mouse.Target) or "bosluk", mh and f(mh.Position) or "")
+        if r then h.l[#h.l + 1] = "   istek " .. rad(r) end
+        K.har[#K.har + 1] = h; add("HARPUN | " .. h.l[1])
+        local o = mouse.Target and K.sec(mouse.Target); if o and modelOf(o) and not K.by[o] then K.ekle(o) end
+    end
+    local BAG = {RopeConstraint = 1, RodConstraint = 1, SpringConstraint = 1, WeldConstraint = 1, Weld = 1, ManualWeld = 1, Motor6D = 1, Attachment = 1, Beam = 1}
+    K.yeni = function(o)   -- atistan sonra olusan ip / kuvvet / kaynak
+        local h = K.har[#K.har]; if not h or os.clock() - h.t > 4 or not (FORCE[o.ClassName] or BAG[o.ClassName]) then return end
+        task.defer(function()
+            if not W.on or not o.Parent or #h.l > 120 then return end
+            local u, ben_ = {}, false
+            for _, x in ipairs(joined(o)) do if x then u[#u + 1] = nameOf(x); if modelOf(x) or LP.Character and x:IsDescendantOf(LP.Character) then ben_ = true end end end
+            if not ben_ and not (modelOf(o) or LP.Character and o:IsDescendantOf(LP.Character)) then return end   -- seninle ilgisi olmayan atlanir
+            local t = {}; for _, p in ipairs(PROPS[o.ClassName] or {}) do local v = read(o, p); if v ~= nil then t[#t + 1] = p .. "=" .. f(v) end end
+            local hp = #u > 0 and " | uclar: " .. table.concat(u, " <-> ") or ""
+            h.l[#h.l + 1] = string.format("   +%.2f sn OLUSTU %s @ %s%s | %s", os.clock() - h.t, o.ClassName, f(o.Parent), hp, kisa(table.concat(t, ", "), 220))
+            for _, x in ipairs(joined(o)) do local m = x and modelOf(x); if m and FORCE[o.ClassName] and not K.by[m] then K.ekle(m) end end
+        end)
+    end
+    -- ===== her kare: izlenen nesneler =====
+    K.kare = function(dt)
+        local n = os.clock()
+        for _, t in ipairs(K.T) do if not t.bitti then
+            local p = t.pp
+            if not p.Parent or not t.o.Parent then
+                t.bitti = true; yaz(t, string.format("KAYBOLDU | son yeri %s | son hizi %.1f | kontrol %s | sabit %s | ondan onceki istek: %s", f(t.p), t.h or 0, t.own and "SENDE" or "sunucuda", tostring(t.anc), t.sr and rad(t.sr) .. string.format(", %.1f sn once", n - t.sr.t) or "yok"), true)
+                pcall(function() t.bb:Destroy() end)
+            else
+                local q = p.Position; local d = (q - t.p).Magnitude; t.p = q
+                t.h = (t.h or 0) * 0.8 + (dt > 0 and d / dt or 0) * 0.2
+                if p.Anchored ~= t.anc then   -- sabit
+                    t.anc = p.Anchored
+                    if not modelOf(t.o) then yaz(t, t.anc and "SABITLENDI" or "SABITI ACILDI") end
+                    if not t.anc then t.a0 = n; t.kg = nil elseif t.own then K.kon[#K.kon + 1] = string.format("N%d %s: sabitlendi, kontrol %.2f sn sende kalmisti", t.no, t.ad, n - (t.ot or n)) end
+                end
+                local o = benim(p); if t.anc then o = false end
+                if o ~= nil and o ~= t.own then
+                    local s
+                    if o then
+                        local sv = servolar(p); t.ot = n
+                        s = string.format("KONTROL SENDE | %s%s | bagli servo/motor: %s", t.a0 and string.format("sabit acildiktan %.2f sn sonra", n - t.a0) or "sabiti zaten acikti", t.q0 and n - t.q0 < 10 and string.format(", kontrol isteginden %.2f sn sonra", n - t.q0) or ", kontrol istegi GITMEDI", sv == 0 and "YOK (SERVOSUZ)" or tostring(sv))
+                        K.kon[#K.kon + 1] = "N" .. t.no .. " " .. t.ad .. ": " .. s
+                    elseif not t.anc then s = string.format("KONTROL GITTI (sunucuya) | %.2f sn sende kaldi | hiz %.1f", n - (t.ot or n), t.h); K.kon[#K.kon + 1] = "N" .. t.no .. " " .. t.ad .. ": " .. s end
+                    t.own = o; if s then yaz(t, s, true) end
+                end
+                -- hareket
+                local m = t.mv
+                if not m then
+                    if (q - t.q).Magnitude > 0.5 then
+                        local w = H.lw[p]; local nd = {}
+                        local r = t.sr and n - t.sr.t < 2.5 and t.sr
+                        if r then nd[#nd + 1] = "olasi istek " .. rad(r) .. string.format(" (%.2f sn once)", n - r.t) end
+                        if H.wr and w and w.CFrame and n - w.CFrame < 0.3 then nd[#nd + 1] = "bir script konumunu yaziyor" end
+                        local fo = {}; pcall(function() for _, x in ipairs(p.Parent:GetDescendants()) do if FORCE[x.ClassName] then fo[#fo + 1] = x.ClassName end end end)
+                        if #fo > 0 then nd[#nd + 1] = "ustunde kuvvet: " .. table.concat(fo, ",") end
+                        local h = K.har[#K.har]; if h and n - h.t < 4 then nd[#nd + 1] = string.format("harpun atisi %d (%.2f sn once)", #K.har, n - h.t); h.l[#h.l + 1] = string.format("   +%.2f sn HAREKET ETTI N%d %s | kontrol %s", n - h.t, t.no, t.ad, t.own and "SENDE" or "sunucuda") end
+                        if #nd == 0 then nd[1] = t.anc and "sunucu tasidi" or "yer cekimi / carpma" end
+                        t.mv = {t = n, a = t.q, y = 0, mx = 0, l = n, b = table.concat(nd, " + ")}; t.n.har = t.n.har + 1
+                        yaz(t, "HAREKET BASLADI | yer " .. f(t.q) .. " | neden: " .. t.mv.b, true)
+                    elseif n - t.qt > 1 then t.q = q; t.qt = n end
+                else
+                    m.y = m.y + d; m.mx = math.max(m.mx, t.h)
+                    if d > 0.02 then m.l = n end
+                    if n - m.l > 0.5 then
+                        yaz(t, string.format("HAREKET BITTI | %.2f sn, yol %.1f stud, en hizli %.0f | %s -> %s (%.1f stud)", m.l - m.t, m.y, m.mx, f(m.a), f(q), (q - m.a).Magnitude), true); t.mv = nil; t.q = q; t.qt = n
+                    end
+                end
+            end
+        end end
+    end
+    -- ===== saniyede 10 =====
+    local tE, tG, tB, gs = 0, 0, 0, ""
+    K.tik = function()
+        local n = os.clock()
+        K.coz()
+        local me, ks = hrp(), {}; for k in pairs(W.keys) do ks[#ks + 1] = k end; table.sort(ks)
+        for _, t in ipairs(K.T) do if not t.bitti then
+            if (t.mv or n - (t.ct or 0) > 1) and #W.O < 120000 then t.ct = n; local p = me and me.Position
+                W.O[#W.O + 1] = table.concat({string.format("%.2f", now()), t.no, t.ad, string.format("%.3f;%.3f;%.3f;%.2f", t.p.X, t.p.Y, t.p.Z, t.h or 0), t.own == nil and "?" or t.own and "sende" or "sunucuda", t.anc and "1" or "0", p and string.format("%.1f;%.1f;%.1f;%.1f", p.X, p.Y, p.Z, (p - t.p).Magnitude) or ";;;", table.concat(ks, "+"), W.tool or ""}, ";") end
+            if t.tx then t.tx.Text = string.format("N%d %s\n%s \u{2022} %.0f stud/sn", t.no, t.ad, t.anc and "SAB\u{0130}T" or t.own == nil and "?" or t.own and "KONTROL SENDE" or "KONTROL SUNUCUDA", t.h or 0); t.tx.TextColor3 = t.anc and Color3.fromRGB(200, 200, 200) or t.own and Color3.fromRGB(120, 255, 140) or Color3.fromRGB(255, 150, 120) end
+        end end
+        if n - tE > 0.5 then tE = n; envBak() end
+        if n - tG > 0.25 then tG = n   -- butun bloklar: kac serbest, kacinin kontrolu sende
+            local sb, kn, bk, sz = 0, 0, 0, 0
+            for m, p in pairs(K.bl) do if p.Parent and m.Parent then if not p.Anchored and m.Name ~= "Servo" and m.Name ~= "Motor" then sb = sb + 1; if bk < 250 then bk = bk + 1; if benim(p) then kn = kn + 1; if sz >= 0 and kn <= 15 and servolar(p) == 0 then sz = sz + 1 end end end end else K.bl[m] = nil end end
+            local s = string.format("serbest %d blok, bakilan %d, kontrolu sende %d, ilk %d'inde servosuz %d", sb, bk, kn, math.min(kn, 15), sz)
+            if s ~= gs then gs = s; if #K.gz < 3000 then K.gz[#K.gz + 1] = string.format("[%8.3f] %s", now(), s) end; K.enS = math.max(K.enS or 0, sz) end
+        end
+        if n - tB > 15 then tB = n; pcall(K.rapor) end
+    end
+    K.isaret = function() if not W.on then return end local me = mouse.Target; K.isr[#K.isr + 1] = string.format("[%8.3f] ISARET %d | %s | fare: %s", now(), #K.isr + 1, ben(), me and nameOf(me) or "bosluk"); add("################ " .. K.isr[#K.isr]); addR("################ " .. K.isr[#K.isr]); note("\u{0130}\u{015F}aret " .. #K.isr .. " kondu") end
+    -- ===== tek dosya rapor =====
+    K.rapor = function()
+        local o = {}
+        local function w(s) o[#o + 1] = s end
+        local function liste(bas, l, mx) w(""); w("======== " .. bas .. " (" .. #l .. ")"); if #l == 0 then w("  yok") end; if #l > mx then w("  ... ilk " .. #l - mx .. " satir atlandi, tamami diger dosyalarda") end; for i = math.max(1, #l - mx + 1), #l do w("  " .. l[i]) end end
+        w("MRLUK RAPORU v5 | " .. os.date("%d.%m.%Y %H:%M:%S") .. string.format(" | kayit %.0f sn | bu dosyayi gonder", now()))
+        w("istek kancasi " .. (H.nc and "var" or "YOK") .. " | sahiplik okuma " .. (type(isnetworkowner) == "function" and "var" or "YOK") .. " | izlenen nesne " .. #K.T .. " | izlenen kendi blogun " .. K.nb .. (K.cok and " (sinir, fazlasi izlenmedi)" or ""))
+        w(""); w("======== KISA CEVAP")
+        w("  servosuz kontrol goruldu mu: " .. ((K.enS or 0) > 0 and "EVET (ayni anda en cok " .. K.enS .. " blok, ilk 15'e bakilir)" or (function() for _, s in ipairs(K.kon) do if s:find("SERVOSUZ", 1, true) then return "EVET" end end return "hayir" end)()))
+        for _, n in ipairs({"Servo", "Motor"}) do local e = K.env[n]; if e then w(string.format("  %s: basta sahip %s / kullanimda %s, simdi %s / %s, en cok kullanilan %s", n, f(e.a0), f(e.u0), f(e.a), f(e.u), f(e.mx))) end end
+        w("  istek olmadan kaybolan blok: " .. (K.nk or 0) .. " | harpun atisi: " .. #K.har .. " | isaret: " .. #K.isr)
+        w(""); w("======== ANALIZ"); do local okA, an = pcall(W.X.analiz); if okA then for _, x in ipairs(an) do w("  " .. x) end else w("  analiz hatasi: " .. tostring(an)) end end
+        w(""); w("======== HANGI ISTEK NE YAPTI")
+        local z = {}; for k, v in pairs(K.ozet) do z[#z + 1] = {k, v} end; table.sort(z, function(a, b) return a[2].n > b[2].n end)
+        for i = 1, math.min(#z, 60) do local t = {}; for k, v in pairs(z[i][2].c) do t[#t + 1] = v .. " blok " .. k end; table.sort(t); w(string.format("  %s | %d kez | %s%s", z[i][1], z[i][2].n, #t > 0 and table.concat(t, ", ") or "gorunen degisiklik yok", z[i][2].bos > 0 and #t > 0 and " | " .. z[i][2].bos .. " tanesi etkisiz" or "")) end
+        liste("KONTROL ZAMAN CIZELGESI (izlenen nesneler)", K.kon, 300)
+        liste("KONTROL: BUTUN BLOKLARIN", K.gz, 150)
+        for _, t in ipairs(K.T) do liste(string.format("NESNE N%d %s | giden %d, gelen %d, hareket %d", t.no, t.ad, t.n.git, t.n.gel, t.n.har), t.l, 400) end
+        local hl = {}; for _, h in ipairs(K.har) do for _, s in ipairs(h.l) do hl[#hl + 1] = s end end
+        liste("HARPUN", hl, 600)
+        liste("ISARETLER", K.isr, 200); liste("KAYIP BLOKLAR", K.kayip, 200); liste("ENVANTER DEGISIMI", K.envL, 250); liste("ISTEK -> SONUC (sirayla)", K.son, 300)
+        local cl = {}; for _, c in ipairs(W.clicks) do cl[#cl + 1] = string.format("[%8.3f] #%d %s -> %s%s%s", c.t - W.t0, c.n, c.b, kisa(c.l, 80), c.me and " | sen " .. f(c.me) or "", c.h and " | nokta " .. f(c.h) or "") .. (c.e and " | elde " .. c.e or "") end
+        liste("TIKLAMALARIN", cl, 300)
+        pcall(WF, "0_RAPOR.txt", table.concat(o, "\n"))
+    end
+    K.basla = function()
+        K.sifirla(); K.enS = nil; K.nk = nil; K.cok = nil; tE = 0; tG = 0; tB = os.clock(); gs = ""
+        local r = folder()
+        if r then
+            for i, m in ipairs(r:GetChildren()) do bagla(m) if i % 200 == 0 then task.wait() end end
+            conn(W.bc, r.ChildAdded, function(m) degis("kondu", m); task.defer(function() if W.on and m.Parent then bagla(m) end end) end)
+            conn(W.bc, r.ChildRemoved, function(m) local p = K.bl[m] or m:FindFirstChild("PPart"); degis("silindi", m, p and f(p.Position)); K.bl[m] = nil end)
+        end
+        conn(W.bc, WS.DescendantAdded, K.yeni)
+        conn(W.conns, UIS.InputBegan, function(i, gp)
+            if i.KeyCode == Enum.KeyCode.F8 then K.isaret() return end
+            if i.UserInputType.Name ~= "MouseButton1" and i.UserInputType.Name ~= "Touch" then return end
+            if K.seciyor and not gp then
+                local o, h = K.sec(mouse.Target); if not o then if h then note(h) end return end
+                if modelOf(o) and not W.pp and not K.by[o] then W.manual = true; task.spawn(W.setBlock, o) end if K.by[o] then K.cikar(o); note("\u{00C7}\u{0131}kar\u{0131}ld\u{0131}: " .. o.Name) else local t = K.ekle(o); if t then note("N" .. t.no .. " izleniyor: " .. t.ad) end end
+            elseif K.harMod and not gp then K.atis("tik (harpun modu)") end
+        end)
+        envBak()
+    end
+    K.bitir = function()
+        pcall(K.coz)
+        for _, r in ipairs(K.RQ) do r.t = math.min(r.t, os.clock() - 4) end   -- bekleyen isteklerin sonucu da yazilsin
+        pcall(K.coz); pcall(K.rapor)
+        for _, t in ipairs(K.T) do pcall(function() t.kutu:Destroy() end); pcall(function() t.bb:Destroy() end) end
+    end
+end
+
+-- ---------------------------------------------------------------- v5: CANLI AKIS, EKSTRA IZLEME, ALET, ANALIZ (X) - sadece okur
+local X = {}; W.X = X
+do
+    local K = W.K
+    local function now() return os.clock() - W.t0 end
+    local function kisa(s, n) s = tostring(s); return #s > n and s:sub(1, n) .. "..." or s end
+    X.ac = {ses = true, animasyon = true, pencere = true, hata = true, can = true, isinlanma = true, takilma = true, prompt = true, blok = true}
+    X.sifirla = function() X.A = {}; X.n = 0; X.say = {}; X.bek = {}; X.alet = {}; X.aletL = {}; X.ist = {}; X.sira = {}; X.fps = {}; X.dus = {}; X.gor = setmetatable({}, {__mode = "k"}); X.izl = setmetatable({}, {__mode = "k"}); X.dup = {}; X.cev = {} end
+    X.sifirla()
+    -- canli akis: {t, tur, ad, kisa yazi, tam yazi (istendiginde hesaplanir)}
+    X.ekle = function(tur, ad, yazi, tam)
+        if not W.on then return end
+        X.n = X.n + 1; X.say[tur] = (X.say[tur] or 0) + 1
+        local a = X.A; a[#a + 1] = {t = now(), tur = tur, ad = ad, s = yazi, tam = tam, no = X.n}
+        if #a > 4000 then local b = {}; for i = 1001, #a do b[#b + 1] = a[i] end X.A = b end
+    end
+    local function seyrek(k, ara) local n = os.clock(); if n - (X.bek[k] or -99) < ara then return false end X.bek[k] = n return true end
+    local function olay(tur, ad, s) X.ekle(tur, ad, s); add(tur .. " | " .. ad .. " | " .. s) end
+    local function tamYaz(a) return function() local o = FULL; FULL = true; local ok, s = pcall(function() local t = {}; for i = 1, a.n do t[i] = "[" .. i .. "] " .. f(a[i]) end return #t > 0 and table.concat(t, "\n") or "(bos)" end); FULL = o; return ok and s or "?" end end
+    local function kisaYaz(a) local o = FULL; FULL = false; local ok, s = pcall(args, a); FULL = o; return ok and kisa(s, 160) or "?" end
+    -- ===== istekler =====
+    local function tip(v) local t = typeof(v); if t == "Instance" then return v.ClassName end if t == "string" then return '"' .. v:sub(1, 30) .. '"' end return t end
+    X.git = function(e, tool, a1, who)
+        local ad = tool .. (a1 ~= "" and ' "' .. a1 .. '"' or "")
+        local y = tamYaz(e.a)
+        X.ekle("GİDEN", ad, string.format("#%d %s | %s", e.id, who, kisaYaz(e.a)), function() return "GİDEN İSTEK #" .. e.id .. " | " .. path(e.o) .. ":" .. tostring(e.m) .. " | gönderen: " .. who .. (e.src ~= "" and " | satır " .. e.src or "") .. "\n" .. y() .. (e.kr and e.kr.cv and "\nCEVAP (" .. string.format("%.0f ms", ((e.kr.te or e.t) - e.t) * 1000) .. "): " .. e.kr.cv or "") end)
+        local k = ad .. " (" .. who .. ")"
+        local r = X.ist[k]; if not r then r = {ad = ad, who = who, n = 0, t0 = e.t, arg = {}, ms = 0, nr = 0, mx = 0, red = 0, hiz = 0, o = e.o}; X.ist[k] = r end
+        r.n = r.n + 1; r.t1 = e.t; r.son = e
+        local sn = math.floor(e.t); if r.sn ~= sn then r.sn = sn; r.sc = 0 end r.sc = r.sc + 1; r.hiz = math.max(r.hiz, r.sc)
+        if r.n <= 400 then for i = 1, math.min(e.a.n, 10) do   -- hangi bilgi hep ayni, hangisi degisiyor
+            local g = r.arg[i]; if not g then g = {d = {}, n = 0, tp = {}}; r.arg[i] = g end
+            g.tp[typeof(e.a[i])] = true
+            if g.n < 40 then local s = kisa(f(e.a[i]), 60); if not g.d[s] then g.d[s] = true; g.n = g.n + 1 end end
+        end end
+        local s = X.sira; if s[#s] ~= ad then s[#s + 1] = ad; if #s > 3000 then table.remove(s, 1) end end   -- art arda ayni istek tek sayilir
+        e.xr = r
+    end
+    X.cvp = function(q, e)
+        local r = q.xr; if not r then return end
+        local ms = (e.t - q.t) * 1000
+        r.ms = r.ms + ms; r.nr = r.nr + 1; r.mx = math.max(r.mx, ms)
+        if e.a[1] == false then r.red = r.red + 1 end
+        X.ekle("CEVAP", r.ad, string.format("#%d %.0f ms | %s", q.id, ms, e.a.n == 0 and "(boş)" or kisaYaz(e.a)), tamYaz(e.a))
+    end
+    X.gel = function(r, a)
+        local nm = r.Name
+        X.say["GELEN " .. nm] = (X.say["GELEN " .. nm] or 0) + 1
+        local sn = math.floor(os.clock()); local b = X.cev[nm]; if not b or b[1] ~= sn then b = {sn, 0}; X.cev[nm] = b end
+        b[2] = b[2] + 1; if b[2] > 15 then X.say.GELEN = (X.say.GELEN or 0) + 1 return end   -- saniyede 15'ten fazlasi sadece sayilir
+        local c = {n = a.n}; for i = 1, a.n do c[i] = a[i] end
+        X.ekle("GELEN", nm, kisaYaz(c), function() return "SUNUCUDAN GELEN | " .. path(r) .. "\n" .. tamYaz(c)() end)
+    end
+    -- butun uzak olaylar (ReplicatedStorage disindakiler de): sonradan eklenen de dinlenir
+    X.dinle = function(r, C)
+        if X.izl[r] or not (r:IsA("RemoteEvent") or r.ClassName == "UnreliableRemoteEvent") or r:IsDescendantOf(RepS) then return end
+        X.izl[r] = true
+        conn(C, r.OnClientEvent, function(...) if W.on and not private(r.Name) then local a = table.pack(...); pcall(X.gel, r, a); pcall(K.gel, r.Name, a); W.inc[r.Name] = (W.inc[r.Name] or 0) + 1 end end)
+    end
+    -- ===== alet =====
+    local function aletBak(t, yer)
+        if not t:IsA("Tool") then return end
+        local e = X.alet[t.Name]
+        if not e then
+            local u = {}; for _, o in ipairs(t:GetDescendants()) do if o:IsA("RemoteEvent") or o:IsA("RemoteFunction") or o:IsA("LuaSourceContainer") then u[#u + 1] = o.ClassName .. " " .. o.Name end end
+            e = {n = 0, sure = 0, ic = u, ilk = now()}; X.alet[t.Name] = e
+        end
+        return e
+    end
+    -- ===== ekstra izlemeler =====
+    X.basla = function()
+        X.sifirla()
+        local C = W.conns
+        for _, k in ipairs({WS, LP, game:GetService("Lighting")}) do pcall(function() for i, r in ipairs(k:GetDescendants()) do X.dinle(r, C) if i % 4000 == 0 then task.wait() end end end) end
+        conn(C, WS.DescendantAdded, function(o)
+            if not W.on then return end
+            pcall(X.dinle, o, C)
+            if X.ac.ses and o.ClassName == "Sound" and seyrek("ses" .. o.Name, 1) then task.defer(function() olay("SES", o.Name, tostring(read(o, "SoundId")) .. " @ " .. nameOf(o.Parent)) end) end
+        end)
+        conn(C, LP.DescendantAdded, function(o) pcall(X.dinle, o, C) end)
+        -- aletler
+        local bp = LP:FindFirstChild("Backpack")
+        local function kar(ch)
+            if not ch then return end
+            for _, t in ipairs(ch:GetChildren()) do pcall(aletBak, t) end
+            conn(C, ch.ChildAdded, function(t) if W.on and t:IsA("Tool") then local e = aletBak(t); e.n = e.n + 1; e.t = os.clock(); X.ekle("ALET", t.Name, "ele alındı"); if #X.aletL < 2000 then X.aletL[#X.aletL + 1] = {now(), t.Name, "ele alındı"} end end end)
+            conn(C, ch.ChildRemoved, function(t) if W.on and t:IsA("Tool") then local e = aletBak(t); local s = e.t and os.clock() - e.t or 0; e.sure = e.sure + s; e.t = nil; X.ekle("ALET", t.Name, string.format("bırakıldı (%.2f sn elde kaldı)", s)); if #X.aletL < 2000 then X.aletL[#X.aletL + 1] = {now(), t.Name, string.format("bırakıldı, %.2f sn", s)} end end end)
+            local hu = ch:FindFirstChildOfClass("Humanoid")
+            if hu then
+                conn(C, hu.AnimationPlayed, function(t) if W.on and X.ac.animasyon then local id = tostring(read(t.Animation or t, "AnimationId") or "?"):match("%d+") or "?"; if seyrek("an" .. id, 2) then olay("ANİMASYON", tostring(t.Name), "id " .. id) end end end)
+                local son = hu.Health
+                conn(C, hu.HealthChanged, function(h) if W.on and X.ac.can and son and math.abs(h - son) >= 1 then olay("CAN", "sen", string.format("%.0f -> %.0f", son, h)) end son = h end)
+            end
+        end
+        if bp then for _, t in ipairs(bp:GetChildren()) do pcall(aletBak, t) end; conn(C, bp.ChildAdded, function(t) if W.on and t:IsA("Tool") and not X.alet[t.Name] then pcall(aletBak, t); olay("ALET", t.Name, "çantaya YENİ alet geldi") end end) end
+        task.spawn(kar, LP.Character); conn(C, LP.CharacterAdded, function(ch) task.wait(0.5); kar(ch) end)
+        -- acilan pencereler
+        local pg = LP:FindFirstChildOfClass("PlayerGui")
+        if pg then
+            local function gui(g)
+                if not g:IsA("LayerCollector") then return end
+                pcall(function() conn(C, g:GetPropertyChangedSignal("Enabled"), function() if W.on and X.ac.pencere and seyrek("g" .. g.Name, 0.3) then olay("PENCERE", g.Name, g.Enabled and "açıldı" or "kapandı") end end) end)
+                for _, c in ipairs(g:GetChildren()) do if c:IsA("GuiObject") then pcall(function() conn(C, c:GetPropertyChangedSignal("Visible"), function() if W.on and X.ac.pencere and seyrek("g" .. g.Name .. c.Name, 0.3) then olay("PENCERE", g.Name .. "." .. c.Name, c.Visible and "göründü" or "gizlendi") end end) end) end end
+            end
+            for _, g in ipairs(pg:GetChildren()) do pcall(gui, g) end
+            conn(C, pg.ChildAdded, function(g) if W.on then pcall(gui, g); if X.ac.pencere then olay("PENCERE", g.Name, "yeni pencere") end end end)
+        end
+        pcall(function() conn(C, game:GetService("LogService").MessageOut, function(s, ty) if W.on and X.ac.hata and (ty.Name == "MessageError" or ty.Name == "MessageWarning") and seyrek("log" .. s:sub(1, 40), 2) then olay(ty.Name == "MessageError" and "HATA" or "UYARI", "konsol", kisa(s, 200)) end end) end)
+        pcall(function() conn(C, game:GetService("GuiService").ErrorMessageChanged, function(s) if W.on and s and s ~= "" then olay("ATILMA", "oyun mesajı", kisa(s, 200)); pcall(K.rapor) end end) end)
+        pcall(function() conn(C, game:GetService("ProximityPromptService").PromptTriggered, function(p, pl) if W.on and X.ac.prompt and pl == LP then olay("KULLANMA", p.Name, nameOf(p.Parent)) end end) end)
+        -- blok konma / silinme canli akista
+        local r = folder()
+        if r then
+            conn(C, r.ChildAdded, function(m) if W.on then local d = X.dup; d[#d + 1] = {os.clock(), m.Name}; if #d > 20000 then table.remove(d, 1) end; if X.ac.blok and seyrek("b+" .. m.Name, 0.1) then task.defer(function() local p = m:FindFirstChild("PPart"); X.ekle("BLOK", m.Name, "kondu" .. (p and " | " .. f(p.Position) .. " | sabit " .. tostring(p.Anchored) or "")) end) end end end)
+            conn(C, r.ChildRemoved, function(m) if W.on and X.ac.blok and seyrek("b-" .. m.Name, 0.1) then X.ekle("BLOK", m.Name, "silindi") end end)
+        end
+    end
+    -- her kare: isinlanma, takilma
+    local lp
+    X.kare = function(dt)
+        local me = hrp()
+        if me then local p = me.Position; if lp and X.ac.isinlanma and (p - lp).Magnitude > 60 + me.AssemblyLinearVelocity.Magnitude * dt * 3 then olay("IŞINLANMA", "sen", f(lp) .. " -> " .. f(p) .. string.format(" (%.0f stud)", (p - lp).Magnitude)) end lp = p else lp = nil end
+        if dt > 0.25 and X.ac.takilma then
+            local n, tk = 0, {}
+            for i = #K.RQ, math.max(1, #K.RQ - 200), -1 do local q = K.RQ[i]; if os.clock() - q.t < dt + 1 then n = n + 1; tk[q.tool] = (tk[q.tool] or 0) + 1 end end
+            local b, bn; for k, v in pairs(tk) do if not bn or v > bn then b, bn = k, v end end
+            X.dus[#X.dus + 1] = {now(), dt, n, b}
+            X.ekle("TAKILMA", string.format("%.0f ms", dt * 1000), n > 0 and string.format("son 1 sn'de %d istek, en çok %s (%d)", n, b, bn) or "istek yoktu")
+        end
+    end
+    -- ===== ANALIZ =====
+    local function sirali(t, fn) local l = {}; for k, v in pairs(t) do l[#l + 1] = {k, v} end table.sort(l, fn) return l end
+    X.analiz = function()
+        local o = {}
+        local function b(s) o[#o + 1] = ""; o[#o + 1] = "■ " .. s end
+        local function w(s) o[#o + 1] = "  " .. s end
+        local sure = math.max(1, now())
+        -- ozet
+        local tg, tm, tr = 0, 0, 0
+        for _, r in pairs(X.ist) do tg = tg + r.n; tr = tr + r.red end
+        b("GENEL"); w(string.format("%.0f sn kayıt | %d giden istek (%.1f/sn) | %d gelen | %d cevap 'false' (sunucu reddetti)", sure, tg, tg / sure, X.say.GELEN or 0, tr))
+        -- sorunlar
+        b("DİKKAT ÇEKENLER"); local n0 = #o
+        for _, x in ipairs(sirali(X.ist, function(p, q) return p[2].n > q[2].n end)) do local r = x[2]
+            if r.nr >= 3 and r.red / r.nr > 0.2 then w(string.format("%s: cevapların %%%.0f'i red (%d/%d)", r.ad, r.red / r.nr * 100, r.red, r.nr)) end
+            if r.nr >= 3 and r.ms / r.nr > 600 then w(string.format("%s: sunucu yavaş cevap veriyor, ortalama %.0f ms", r.ad, r.ms / r.nr)) end
+            if r.hiz > 60 then w(string.format("%s: bir saniyede %d istek gitti (çok sık)", r.ad, r.hiz)) end
+        end
+        for k, z in pairs(K.ozet) do if z.n >= 5 and z.bos / z.n > 0.5 and not k:find("Queue", 1, true) then w(string.format("%s: %d isteğin %d'i görünen bir şey değiştirmedi", k, z.n, z.bos)) end end
+        if (K.nk or 0) > 0 then w((K.nk or 0) .. " blok silme isteği olmadan kayboldu (düşmüş ya da sunucu silmiş)") end
+        local dt, di = 0, 0; for _, d in ipairs(X.dus) do dt = dt + 1; if d[3] > 20 then di = di + 1 end end
+        if dt > 0 then w(string.format("%d takılma oldu, %d tanesinde o sırada çok istek vardı", dt, di)) end
+        if #o == n0 then w("sorun görünmüyor") end
+        -- kontrol
+        b("KONTROL (SAHİPLİK)")
+        local g1, s1, g2, s2, gt = 0, 0, 0, 0, 0
+        for _, s in ipairs(K.kon) do
+            if s:find("KONTROL SENDE", 1, true) then local x = tonumber(s:match("acildiktan ([%d%.]+) sn")); local sv = s:find("SERVOSUZ", 1, true); if sv then g1 = g1 + 1; s1 = s1 + (x or 0) else g2 = g2 + 1; s2 = s2 + (x or 0) end
+            elseif s:find("KONTROL GITTI", 1, true) then gt = gt + 1 end
+        end
+        if g1 + g2 == 0 then w("izlenen nesnelerde kontrol sana hiç geçmedi") end
+        if g1 > 0 then w(string.format("SERVOSUZ %d kez geldi, ortalama %.2f sn'de", g1, s1 / g1)) end
+        if g2 > 0 then w(string.format("servolu %d kez geldi, ortalama %.2f sn'de", g2, s2 / g2)) end
+        if gt > 0 then w("kontrol " .. gt .. " kez sunucuya geri gitti") end
+        if (K.enS or 0) > 0 then w("bütün bloklarında: aynı anda en çok " .. K.enS .. " blok servosuz kontroldeydi (ilk 15'e bakılır)") end
+        -- siralama kalibi
+        b("İSTEK SIRASI (tekrar eden kalıp)"); n0 = #o
+        for _, u in ipairs({6, 5, 4, 3, 2}) do
+            local t = {}; for i = 1, #X.sira - u + 1 do local g, tek = {}, true; for q = i, i + u - 1 do if g[X.sira[q]] then tek = false break end g[X.sira[q]] = true end; if tek then local k = table.concat(X.sira, "  →  ", i, i + u - 1); t[k] = (t[k] or 0) + 1 end end
+            local l = sirali(t, function(p, q) return p[2] > q[2] end)
+            if l[1] and l[1][2] >= 3 then w(l[1][2] .. " kez: " .. l[1][1]) break end
+        end
+        if #o == n0 then w("en az 3 kez tekrar eden sıra yok") end
+        -- istek bilgileri
+        b("HANGİ BİLGİ SABİT, HANGİSİ DEĞİŞİYOR")
+        local l = sirali(X.ist, function(p, q) return p[2].n > q[2].n end); local c = 0
+        for _, x in ipairs(l) do local r = x[2]; if r.n >= 3 and c < 12 then c = c + 1
+            local t = {}; for i, g in pairs(r.arg) do local ty = {}; for k in pairs(g.tp) do ty[#ty + 1] = k end; t[#t + 1] = {i, string.format("[%d] %s %s", i, table.concat(ty, "/"), g.n == 1 and "hep aynı: " .. kisa(next(g.d), 40) or "değişiyor (" .. (g.n >= 40 and "40+" or g.n) .. " çeşit)")} end
+            table.sort(t, function(p, q) return p[1] < q[1] end); for i, v in ipairs(t) do t[i] = v[2] end
+            w(r.ad .. " (" .. r.who .. ", " .. r.n .. " kez): " .. (#t > 0 and table.concat(t, ", ") or "bilgi göndermiyor"))
+        end end
+        if c == 0 then w("yeterli istek yok") end
+        -- harpun
+        if #K.har > 0 then b("HARPUN (" .. #K.har .. " atış)")
+            local t = {}; for _, h in ipairs(K.har) do local g = {}; for _, s in ipairs(h.l) do local k = s:match("OLUSTU (%w+)") or s:match("ISTEK #%d+ (.+)$") or s:match("istek #%d+ (.+)$") or s:find("HAREKET ETTI", 1, true) and "blok hareket etti"; if k and not g[k] then g[k] = true; t[k] = (t[k] or 0) + 1 end end end
+            local z = sirali(t, function(p, q) return p[2] > q[2] end); for i = 1, math.min(8, #z) do w(string.format("atışların %%%.0f'inde: %s", z[i][2] / #K.har * 100, z[i][1])) end
+            if #z == 0 then w("atıştan sonra istek ya da ip görülmedi; harpun sunucuda çalışıyor olabilir") end
+        end
+        -- blok hizi
+        if #X.dup > 0 then b("BLOK HIZI")
+            local sn, ad = {}, {}; for _, d in ipairs(X.dup) do local s = math.floor(d[1]); sn[s] = (sn[s] or 0) + 1; ad[d[2]] = (ad[d[2]] or 0) + 1 end
+            local mx, n = 0, 0; for _, v in pairs(sn) do mx = math.max(mx, v); n = n + 1 end
+            local z = sirali(ad, function(p, q) return p[2] > q[2] end); local t = {}; for i = 1, math.min(5, #z) do t[i] = z[i][2] .. " " .. z[i][1] end
+            w(string.format("%d blok geldi, çalışırken ortalama %.1f/sn, en hızlı %d/sn | %s", #X.dup, #X.dup / math.max(1, n), mx, table.concat(t, ", ")))
+        end
+        local sv = K.env.Servo; if sv then b("SERVO"); w(string.format("sahip %s, şimdi kullanımda %s, en çok %s aynı anda", f(sv.a), f(sv.u), f(sv.mx))) end
+        -- aletler
+        local al = sirali(X.alet, function(p, q) return p[2].sure > q[2].sure end); local t = {}; for _, x in ipairs(al) do if x[2].n > 0 then t[#t + 1] = string.format("%s %d kez (%.1f sn)", x[1], x[2].n, x[2].sure) end end
+        if #t > 0 then b("ALET KULLANIMI"); w(table.concat(t, ", ")) end
+        return o
+    end
+end
+
+-- ---------------------------------------------------------------- olcum (saniyede 10)
+local lp0, acc, tg, q0, fps = nil, 0, 0, nil, 60
+local Stats = game:GetService("Stats")
+local function kb(n) local v = read(Stats, n); return type(v) == "number" and v or nil end
+local function n2(v) return v and string.format("%.2f", v) or "" end
+local function v3c(v) return v and string.format("%.2f;%.2f;%.2f", v.X, v.Y, v.Z) or ";;" end
+local MK = {W = 1, A = 1, S = 1, D = 1, Q = 1, E = 1, Space = 1, LeftControl = 1, Up = 1, Down = 1, Left = 1, Right = 1}
+W.kdown = function(k) if MK[k] and W.fp and W.fp[1] and W.fp[1].p.Parent and not W.fp[1].p.Anchored and not W.kwait then W.kwait = {k = k, t = os.clock(), p = W.fp[1].p.Position, tp = W.tpos} end end
+W.kup = function(k) W.kwait = nil; if MK[k] and W.fp and W.fp[1] and (W.rvm or 0) > 5 then W.kstop = {k = k, t = os.clock(), p = W.fp[1].p.Position, l = os.clock()} end end
+local function focus()   -- fizigi yazilacak parcalar: kok, secili blok, kuvvetli blok, servo/motor/teker parcalari
+    W.fdirty = false; W.fpT = os.clock(); W.fp = {}
+    local pp = W.pp
+    if not pp or not pp.Parent then return end
+    local got = {}
+    local function put(p)
+        if not p or got[p] or #W.fp >= 10 or not p:IsA("BasePart") then return end
+        got[p] = true
+        local m = modelOf(p)
+        W.fp[#W.fp + 1] = {p = p, n = f(p):gsub("kendi blogun ", ""), bp = p:FindFirstChildOfClass("BodyPosition"), bg = p:FindFirstChildOfClass("BodyGyro"), bf = p:FindFirstChildOfClass("BodyForce"), h = m and m:FindFirstChildWhichIsA("HingeConstraint", true)}
+    end
+    put(pp.AssemblyRootPart); put(pp)
+    local cs = {}
+    for m in pairs(W.ms or {}) do for _, o in ipairs(m:GetDescendants()) do if FORCE[o.ClassName] then put(o.Parent) elseif o:IsA("Constraint") then cs[#cs + 1] = o end end end
+    for _, o in ipairs(cs) do for _, x in ipairs(joined(o)) do put(x) end end
+end
+local pv = setmetatable({}, {__mode = "k"})
+local tph = 0
+local function v3(v) return v and string.format("%.3f;%.3f;%.3f", v.X, v.Y, v.Z) or ";;" end
+local function phys(now)
+    if W.fdirty or now - (W.fpT or 0) > 2 then focus() end
+    local fp = W.fp
+    if not fp or not fp[1] or not fp[1].p.Parent then return end
+    local rp = fp[1].p
+    -- tusa tepki / durma
+    local kw, ks = W.kwait, W.kstop
+    if kw then
+        if kw.tp and W.tpos and not kw.a and (W.tpos - kw.tp).Magnitude > 0.05 then kw.a = now - kw.t end
+        if (rp.Position - kw.p).Magnitude > 0.5 then
+            add(string.format("TEPKI | %s basildi | hedef %s ms'de, blok %.0f ms'de hareket etti", kw.k, kw.a and string.format("%.0f", kw.a * 1000) or "?", (now - kw.t) * 1000))
+            W.tep[#W.tep + 1] = (now - kw.t) * 1000; W.kwait = nil
+        elseif now - kw.t > 2 then add("TEPKI | " .. kw.k .. " basildi, 2 sn icinde blok kipirdamadi"); W.kwait = nil end
+    end
+    local q = pv[rp]
+    if ks then
+        if q and (rp.Position - q[1]).Magnitude > 0.03 then ks.l = now end
+        if now - ks.l > 0.2 then
+            local d = (rp.Position - ks.p).Magnitude
+            add(string.format("DURMA | %s birakildi | %.0f ms sonra durdu, bu arada %.1f stud kaydi", ks.k, (ks.l - ks.t) * 1000, d)); W.dur[#W.dur + 1] = (ks.l - ks.t) * 1000; W.kstop = nil
+        elseif now - ks.t > 4 or next(W.keys) then W.kstop = nil end
+    end
+    local fine = now < (W.fine or 0)
+    local write = fine or now - tph >= 0.1
+    if write then tph = now end
+    local keys
+    for i, e in ipairs(fp) do
+        local p = e.p
+        if p.Parent then
+            local pos, vel = p.Position, p.AssemblyLinearVelocity
+            local o = pv[p]
+            local rv, ac
+            if o and now > o[3] then local dt = now - o[3]; rv = (pos - o[1]) / dt; ac = (vel - o[2]) / dt end
+            pv[p] = {pos, vel, now}
+            local bp = e.bp and e.bp.Parent and e.bp
+            local er, fc
+            if bp then
+                W.tpos = bp.Position; er = bp.Position - pos; fc = er * bp.P - vel * bp.D
+                if er.Magnitude > (W.ermax or 0) then W.ermax = er.Magnitude end
+            end
+            if write and #W.F < 120000 then
+                if not keys then local t = {}; for k in pairs(W.keys) do t[#t + 1] = k end table.sort(t); keys = table.concat(t, "+") end
+                local mass = p.AssemblyMass
+                if mass ~= mass or mass > 1e12 then mass = nil end
+                local ge, ro
+                pcall(function() local a, b, c = p.CFrame:ToOrientation(); ro = string.format("%.1f;%.1f;%.1f", math.deg(a), math.deg(b), math.deg(c)) end)
+                if e.bg and e.bg.Parent then pcall(function() local _, a = (p.CFrame:Inverse() * e.bg.CFrame):ToAxisAngle(); ge = math.deg(a) end) end
+                W.F[#W.F + 1] = table.concat({string.format("%.3f", now - W.t0), H.fr, e.n, v3(pos), ro or ";;", v3(vel), v3(rv), v3(ac), v3(p.AssemblyAngularVelocity), v3(er), v3(fc), e.bf and e.bf.Parent and n2(e.bf.Force.Y) or "", v3(mass and ac and ac * mass), n2(ge), e.h and n2(read(e.h, "CurrentAngle")) or "", e.h and n2(read(e.h, "ServoMaxTorque")) or "", n2(mass), own(p), n2(tonumber((real(p, "ReceiveAge")))), p.Anchored and 1 or 0, keys}, ";")
+            end
+        end
+    end
+end
+local nets   -- agdaki butun sayaclar (adi ne olursa olsun)
+local function netstats(moving)
+    if not nets then
+        nets = {}
+        pcall(function() for _, o in ipairs(Stats.Network:GetDescendants()) do local ok, v = pcall(function() return o:GetValue() end); if ok and type(v) == "number" then nets[#nets + 1] = o end end end)
+        local t = {}; for _, o in ipairs(nets) do t[#t + 1] = o.Name .. "=" .. f(o:GetValue()) end
+        add("AG SAYACLARI | " .. (#t > 0 and table.concat(t, ", ") or "okunamadi"))
+    end
+    for _, o in ipairs(nets) do
+        local ok, v = pcall(function() return o:GetValue() end)
+        if ok and moving ~= nil then
+            local r = W.net[o.Name]; if not r then r = {0, 0, 0, 0}; W.net[o.Name] = r end
+            local i = moving and 1 or 3
+            r[i] = r[i] + v; r[i + 1] = r[i + 1] + 1
+        end
+    end
+end
+local function drift()   -- bloklar koke gore yerinde mi (kopma / kayma)
+    local pp = W.pp
+    local root = pp and pp.Parent and pp.AssemblyRootPart
+    if not root or root.Anchored then return end
+    local n = 0
+    for m in pairs(W.ms or {}) do
+        local p = m:FindFirstChild("PPart")
+        n = n + 1; if n > 400 then break end
+        if p and not p.Anchored then
+            local r = root.CFrame:PointToObjectSpace(p.Position)
+            local o = W.rel[p]
+            if not o or o[2] ~= root then W.rel[p] = {r, root}
+            elseif (r - o[1]).Magnitude > 0.3 then add(string.format("BLOK KAYDI | %s yapidaki yerinden %.1f stud oynadi", f(m), (r - o[1]).Magnitude)); W.rel[p] = {r, root}; W.ndrift = W.ndrift + 1 end
+        end
+    end
+end
+local function step(dt)
+    if not W.on then return end
+    H.fr = H.fr + 1
+    fps = fps + ((dt > 0 and 1 / dt or 60) - fps) * 0.1
+    local pp = W.pp
+    if pp and not pp.Parent then add("SECILI YAPI SILINDI"); W.pp = nil; W.ms = nil; W.auto = true; W.manual = false; W.fp = nil; W.kwait = nil; W.kstop = nil; pp = nil; q0 = nil end
+    if pp and pp.Parent then   -- tek karede sicrama = konum elle yaziliyor
+        local p = pp.Position
+        if lp0 and not pp.Anchored then
+            local d, v = (p - lp0).Magnitude, pp.AssemblyLinearVelocity.Magnitude
+            if d > (v + 30) * dt * 1.8 + 0.4 then W.jump = W.jump + 1; if W.jump <= 12 then add(string.format("SICRAMA | tek karede %.1f stud (hizi %.1f): konumu elle yaziliyor", d, v)) end end
+        end
+        lp0 = p
+    else lp0 = nil end
+    local okp, ep = pcall(phys, os.clock()); if not okp and not W.perr then W.perr = true; add("FIZIK HATASI: " .. tostring(ep)) end
+    if W.K then local ok, er = pcall(W.K.kare, dt); pcall(W.X.kare, dt); if not ok and not W.kerr then W.kerr = true; add("NESNE HATASI: " .. tostring(er)) end end
+    acc = acc + dt
+    if acc < 0.1 then return end
+    acc = 0
+    if W.K then local ok, er = pcall(W.K.tik); if not ok and not W.kerr then W.kerr = true; add("NESNE HATASI: " .. tostring(er)) end end
+    local me, cam = hrp(), WS.CurrentCamera
+    local mh = mouse.Hit and mouse.Hit.Position
+    if mh and mh.Magnitude > 1e5 then mh = nil end
+    local ks = {}
+    for k in pairs(W.keys) do ks[#ks + 1] = k end
+    table.sort(ks)
+    local mp, mv = me and me.Position, me and me.AssemblyLinearVelocity
+    local bp, bv = pp and pp.Parent and pp.Position, pp and pp.Parent and pp.AssemblyLinearVelocity
+    local now = os.clock()
+    if W.fsw then W.fsw = false; q0 = nil end
+    local rv, sp, rx = nil, kb("PhysicsSendKbps"), kb("PhysicsReceiveKbps")
+    if bp and q0 and now > q0[2] then rv = (bp - q0[1]) / (now - q0[2]) end
+    q0 = bp and {bp, now} or nil; W.rvm = rv and rv.Magnitude or 0
+    local root = bp and (pp.AssemblyRootPart or pp)
+    local ow, age = root and own(root), root and real(root, "ReceiveAge")
+    if type(age) ~= "number" then age = nil end
+    local ping
+    pcall(function() ping = Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+    if #W.C < 60000 then W.C[#W.C + 1] = table.concat({string.format("%.2f", os.clock() - W.t0), v3c(mp), v3c(mv), v3c(me and me.CFrame.LookVector), v3c(cam and cam.CFrame.Position), v3c(cam and cam.CFrame.LookVector), v3c(mh), table.concat(ks, "+"), W.tool or "", W.state or "", W.down.MouseButton1 and "1" or "0", v3c(bp), v3c(bv), v3c(bp and pp.AssemblyAngularVelocity), rv and n2(rv.Magnitude) or "", ow or "", n2(age), n2(sp), n2(rx), n2(kb("DataSendKbps")), n2(kb("DataReceiveKbps")), n2(ping), n2(fps)}, ";") end
+    if bp then
+        local o, r = ow, pp.AssemblyRootPart
+        if o ~= W.ow then add("SAHIPLIK | hareketi hesaplayan: " .. o); W.ow = o end
+        if r ~= W.root then add(string.format("KOK PARCA | %s | kutle %.1f", r and f(r) or "-", pp.AssemblyMass)); W.root = r end
+        if mp and rv and not pp.Anchored and #W.S < 20000 then W.S[#W.S + 1] = {b = bp, v = rv, sv = bv.Magnitude, k = table.concat(ks, "+"), dn = W.down.MouseButton1, cl = cam and cam.CFrame.LookVector, sp = sp, age = age, ow = ow, me = mp, mv = mv, look = me.CFrame.LookVector, fare = mh, kam = cam and cam.CFrame.Position + cam.CFrame.LookVector * 15} end
+    end
+    local rad = real(LP, "SimulationRadius")
+    if type(rad) == "number" and math.abs(rad - (W.rad or -1)) > math.max(5, (W.rad or 0) * 0.2) then add("SAHIPLIK ALANI (SimulationRadius) = " .. f(rad)); W.rad = rad end
+    if not W.manual and now - (W.tsw or 0) > 0.5 then   -- izlenen yapi durduysa, su an surulen yapiya gec
+        W.tsw = now
+        local best, bt, cur
+        for o, t in pairs(W.mvt) do
+            local mm = o.Parent and modelOf(o.Parent)
+            if mm then if W.ms and W.ms[mm] then if now - t < 1.5 then cur = true end elseif now - t < 0.4 and (not bt or t > bt) then best, bt = mm, t end end
+        end
+        if best and not cur and best ~= W.m then add("BASKA YAPI SURULUYOR: izleme ona gecti"); W.auto = false; W.setBlock(best) return end
+    end
+    if now - tg > 2 and W.pp and W.pp.Parent then   -- yapi degisti mi
+        tg = now
+        local ms, order = group(W.pp)
+        W.ms = W.ms or {}
+        for _, m in ipairs(order) do if not W.ms[m] then W.ms[m] = true; if W.id[m] then add("YAPIYA BAGLANDI | " .. f(m)) else joinM(m, "YAPIYA KATILDI") end end end
+        for m in pairs(W.ms) do if not ms[m] then add("YAPIDAN AYRILDI | " .. f(m)); W.ms[m] = nil end end
+        snap(order); drift()
+    end
+    if now - (W.tnet or 0) > 0.5 then W.tnet = now; local m; if rv then if rv.Magnitude > 20 then m = true elseif rv.Magnitude < 2 then m = false end end netstats(m) end
+    writes()
+    requests()
+end
+
+-- ---------------------------------------------------------------- SONUC: blok neyi takip ediyor
+local AX = {"X", "Y", "Z"}
+local function fit(S, key)   -- hiz = k * (hedef - blok) + c ; donus: aciklama orani, k, denge farki
+    local ssT, ssE, ks, off, n = 0, 0, {}, {}, 0
+    for _, a in ipairs(AX) do
+        local sx, sy, sxx, sxy, m = 0, 0, 0, 0, 0
+        for _, s in ipairs(S) do if s[key] then local x, y = s[key][a] - s.b[a], s.v[a]; m = m + 1; sx = sx + x; sy = sy + y; sxx = sxx + x * x; sxy = sxy + x * y end end
+        if m < 20 then return nil end
+        n = m
+        local den = m * sxx - sx * sx
+        local k = den > 1e-6 and (m * sxy - sx * sy) / den or 0
+        local c = (sy - k * sx) / m
+        for _, s in ipairs(S) do if s[key] then local e = s.v[a] - (k * (s[key][a] - s.b[a]) + c); ssE = ssE + e * e; ssT = ssT + (s.v[a] - sy / m) ^ 2 end end
+        ks[a] = k; off[a] = math.abs(k) > 0.05 and c / k or 0   -- blok hedeften bu kadar ileride durur
+    end
+    return ssT > 1 and 1 - ssE / ssT or 0, ks, off, n
+end
+local function result()
+    local S = W.S or {}
+    add("============ SONUC")
+    if #S < 20 then add("Yeterli olcum yok (blok secilmedi ya da sabitti)") else
+        local NM = {me = "SEN (karakterin)", fare = "FARENIN gosterdigi yer", kam = "KAMERANIN 15 stud onu"}
+        local L = {}
+        for _, k in ipairs({"me", "fare", "kam"}) do local r, ks, of, n = fit(S, k); if r then L[#L + 1] = {r = r, k = k, ks = ks, of = of, n = n} end end
+        table.sort(L, function(a, b) return a.r > b.r end)
+        for i, e in ipairs(L) do add(string.format("%s%s | uyum %%%.0f | hiz, 1 stud uzaklik basina X %.2f Y %.2f Z %.2f stud/sn | durdugu yer: hedefin %.1f/%.1f/%.1f yaninda | %d olcum", i == 1 and "TAKIP EDIYORSA EN OLASI HEDEF: " or "   ", NM[e.k], math.max(0, e.r) * 100, e.ks.X, e.ks.Y, e.ks.Z, e.of.X, e.of.Y, e.of.Z, e.n)) end
+        if L[1] and L[1].r < 0.5 then add("Uyum dusuk: hicbiri net degil") end
+        local vmax, st, nst = 0, Vector3.new(), 0
+        for _, s in ipairs(S) do vmax = math.max(vmax, s.v.Magnitude); if s.v.Magnitude < 2 and s.mv.Magnitude < 2 then st = st + (s.b - s.me); nst = nst + 1 end end
+        -- tuslar
+        local K, mvK, mvN, nN = {}, 0, 0, 0
+        local function med(l) table.sort(l); return #l > 0 and l[math.ceil(#l / 2)] or 0 end
+        for i = 2, #S do
+            local a, b = S[i - 1], S[i]
+            if a.k == b.k then
+                local g = K[b.k]; if not g then g = {h = {}, y = {}, a = {}, sv = {}}; K[b.k] = g end
+                local h = math.sqrt(b.v.X ^ 2 + b.v.Z ^ 2)
+                g.h[#g.h + 1] = h; g.y[#g.y + 1] = b.v.Y; g.sv[#g.sv + 1] = b.sv
+                if h > 3 and b.cl then local d = math.deg(math.atan2(b.v.X, -b.v.Z) - math.atan2(b.cl.X, -b.cl.Z)); g.a[#g.a + 1] = (d + 180) % 360 - 180 end
+                if b.k == "" and not b.dn then nN = nN + 1; if b.v.Magnitude > 3 then mvN = mvN + 1 end elseif b.v.Magnitude > 3 then mvK = mvK + 1 end
+            end
+        end
+        local me0, still = S[1].me, true
+        for _, s in ipairs(S) do if (s.me - me0).Magnitude > 3 then still = false break end end
+        if mvK >= 10 and nN >= 10 and mvN / nN < 0.35 then add(string.format("SURUS: TUSLA SURULUYOR | tus yokken olcumlerin %%%.0f'inde hareket var%s", mvN / nN * 100, still and " | karakterin hic kipirdamadi, yani blok seni takip etmiyor" or ""))
+        else add(string.format("SURUS: tusla suruldugu net degil | tus yokken hareket %d/%d olcum", mvN, nN)) end
+        local kl = {}
+        for k, g in pairs(K) do if #g.h >= 3 then kl[#kl + 1] = {k, g} end end
+        table.sort(kl, function(a, b) return #a[2].h > #b[2].h end)
+        W.spd = {}
+        for i = 1, math.min(14, #kl) do local k, g = kl[i][1], kl[i][2]; W.spd[#W.spd + 1] = {k == "" and "(tus yok)" or k, string.format("yatay %.0f, dikey %.0f", med(g.h), med(g.y))}; add(string.format("   tus %-16s gercek hiz yatay %.0f, dikey %.0f | oyunun gosterdigi hiz %.0f | kameraya gore yon %s | %d olcum", k == "" and "(yok)" or k, med(g.h), med(g.y), med(g.sv), #g.a > 0 and string.format("%.0f derece", med(g.a)) or "-", #g.h)) end
+        -- hareket sunucuya gidiyor mu
+        local mo, st2, nm2, ns2, ow, ag, na = 0, 0, 0, 0, 0, 0, 0
+        for _, s in ipairs(S) do
+            if s.ow == "SENDE" then ow = ow + 1 end
+            if s.age then ag = math.max(ag, s.age); na = na + 1 end
+            if s.sp then if s.v.Magnitude > 20 then mo = mo + s.sp; nm2 = nm2 + 1 elseif s.v.Magnitude < 2 then st2 = st2 + s.sp; ns2 = ns2 + 1 end end
+        end
+        local up = nm2 >= 10 and ns2 >= 10 and (mo / nm2 > st2 / ns2 * 1.4 + 0.3)
+        local zero = mo + st2 == 0
+        add(string.format("HAREKET SUNUCUYA GIDIYOR MU: %s | giden fizik verisi: hareketliyken %s, dururken %s KB/sn | sahiplik olcumlerin %%%.0f'inde sende | blogun son guncelleme yasi en cok %s", ow / #S > 0.9 and "BUYUK IHTIMALLE EVET (kontrol hep sende)" or zero and "fizik verisi okunamadi (hep 0)" or (nm2 < 10 or ns2 < 10) and "karar icin olcum az (biraz da dur)" or up and "ISARET VAR (fizik verisi artiyor)" or "ISARET YOK", nm2 > 0 and n2(mo / nm2) or "?", ns2 > 0 and n2(st2 / ns2) or "?", ow / #S * 100, na > 0 and n2(ag) .. " sn (0 = sen hesapliyorsun)" or "okunamadi"))
+        add("(kesin cevap: ikinci hesapla bak)")
+        for n, r in pairs(W.net) do if r[2] >= 5 and r[4] >= 5 then local a, b = r[1] / r[2], r[3] / r[4]; if a < 1e6 and a > b * 1.3 + 0.2 then add(string.format("   ag %-28s hareketliyken %.2f, dururken %.2f%s", n, a, b, a > b * 1.3 + 0.2 and "  <-- hareketle artiyor" or "")) end end end
+        add(string.format("en buyuk hiz %.1f%s | sicrama %d", vmax, nst > 0 and " | ikiniz de dururken blok sana gore " .. f(st / nst) or "", W.jump))
+    end
+end
+local function avg(l) local s = 0; for _, v in ipairs(l) do s = s + v end return #l > 0 and s / #l or nil end
+local function settings()   -- ayarlarin once / sonra tablosu; ayni olanlar birlesir
+    local rows, ix = {}, {}
+    for _, x in ipairs(W.set) do
+        for _, p in ipairs(x.o) do
+            local e = x.p[p]
+            if e.n > 0 or x.force then
+                local who = {}; for w, n in pairs(e.w or {}) do who[#who + 1] = w end table.sort(who)
+                local k, v = x.l .. "." .. p, e.n == 0 and e.z .. " (degismedi)" or e.a .. " -> " .. e.z .. " (" .. table.concat(who, "+") .. ")"
+                if p == "Position" or p == "CFrame" then v = "surekli degisiyor (" .. table.concat(who, "+") .. ")" end
+                if (p == "Size" or p == "Color") and e.n > 0 then v = "blok basina ayarlandi (" .. table.concat(who, "+") .. ")" end
+                local id = k .. "|" .. v
+                if ix[id] then ix[id].n = ix[id].n + 1 else ix[id] = {k = k, v = v, n = 1, t = e.t}; rows[#rows + 1] = ix[id] end
+            end
+        end
+    end
+    return rows
+end
+local function compare()   -- kaydi ozetle, digeriyle karsilastir
+    local HS = game:GetService("HttpService")
+    local o, seenk = {}, {}
+    local function put(g, k, v) local id = g .. " | " .. k; local n = 2; while seenk[id] do id = g .. " | " .. k .. " (" .. n .. ")"; n = n + 1 end seenk[id] = true; o[#o + 1] = {id, tostring(v)} end
+    local cnt = {}
+    for m, id in pairs(W.id) do if id > (W.id0 or 0) then cnt[m.Name] = (cnt[m.Name] or 0) + 1 end end
+    for k, n in pairs(cnt) do put("BLOK", k, n .. " adet") end
+    if W.mass then put("YAPI", "toplam kutle", f(W.mass)) end
+    if W.shot then put("YAPI", "kok parca", (W.shot[1]:match("kok parca: (.-),") or "?"):gsub("#%d+", "")) end
+    for i, g in ipairs(W.rq) do if g.who == "SCRIPT" and i <= 60 then put("ISTEK SIRASI", g.tool .. (g.a ~= "" and " " .. g.a or ""), g.n .. " istek") end end
+    for _, r in ipairs(settings()) do put("AYAR", r.k, r.v .. (r.n > 1 and " x" .. r.n or "")) end
+    for _, x in ipairs(W.mv or {}) do put("KUVVET", x[1], x[2]:match("= (kutle x .+)") or x[2]) end
+    for k, w in pairs(W.wc) do put("YAZMA", k, w.n < 20 and "birkac kez" or w.r / w.n > 0.5 and "surekli, degistirerek" or "surekli, ayni degeri") end
+    for k, n in pairs(W.act) do put("CAGRI", k, n < 20 and "birkac kez" or "surekli") end
+    for _, x in ipairs(W.spd or {}) do put("HIZ", x[1], x[2]) end
+    if avg(W.tep) then put("TEPKI", "tusa basinca", string.format("%.0f ms", avg(W.tep))) end
+    if avg(W.dur) then put("TEPKI", "durma", string.format("%.0f ms", avg(W.dur))) end
+    put("KOPMA", "yerinden oynayan blok", W.ndrift)
+    local me, ot = W.mine and "bizim" or "diger", W.mine and "diger" or "bizim"
+    pcall(function() WF("kayit_" .. me .. ".json", HS:JSONEncode(o)) end)
+    local ok, b = pcall(function() return HS:JSONDecode(RF("kayit_" .. ot .. ".json")) end)
+    if not ok or type(b) ~= "table" then add("KARSILASTIRMA: " .. ot .. " kaydi henuz yok; onu da kaydedince farklar yazilir") return end
+    local A, B = W.mine and b or o, W.mine and o or b   -- A = diger script, B = bizim
+    local mb, ma, L, same = {}, {}, {}, 0
+    for _, x in ipairs(B) do mb[x[1]] = x[2] end
+    for _, x in ipairs(A) do ma[x[1]] = x[2] end
+    for _, x in ipairs(A) do if mb[x[1]] == nil then L[#L + 1] = "BIZDE YOK  | " .. x[1] .. " | diger: " .. x[2] elseif mb[x[1]] ~= x[2] then L[#L + 1] = "FARKLI     | " .. x[1] .. " | diger: " .. x[2] .. " | bizim: " .. mb[x[1]] else same = same + 1 end end
+    for _, x in ipairs(B) do if ma[x[1]] == nil then L[#L + 1] = "BIZDE FAZLA| " .. x[1] .. " | bizim: " .. x[2] end end
+    table.sort(L)
+    table.insert(L, 1, "DIGER SCRIPT ile BIZIM karsilastirma | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | ayni olan " .. same .. ", fark " .. #L)
+    pcall(function() WF("5_karsilastirma.txt", table.concat(L, "\n")) end)
+    for i = 1, math.min(#L, 80) do add((i == 1 and "KARSILASTIRMA: " or "   ") .. L[i]) end
+end
+local function recipe()
+    local function top(t, n) local l = {}; for k, v in pairs(t or {}) do l[#l + 1] = {k, v} end table.sort(l, function(a, b) return a[2] > b[2] end); local o = {}; for i = 1, math.min(n, #l) do o[i] = l[i][1] .. " x" .. l[i][2] end return #o > 0 and table.concat(o, ", ") or "YOK" end
+    add("yapidaki kuvvetler: " .. top(W.force, 15)); add("en cok degisen: " .. top(W.chg, 15))
+    add("============ ISTEKLER (ayrinti 2_istekler.txt)" .. (W.okReq and "" or " | DIKKAT: kendini deneme tam gecmedi, liste eksik olabilir"))
+    local ql = {}
+    for k, r in pairs(W.req) do ql[#ql + 1] = {k, r} end
+    table.sort(ql, function(a, b) return a[2].n > b[2].n end)
+    if #ql == 0 then add("giden istek YOK") end
+    addR("============ OZET")
+    for i, x in ipairs(ql) do
+        local r = x[2]
+        local s = string.format("x%-5d %s:%s | ilk %.1f sn, son %.1f sn%s", r.n, x[1], r.m, r.ft - W.t0, r.lt - W.t0, r.nr and string.format(" | cevap ort %.0f ms, en uzun %.0f ms", r.ms / r.nr, r.mx) or r.m:lower() == "invokeserver" and " | CEVAP GELMEDI" or "")
+        if i <= 40 then add(s) end addR(s)
+    end
+    if W.chat then add("(sohbet istekleri yazilmadi: " .. W.chat .. ")") end
+    add("gelen istekler: " .. top(W.inc, 25))
+    add("============ TARIF (bu yapinin aynisi icin gorulenler)")
+    add("1) YAPI"); for _, x in ipairs(W.shot or {"yakalanamadi"}) do add("   " .. x) end
+    add("2) KUVVETLER (ilk degerleri)"); for i = 1, math.min(20, #W.rec) do add("   " .. W.rec[i]) end if #W.rec == 0 then add("   yok") end
+    for _, x in ipairs(W.mv or {}) do add("   SON DEGER " .. x[1] .. " = " .. x[2]) end
+    add("   hedeften en cok geride kalma: " .. (W.ermax and n2(W.ermax) .. " stud" or "?") .. " | tusa tepki ort " .. (avg(W.tep) and string.format("%.0f ms", avg(W.tep)) or "?") .. " | durma ort " .. (avg(W.dur) and string.format("%.0f ms", avg(W.dur)) or "?") .. " | yerinden oynayan blok " .. W.ndrift)
+    add("2b) AYARLAR: ILK DEGER -> SON DEGER (kim degistirdi)")
+    for i, r in ipairs(settings()) do if i > 120 then break end add(string.format("   %s%s = %s%s", r.k, r.n > 1 and " x" .. r.n or "", r.v, r.t and string.format(" | %.2f sn", r.t) or "")) end
+    add("2c) ISTEK SIRASI")
+    local t1
+    for i, g in ipairs(W.rq) do if g.who ~= "oyun" and i <= 80 then t1 = t1 or g.t; add(string.format("   +%.2f sn | %s %s | %d istek%s", g.t - t1, g.tool, g.a, g.n, g.te and string.format(" | hepsi %.0f ms'de cevaplandi", (g.te - g.t) * 1000) or "")) end end
+    add("2d) TIKLAMALAR VE ARDINDAN GIDEN ISTEKLER (1,5 sn icinde)")
+    local any1
+    for _, c in ipairs(W.clicks) do if c.r then any1 = true; add(string.format("   #%d %s %s | %s", c.n, c.b, tostring(c.l):sub(1, 50), top(c.r, 10))) end end
+    if not any1 then add("   istek gonderten tik yok") end
+    add("3) BIR KAREDE YAZDIKLARI, SIRAYLA (" .. W.wfr .. " karede)")
+    local sl = {}
+    for k, n in pairs(W.seq) do sl[#sl + 1] = {k, n} end
+    table.sort(sl, function(a, b) return a[2] > b[2] end)
+    for i = 1, math.min(8, #sl) do add(string.format("   %d karede: %s", sl[i][2], sl[i][1])) end
+    if #sl == 0 then add("   yakalanmadi" .. (H.ni and "" or " (executor desteklemiyor)")) end
+    add("   toplam yazma: " .. top(W.wk, 25))
+    local wl = {}
+    for k, w in pairs(W.wc) do wl[#wl + 1] = {k, w} end
+    table.sort(wl, function(a, b) return a[2].n > b[2].n end)
+    for i = 1, math.min(30, #wl) do local w = wl[i][2]; add(string.format("   %s: %d kez yazdi, %d'inde deger gercekten degisti%s", wl[i][1], w.n, w.r, w.gn > 0 and string.format(" | adim ort %.2f, en cok %.2f stud", w.g / w.gn, w.gm) or " | son deger " .. tostring(w.v))) end
+    if W.other then add("   (yapinin disindaki parcalara " .. W.other .. " yazma sayilmadi)") end
+    if #W.snapd > 0 then table.sort(W.snapd); add(string.format("   ELLE CEKME: %d kez; hedeften geride kalma en az %.1f, orta %.1f, en cok %.1f stud iken cekildi", #W.snapd, W.snapd[1], W.snapd[math.ceil(#W.snapd / 2)], W.snapd[#W.snapd])) end
+    add("4) CAGIRDIKLARI: " .. top(W.act, 30))
+    add("5) SCRIPTIN SUNUCUYA ISTEKLERI (ornek)")
+    local any
+    for _, x in ipairs(ql) do if x[2].ex then for _, e in ipairs(x[2].ex) do any = true; add("   " .. x[1] .. ":" .. x[2].m .. " | " .. e) end end end
+    if not any then add("   yok") end
+    add(string.format("6) konan blok %d, silinen %d%s", W.placed or 0, W.gone or 0, W.over and " | 500'den sonrasi izlenmedi: " .. W.over or ""))
+end
+local HEAD = "sn;ben x;ben y;ben z;hizim x;hizim y;hizim z;bakis x;bakis y;bakis z;kamera x;kamera y;kamera z;kamera bakis x;kamera bakis y;kamera bakis z;fare x;fare y;fare z;tuslar;alet;durum;sol tik;blok x;blok y;blok z;blok hiz x;blok hiz y;blok hiz z;donme x;donme y;donme z;gercek hiz;sahip;guncelleme yasi;fizik giden;fizik gelen;veri giden;veri gelen;ping;fps"
+local FHEAD = "sn;kare;parca;x;y;z;donme x;donme y;donme z;hiz x;hiz y;hiz z;gercek hiz x;gercek hiz y;gercek hiz z;ivme x;ivme y;ivme z;acisal x;acisal y;acisal z;hedefe x;hedefe y;hedefe z;konum kuvveti x (hesap);konum kuvveti y (hesap);konum kuvveti z (hesap);yukari kuvvet;net kuvvet x;net kuvvet y;net kuvvet z;yon hatasi derece;mentese acisi;servo tork;kutle;sahip;guncelleme yasi;sabit;tuslar"
+local function save(all)   -- sadece yeni satirlar eklenir (kasmasin)
+    for _, x in ipairs({{"1_olaylar.txt", W.L, "L"}, {"2_istekler.txt", W.R, "R"}, {"4_olcum.csv", W.C, "C"}, {"3_fizik.csv", W.F, "F"}, {"6_nesneler.csv", W.O or {}, "O"}}) do
+        local n, l, k = x[1], x[2], x[3]
+        local from = W.sv[k] or 0
+        if all or not appendfile or from == 0 then
+            if pcall(function() WF(n, (k == "C" and HEAD .. "\n" or k == "F" and FHEAD .. "\n" or k == "O" and "sn;no;ad;x;y;z;hiz;kontrol;sabit;sen x;sen y;sen z;uzaklik;tuslar;alet\n" or "") .. table.concat(l, "\n") .. "\n") end) then W.sv[k] = #l end
+        elseif #l > from then
+            if pcall(function() AF(n, table.concat(l, "\n", from + 1) .. "\n") end) then W.sv[k] = #l end
+        end
+    end
+end
+W.start = function()
+    W.R = {}; W.sv = {}; W.id = {}; W.nid = 0; W.rec = {}; W.seq = {}; W.nseq = 0; W.wfr = 0; W.wr = {}; W.wk = {}; W.act = {}; W.pan = {}; W.auto = true; W.pp = nil; W.m = nil; W.ms = nil; W.shot = nil; W.nsnap = nil; W.placed = nil; W.gone = nil; W.over = nil; W.chat = nil; W.rad = nil; W.err = nil; W.stepN = 0; seen = setmetatable({}, {__mode = "k"})
+    W.mvt = setmetatable({}, {__mode = "k"}); W.manual = false; W.tsw = nil; W.fsw = nil; W.id0 = 0; W.set = {}; W.wc = {}; W.snapd = {}; W.rq = {}; W.clicks = {}; W.nclick = 0; W.click = nil; W.F = {}; W.fp = nil; W.fdirty = false; W.fine = 0; W.tep = {}; W.dur = {}; W.net = {}; W.rel = setmetatable({}, {__mode = "k"}); W.ndrift = 0; W.mv = nil; W.mass = nil; W.kwait = nil; W.kstop = nil; W.tpos = nil; W.ermax = nil; W.perr = nil; W.other = nil; W.spd = nil; nets = nil; pv = setmetatable({}, {__mode = "k"})
+    W.L = {}; W.C = {}; W.req = {}; W.inc = {}; W.keys = {}; W.down = {}; W.S = {}; W.force = {}; W.chg = {}; W.jump = 0; W.nF = 0; W.t0 = os.clock(); W.on = true
+    H.buf = {}; H.wb = {}; H.ab = {}; H.on = true; if W.wrOn == nil then W.wrOn = true end H.wr = W.wrOn
+    add("TAKIP IZLEYICI v5 | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | istek kancasi " .. (H.nc and "kuruldu" or "KURULAMADI") .. ", dogrudan cagri " .. tostring(H.nf) .. "/3, yazma kancasi " .. (H.ni and "kuruldu" or "KURULAMADI"))
+    addR("GIDEN / GELEN ISTEKLER | " .. os.date("%d.%m.%Y %H:%M:%S"))
+    W.kerr = nil; selftest(); blocks(); local okK, eK = pcall(W.K.basla); if okK then okK, eK = pcall(W.X.basla) end; if not okK then add("NESNE HATASI: " .. tostring(eK)) end
+    player(); conn(W.conns, RunS.Heartbeat, function(dt) local ok, e = pcall(step, dt); if not ok and not W.err then W.err = true; add("OLCUM HATASI: " .. tostring(e)) end end)
+    task.spawn(function() while W.on do task.wait(3); if W.on and W.dirty then W.dirty = false; save() end end end)
+end
+W.stop = function()
+    if not W.on then return end
+    pcall(writes); pcall(requests); H.on = false; H.wr = false; pcall(W.K.bitir)
+    for _, fn in ipairs({result, recipe, compare}) do local ok, e = pcall(fn); FULL = false; if not ok then add("SONUC HATASI: " .. tostring(e)) end end
+    W.on = false
+    drop(W.conns); drop(W.bc); if W.cc then drop(W.cc) end
+    if W.wait then W.wait:Disconnect(); W.wait = nil end
+    if W.box then pcall(function() W.box:Destroy() end); W.box = nil end
+    W.pp = nil; W.ms = nil; save(true)
+    note(hasDir and "Kaydedildi: workspace/MRLUK_Izleyici klas\u{00F6}r\u{00FC}" or "Kaydedildi: MRLUK_Izleyici_ ile ba\u{015F}layan dosyalar")
+end
+
+-- ---------------------------------------------------------------- v5 ARAYUZ: tek pencere, sekmeler, kuculunce daire
+local K, X = W.K, W.X
+local gui = Instance.new("ScreenGui"); gui.Name = "MRLUK_Takip"; gui.ResetOnSpawn = false; gui.DisplayOrder = 1000002
+W.gui = gui
+if not pcall(function() gui.Parent = gethui() end) or not gui.Parent then if not pcall(function() gui.Parent = CoreGui end) or not gui.Parent then gui.Parent = LP:FindFirstChildOfClass("PlayerGui") end end
+local UI = {ayar = {}, dg = {}, sf = {}, sec = {}}; W.UI = UI
+do
+    local RGB = Color3.fromRGB
+    local BG, IC, DG, SEC, YZ, SL = RGB(18, 20, 26), RGB(22, 24, 30), RGB(45, 48, 60), RGB(80, 110, 170), RGB(235, 235, 240), RGB(165, 168, 180)
+    local HS = game:GetService("HttpService")
+    pcall(function() UI.ayar = HS:JSONDecode(RF("arayuz.json")) end); if type(UI.ayar) ~= "table" then UI.ayar = {} end
+    local function kaydet() pcall(function() WF("arayuz.json", HS:JSONEncode(UI.ayar)) end) end
+    local function mk(c, p, par) local o = Instance.new(c); for k, v in pairs(p) do o[k] = v end o.Parent = par return o end
+    local function yuv(o, r) mk("UICorner", {CornerRadius = UDim.new(0, r or 6)}, o) end
+    local function yazi(par, x, y, w, h, t, sz, renk) return mk("TextLabel", {Position = UDim2.new(0, x, 0, y), Size = w > 0 and UDim2.new(0, w, 0, h) or UDim2.new(1, w, 0, h), BackgroundTransparency = 1, Text = t, TextColor3 = renk or YZ, Font = Enum.Font.GothamBold, TextSize = sz or 12, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true}, par) end
+    local vp = Vector2.new(1280, 720); pcall(function() vp = WS.CurrentCamera.ViewportSize end)
+    local gw, gh = UI.ayar.w or math.clamp(math.floor(vp.X * 0.36), 400, 560), UI.ayar.h or math.clamp(math.floor(vp.Y * 0.74), 400, 760)
+    gw = math.min(gw, math.max(300, vp.X - 20)); gh = math.min(gh, math.max(280, vp.Y - 20))
+    local P = mk("Frame", {Name = "Pencere", Size = UDim2.new(0, gw, 0, gh), Position = UDim2.new(0, math.clamp(UI.ayar.x or vp.X - gw - 20, 0, math.max(0, vp.X - 120)), 0, math.clamp(UI.ayar.y or 50, 0, math.max(0, vp.Y - 60))), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true, Draggable = true}, gui)
+    yuv(P, 10); mk("UIStroke", {Color = RGB(60, 66, 84), Thickness = 1}, P); UI.P = P
+    yazi(P, 10, 4, 150, 24, "Mr.Luk İzleyici", 15, RGB(255, 210, 120))
+    local durum = yazi(P, 150, 4, -300, 24, "", 11, RGB(160, 210, 165)); durum.TextWrapped = false
+    local bX = mk("TextButton", {Size = UDim2.new(0, 26, 0, 22), Position = UDim2.new(1, -32, 0, 5), BackgroundColor3 = RGB(170, 50, 50), Text = "X", TextColor3 = YZ, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0}, P); yuv(bX)
+    local bM = mk("TextButton", {Size = UDim2.new(0, 84, 0, 22), Position = UDim2.new(1, -120, 0, 5), BackgroundColor3 = RGB(60, 66, 84), Text = "– Küçült", TextColor3 = YZ, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0}, P); yuv(bM)
+    -- sekmeler
+    local AD = {"Canlı", "Nesne", "İstek", "Analiz", "Harpun", "Alet", "Envanter", "Ekstra", "Ek araç", "Kayıt"}
+    local sut = 5; local barH = math.ceil(#AD / sut) * 29
+    local bar = mk("Frame", {Size = UDim2.new(1, -12, 0, barH), Position = UDim2.new(0, 6, 0, 32), BackgroundTransparency = 1}, P)
+    local G = mk("Frame", {Name = "Icerik", Size = UDim2.new(1, -12, 1, -(barH + 42)), Position = UDim2.new(0, 6, 0, 32 + barH + 4), BackgroundColor3 = IC, BorderSizePixel = 0, ClipsDescendants = true}, P); yuv(G)
+    for _, a in ipairs(AD) do UI.sf[a] = mk("Frame", {Name = a, Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Visible = false}, G) end
+    UI.git = function(a)
+        if not UI.sf[a] then a = AD[1] end
+        UI.akt = a; UI.ayar.sekme = a
+        for k, s in pairs(UI.sf) do s.Visible = k == a; UI.dg[k].BackgroundColor3 = k == a and SEC or DG end
+        UI.yen = true; kaydet()
+    end
+    for i, a in ipairs(AD) do
+        local r, c = math.floor((i - 1) / sut), (i - 1) % sut
+        local b = mk("TextButton", {Size = UDim2.new(1 / sut, -4, 0, 26), Position = UDim2.new(c / sut, 2, 0, r * 29), BackgroundColor3 = DG, Text = a, TextColor3 = YZ, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0}, bar); yuv(b)
+        UI.dg[a] = b; b.MouseButton1Click:Connect(function() UI.git(a) end)
+    end
+    local function dugme(par, x, y, w, t, renk, fn)   -- x, w: genislik orani
+        local b = mk("TextButton", {Position = UDim2.new(x, 4, 0, y), Size = UDim2.new(w, -8, 0, 26), BackgroundColor3 = renk or DG, Text = t, TextColor3 = YZ, Font = Enum.Font.GothamBold, TextSize = 11, BorderSizePixel = 0, TextWrapped = true}, par); yuv(b)
+        if fn then b.MouseButton1Click:Connect(function() local ok, e = pcall(fn, b); if not ok then note("Hata: " .. tostring(e)) end UI.yen = true end) end
+        return b
+    end
+    -- satir listesi: gorunen kadar etiket, tiklaninca fn(satir)
+    local function liste(par, y, alt, fn)
+        local s = mk("ScrollingFrame", {Position = UDim2.new(0, 4, 0, y), Size = UDim2.new(1, -8, 1, -(y + alt)), BackgroundColor3 = RGB(16, 17, 22), BorderSizePixel = 0, ScrollBarThickness = 6, CanvasSize = UDim2.new(0, 0, 0, 0)}, par); yuv(s)
+        local H0, et, L = 18, {}, {}
+        local o = {s = s, alta = true}
+        o.ciz = function()
+            local hh = s.AbsoluteSize.Y; local ilk = math.max(0, math.floor(s.CanvasPosition.Y / H0)); local n = math.ceil(hh / H0) + 1
+            for i = 1, math.max(n, #et) do
+                local e = et[i]
+                if not e and i <= n then
+                    e = mk("TextButton", {BackgroundTransparency = 1, Size = UDim2.new(1, -8, 0, H0), Font = Enum.Font.Code, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = YZ, Text = "", AutoButtonColor = false, BorderSizePixel = 0, TextTruncate = Enum.TextTruncate.AtEnd}, s); et[i] = e
+                    e.MouseButton1Click:Connect(function() local v = L[e:GetAttribute("i") or 0]; if v and fn then fn(v[3], v) end end)
+                end
+                if e then local v = i <= n and L[ilk + i]; e.Visible = v and true or false; if v then e:SetAttribute("i", ilk + i); e.Position = UDim2.new(0, 4, 0, (ilk + i - 1) * H0); e.Text = v[1]; e.TextColor3 = v[2] or YZ end end
+            end
+        end
+        o.ver = function(l, sona)
+            local dip = s.CanvasPosition.Y >= #L * H0 - s.AbsoluteSize.Y - 30
+            L = l; s.CanvasSize = UDim2.new(0, 0, 0, #l * H0 + 4)
+            if sona and dip then s.CanvasPosition = Vector2.new(0, math.max(0, #l * H0 - s.AbsoluteSize.Y + 4)) end
+            o.ciz()
+        end
+        s:GetPropertyChangedSignal("CanvasPosition"):Connect(o.ciz)
+        return o
+    end
+    local function ayrinti(par, h)   -- altta: secilen satirin tamami + kopyala
+        local k = mk("ScrollingFrame", {Position = UDim2.new(0, 4, 1, -h), Size = UDim2.new(1, -8, 0, h - 4), BackgroundColor3 = RGB(28, 31, 40), BorderSizePixel = 0, ScrollBarThickness = 6, CanvasSize = UDim2.new(0, 0, 0, 0)}, par); yuv(k)
+        pcall(function() k.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
+        local t = mk("TextLabel", {Position = UDim2.new(0, 6, 0, 4), Size = UDim2.new(1, -74, 0, 0), BackgroundTransparency = 1, Text = "Ayrıntı için bir satıra tıkla", TextColor3 = YZ, Font = Enum.Font.Code, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true}, k)
+        pcall(function() t.AutomaticSize = Enum.AutomaticSize.Y end)
+        local b = mk("TextButton", {Position = UDim2.new(1, -64, 0, 4), Size = UDim2.new(0, 54, 0, 20), BackgroundColor3 = DG, Text = "kopyala", TextColor3 = YZ, Font = Enum.Font.GothamBold, TextSize = 10, BorderSizePixel = 0}, k); yuv(b)
+        local tam = ""
+        b.MouseButton1Click:Connect(function() if setclipboard and tam ~= "" then setclipboard(tam); note("Kopyalandı") end end)
+        return function(s) tam = tostring(s); t.Text = #tam > 8000 and tam:sub(1, 8000) .. "\n... (tamamı kopyalanır)" or tam; k.CanvasPosition = Vector2.new(0, 0) end
+    end
+    local RENK = {["GİDEN"] = RGB(130, 200, 255), CEVAP = RGB(150, 235, 160), GELEN = RGB(255, 200, 110), ALET = RGB(210, 170, 255), BLOK = RGB(190, 195, 205), HATA = RGB(255, 120, 120), TAKILMA = RGB(255, 120, 120), ATILMA = RGB(255, 90, 90)}
+    local CIZ = {}
+    -- ===== CANLI =====
+    do
+        local s = UI.sf["Canlı"]; local tur = {["GİDEN"] = true, CEVAP = true, GELEN = true, DIGER = true}; local dur = false
+        local b = {}
+        local function renk() for k, x in pairs(b) do x.BackgroundColor3 = tur[k] and RGB(45, 120, 80) or DG end end
+        for i, e in ipairs({{"GİDEN", "Giden"}, {"CEVAP", "Cevap"}, {"GELEN", "Gelen"}, {"DIGER", "Diğer"}}) do b[e[1]] = dugme(s, (i - 1) * 0.2, 4, 0.2, e[2], DG, function() tur[e[1]] = not tur[e[1]]; renk() end) end
+        renk()
+        local bd; bd = dugme(s, 0.8, 4, 0.2, "Duraklat", DG, function() dur = not dur; bd.Text = dur and "Devam" or "Duraklat"; bd.BackgroundColor3 = dur and RGB(190, 130, 30) or DG end)
+        local fl = mk("TextBox", {Position = UDim2.new(0, 4, 0, 34), Size = UDim2.new(1, -8, 0, 24), BackgroundColor3 = RGB(32, 35, 45), Text = "", PlaceholderText = "Filtre: istek, alet ya da blok adı yaz", TextColor3 = YZ, Font = Enum.Font.Gotham, TextSize = 12, BorderSizePixel = 0, ClearTextOnFocus = false}, s); yuv(fl)
+        local goster = ayrinti(s, 120)
+        local l = liste(s, 62, 124, function(e) goster(string.format("[%.3f] %s | %s\n%s", e.t, e.tur, e.ad, e.tam and e.tam() or e.s)) end)
+        CIZ["Canlı"] = function()
+            if dur then return end
+            local o, q = {}, fl.Text:lower()
+            for i = #X.A, 1, -1 do local e = X.A[i]
+                if (tur[e.tur] or tur[e.tur] == nil and tur.DIGER) and (q == "" or (e.ad .. " " .. e.s .. " " .. e.tur):lower():find(q, 1, true)) then o[#o + 1] = {string.format("%7.2f %-6s %s | %s", e.t, e.tur, e.ad, e.s), RENK[e.tur], e} end
+                if #o >= 600 then break end
+            end
+            local r = {}; for i = #o, 1, -1 do r[#r + 1] = o[i] end
+            l.ver(r, true)
+        end
+    end
+    -- ===== NESNE =====
+    do
+        local s = UI.sf["Nesne"]; local secili
+        local bO = dugme(s, 0, 4, 0.5, "", nil, function() if not W.on then W.start() end K.seciyor = not K.seciyor end)
+        dugme(s, 0.5, 4, 0.25, "Seçileni çıkar", RGB(110, 60, 60), function() if secili and not secili.bitti then K.cikar(secili.o) end end)
+        dugme(s, 0.75, 4, 0.25, "Hepsini çıkar", RGB(110, 60, 60), function() for _, t in ipairs(K.T) do if not t.bitti then K.cikar(t.o) end end end)
+        yazi(s, 8, 32, -12, 28, "Kendi blokların, haritadaki nesneler ve başka oyuncuların blokları seçilebilir (sadece izlenir). Başkasının sunucuya gönderdiği istek görülemez; sana gelen mesajlar ve bloktaki değişiklik görülür.", 10, SL)
+        local lt = mk("Frame", {Position = UDim2.new(0, 0, 0, 62), Size = UDim2.new(1, 0, 0.32, 0), BackgroundTransparency = 1}, s)
+        local a = liste(lt, 0, 2, function(t) secili = t; UI.yen = true end)
+        local al = mk("Frame", {Position = UDim2.new(0, 0, 0.32, 64), Size = UDim2.new(1, 0, 0.68, -64), BackgroundTransparency = 1}, s)
+        local goster = ayrinti(al, 84); local h = liste(al, 0, 88, function(x) goster(x) end)
+        CIZ["Nesne"] = function()
+            bO.Text = K.seciyor and "SEÇİM AÇIK: nesneye tıkla" or "NESNE EKLE / ÇIKAR"; bO.BackgroundColor3 = K.seciyor and RGB(45, 130, 70) or RGB(40, 110, 130)
+            local o = {}
+            for _, t in ipairs(K.T) do o[#o + 1] = {string.format("%sN%d %s | %s | %.0f stud/sn | giden %d gelen %d hareket %d", t == secili and "> " or "", t.no, t.ad, t.bitti and "bitti" or t.anc and "SABİT" or t.own and "KONTROL SENDE" or "KONTROL SUNUCUDA", t.h or 0, t.n.git, t.n.gel, t.n.har), t.bitti and SL or t.own and RGB(120, 255, 140) or t.anc and YZ or RGB(255, 160, 130), t} end
+            if #o == 0 then o[1] = {"Henüz nesne yok. Yukarıdaki düğmeye bas, sonra bir nesneye tıkla.", SL} end
+            a.ver(o)
+            if not secili or not table.find(K.T, secili) then secili = K.T[#K.T] end
+            local z = {}; if secili then for i = math.max(1, #secili.l - 800), #secili.l do local x = secili.l[i]; z[#z + 1] = {x, x:find("KONTROL", 1, true) and RGB(120, 255, 140) or x:find("ISTEK", 1, true) and RENK["GİDEN"] or x:find("HAREKET", 1, true) and RENK.GELEN or x:find("KAYBOLDU", 1, true) and RENK.HATA or nil, x} end end
+            h.ver(z, true)
+        end
+    end
+    -- ===== ISTEK =====
+    do
+        local s = UI.sf["İstek"]; local goster = ayrinti(s, 190)
+        yazi(s, 8, 2, -12, 16, "Kaç kez gitti, sunucu kaç ms'de cevapladı, oyunda ne değiştirdi", 10, SL)
+        local l = liste(s, 20, 194, function(x)
+            local r, z = x[1], x[2]; local t = {r.ad .. " | gönderen: " .. r.who, string.format("%d kez | saniyede en çok %d | cevap ort %.0f ms, en çok %.0f ms | red %d", r.n, r.hiz, r.nr > 0 and r.ms / r.nr or 0, r.mx, r.red)}
+            if z then local c = {}; for k, v in pairs(z.c) do c[#c + 1] = v .. " blok " .. k end t[#t + 1] = "Sonuç: " .. (#c > 0 and table.concat(c, ", ") or "görünen değişiklik yok") end
+            for i = 1, 10 do local g = r.arg[i]; if g then t[#t + 1] = "[" .. i .. "] " .. (g.n == 1 and "hep aynı" or "değişiyor, " .. g.n .. " çeşit") end end
+            local o = FULL; FULL = true; pcall(function() t[#t + 1] = "Son örnek: " .. path(r.o) .. "\n" .. args(r.son.a) end); FULL = o
+            goster(table.concat(t, "\n"))
+        end)
+        CIZ["İstek"] = function()
+            local q, o = {}, {}; for k, r in pairs(X.ist) do q[#q + 1] = {r, K.ozet[k]} end
+            table.sort(q, function(a, b) return a[1].n > b[1].n end)
+            for _, x in ipairs(q) do local r, z = x[1], x[2]; local c = {}; if z then for k, v in pairs(z.c) do c[#c + 1] = v .. " " .. k end end
+                o[#o + 1] = {string.format("%5d  %4.0fms  %s (%s)%s%s", r.n, r.nr > 0 and r.ms / r.nr or 0, r.ad, r.who, r.red > 0 and " | RED " .. r.red or "", #c > 0 and " -> " .. table.concat(c, ", ") or ""), r.red > 0 and RGB(255, 150, 130) or r.who == "SCRIPT" and RENK["GİDEN"] or YZ, x} end
+            local g = {}; for k, v in pairs(W.inc) do g[#g + 1] = {k, v} end table.sort(g, function(a, b) return a[2] > b[2] end)
+            if #g > 0 then o[#o + 1] = {"---- sunucudan gelenler ----", SL} end
+            for _, x in ipairs(g) do o[#o + 1] = {string.format("%5d  %s", x[2], x[1]), RENK.GELEN} end
+            if #o == 0 then o[1] = {"Henüz istek yok", SL} end
+            l.ver(o)
+        end
+    end
+    -- ===== ANALIZ =====
+    do
+        local s = UI.sf["Analiz"]; local goster
+        dugme(s, 0, 4, 0.5, "ANALİZİ YENİLE", RGB(50, 110, 80), function() UI.an = nil end)
+        dugme(s, 0.5, 4, 0.5, "Analizi kopyala", DG, function() if setclipboard then setclipboard(table.concat(X.analiz(), "\n")); note("Kopyalandı") end end)
+        goster = ayrinti(s, 110); local l = liste(s, 34, 114, function(x) goster(x) end)
+        CIZ["Analiz"] = function() if UI.an and os.clock() - UI.an < 5 then return end UI.an = os.clock(); local o = {}; for _, x in ipairs(X.analiz()) do o[#o + 1] = {x, x:sub(1, 3) == "■" and RGB(255, 210, 120) or nil, x} end l.ver(o) end
+    end
+    -- ===== HARPUN =====
+    do
+        local s = UI.sf["Harpun"]
+        local b = dugme(s, 0, 4, 1, "", nil, function() K.harMod = not K.harMod; add("HARPUN MODU " .. (K.harMod and "acildi" or "kapandi")) end)
+        yazi(s, 8, 32, -12, 28, "OTO: adı harpun olan istek gidince atış sayılır. AÇIK: her tıklaman atış sayılır; oyun harpunu tanınmazsa bunu kullan.", 10, SL)
+        local goster = ayrinti(s, 90); local l = liste(s, 62, 94, function(x) goster(x) end)
+        CIZ["Harpun"] = function() b.Text = "HARPUN MODU: " .. (K.harMod and "AÇIK (her tık atış)" or "OTO"); b.BackgroundColor3 = K.harMod and RGB(170, 90, 40) or DG
+            local o = {}; for _, h in ipairs(K.har) do for i, x in ipairs(h.l) do o[#o + 1] = {x, i == 1 and RENK.GELEN or nil, x} end end; if #o == 0 then o[1] = {"Henüz atış yok", SL} end l.ver(o, true) end
+    end
+    -- ===== ALET =====
+    do
+        local s = UI.sf["Alet"]; local goster = ayrinti(s, 110); local l = liste(s, 4, 114, function(x) goster(x) end)
+        CIZ["Alet"] = function() local o = {}
+            for k, e in pairs(X.alet) do local t = string.format("%s | %d kez ele alındı, %.1f sn | içinde %d uzak nesne/script", k, e.n, e.sure, #e.ic); o[#o + 1] = {t, W.tool == k and RGB(120, 255, 140) or YZ, t .. "\n" .. table.concat(e.ic, "\n")} end
+            table.sort(o, function(a, b) return a[1] < b[1] end); o[#o + 1] = {"---- kullanım sırası ----", SL}
+            for i = math.max(1, #X.aletL - 300), #X.aletL do local x = X.aletL[i]; local t = string.format("%8.2f %s %s", x[1], x[2], x[3]); o[#o + 1] = {t, RENK.ALET, t} end
+            l.ver(o) end
+    end
+    -- ===== ENVANTER =====
+    do
+        local s = UI.sf["Envanter"]; local goster = ayrinti(s, 70); local l = liste(s, 4, 74, function(x) goster(x) end)
+        CIZ["Envanter"] = function() local o, d = {}, {}
+            for k, e in pairs(K.env) do if e.a ~= e.a0 or e.u ~= e.u0 or e.mx ~= e.u0 or k == "Servo" then d[#d + 1] = {k, e} end end
+            table.sort(d, function(a, b) return a[1] < b[1] end)
+            for _, x in ipairs(d) do local e = x[2]; local t = string.format("%s | sahip %s -> %s | kullanımda %s -> %s (en çok %s) | boş %s", x[1], f(e.a0), f(e.a), f(e.u0), f(e.u), f(e.mx), f(e.a - e.u)); o[#o + 1] = {t, x[1] == "Servo" and RGB(120, 255, 140) or YZ, t} end
+            o[#o + 1] = {"---- değişim sırası ----", SL}; for i = math.max(1, #K.envL - 400), #K.envL do o[#o + 1] = {K.envL[i], nil, K.envL[i]} end
+            l.ver(o) end
+    end
+    -- ===== EKSTRA =====
+    do
+        local s = UI.sf["Ekstra"]; local E = {{"blok", "Blok kondu/silindi"}, {"ses", "Ses"}, {"animasyon", "Animasyon"}, {"pencere", "Açılan pencere"}, {"hata", "Konsol hatası"}, {"can", "Can değişimi"}, {"isinlanma", "Işınlanma"}, {"takilma", "Takılma (FPS)"}, {"prompt", "E ile kullanma"}}
+        local b = {}
+        for i, e in ipairs(E) do b[e[1]] = dugme(s, (i - 1) % 3 / 3, 4 + math.floor((i - 1) / 3) * 30, 1 / 3, e[2], DG, function() X.ac[e[1]] = not X.ac[e[1]] end) end
+        local bW = dugme(s, 0, 94, 1, "", nil, function() W.wrOn = not W.wrOn; H.wr = W.on and W.wrOn end)
+        local l = liste(s, 126, 4)
+        CIZ["Ekstra"] = function() for k, x in pairs(b) do x.BackgroundColor3 = X.ac[k] and RGB(45, 120, 80) or DG end
+            bW.Text = "Hangi script neyi değiştiriyor: " .. (W.wrOn and "AÇIK" or "KAPALI (kasarsa kapalı tut)"); bW.BackgroundColor3 = W.wrOn and RGB(45, 120, 80) or DG
+            local o = {}; for i = #X.A, 1, -1 do local e = X.A[i]; if e.tur ~= "GİDEN" and e.tur ~= "CEVAP" and e.tur ~= "GELEN" then o[#o + 1] = {string.format("%7.2f %s | %s | %s", e.t, e.tur, e.ad, e.s), RENK[e.tur]} end if #o >= 300 then break end end
+            if #o == 0 then o[1] = {"Henüz olay yok", SL} end l.ver(o) end
+    end
+    -- ===== EK ARACLAR: eski izleyiciler pencerenin icinde =====
+    do
+        local s = UI.sf["Ek araç"]; local LI = {{"tam", "TAM"}, {"efekt", "EFEKT"}, {"yapi", "YAPI KAYDET"}, {"dup", "ÇOĞALTMA"}, {"dupk", "ÇOĞ. HIZI"}, {"envanter", "HARCAMA"}}
+        local b, acik = {}, {}
+        local yer = mk("ScrollingFrame", {Position = UDim2.new(0, 4, 0, 82), Size = UDim2.new(1, -8, 1, -86), BackgroundColor3 = RGB(16, 17, 22), BorderSizePixel = 0, ScrollBarThickness = 6, CanvasSize = UDim2.new(0, 0, 0, 0)}, s); yuv(yer)
+        local bil = yazi(s, 8, 64, -12, 16, "Birine bas: penceresi burada açılır. Hepsi kendi dosyasına ayrıca yazar.", 10, SL)
+        local function kokler() local r = {CoreGui, LP:FindFirstChildOfClass("PlayerGui")}; pcall(function() r[#r + 1] = gethui() end) return r end
+        local function guiler() local t = {}; for _, r in ipairs(kokler()) do pcall(function() for _, g in ipairs(r:GetChildren()) do if g:IsA("ScreenGui") then t[g] = true end end end) end return t end
+        local function olcek(a) local sc = math.clamp((yer.AbsoluteSize.X - 10) / math.max(100, a.w), 0.5, 1.3); pcall(function() a.sc.Scale = sc end); yer.CanvasSize = UDim2.new(0, 0, 0, a.h * sc + 8) end
+        local function goster(k)
+            for n, a in pairs(acik) do if a.f.Parent then a.f.Visible = n == k end end
+            local a = acik[k]; if a then olcek(a) end
+            for n, x in pairs(b) do x.BackgroundColor3 = n == k and SEC or acik[n] and RGB(45, 120, 80) or DG end
+        end
+        UI.ekAc = function(k)
+            if acik[k] and acik[k].f.Parent then goster(k) return true end
+            local fn = UI.EK and UI.EK[k]; if not fn then bil.Text = "Bu araç dosyada yok" return end
+            local once = guiler(); local ok, e = pcall(fn); if not ok then bil.Text = "Açılamadı: " .. tostring(e) return end
+            local en, al
+            for g in pairs(guiler()) do if not once[g] and g ~= gui then for _, c in ipairs(g:GetChildren()) do if c:IsA("Frame") then local x = c.Size.X.Offset * c.Size.Y.Offset; if not al or x > al then en, al = c, x end end end end end
+            if not en then   -- cercevesiz arac: parcalari bir cerceveye toplanir
+                for g in pairs(guiler()) do if not once[g] and g ~= gui and not en then
+                    local w, h, l = 0, 0, {}
+                    for _, c in ipairs(g:GetChildren()) do if c:IsA("GuiObject") then l[#l + 1] = c; w = math.max(w, c.Position.X.Offset + c.Size.X.Offset); h = math.max(h, c.Position.Y.Offset + c.Size.Y.Offset) end end
+                    if #l > 0 then en = mk("Frame", {Size = UDim2.new(0, w + 12, 0, h + 12), BackgroundTransparency = 1}, g); for _, c in ipairs(l) do c.Parent = en end end
+                end end
+            end
+            if not en then bil.Text = "Açıldı, kendi penceresini kullanıyor" return true end
+            local a = {f = en, w = en.Size.X.Offset, h = en.Size.Y.Offset}
+            pcall(function() en.Draggable = false end); en.Parent = yer; en.Position = UDim2.new(0, 4, 0, 4)
+            pcall(function() en.AnchorPoint = Vector2.new(0, 0) end); a.sc = mk("UIScale", {Scale = 1}, en)
+            acik[k] = a; goster(k); bil.Text = "Hepsi kendi dosyasına ayrıca yazar. Aynı anda az araç aç, kasmasın."; return true
+        end
+        for i, e in ipairs(LI) do b[e[1]] = dugme(s, (i - 1) % 3 / 3, 4 + math.floor((i - 1) / 3) * 30, 1 / 3, e[2], DG, function() UI.ekAc(e[1]) end) end
+    end
+    -- ===== KAYIT =====
+    do
+        local s = UI.sf["Kayıt"]
+        local bS = dugme(s, 0, 4, 0.6, "", nil, function() if W.on then W.stop() else W.start() end end)
+        dugme(s, 0.6, 4, 0.4, "İŞARET KOY (F8)", RGB(120, 100, 30), function() K.isaret() end)
+        dugme(s, 0, 34, 0.5, "ŞİMDİ KAYDET", RGB(50, 90, 150), function() K.rapor(); note("0_RAPOR.txt yazıldı") end)
+        local bK = dugme(s, 0.5, 34, 0.5, "", nil, function() W.mine = not W.mine; add("KAYDEDILEN: " .. (W.mine and "bizim test" or "diger script")) end)
+        local STEP = {"Diğer scripti aç, yapıyı KUR", "5 sn hiçbir şeye dokunma", "Sadece W ile sür (5 sn)", "A, S, D: tek tek bas", "Space, sonra Ctrl", "BOOST aç/kapat, her birinde W", "5 sn hiçbir şeye dokunma", "Durdur, 5 sn bekle, KAYDET"}
+        local bN = dugme(s, 0, 64, 1, "", RGB(70, 60, 110), function() if W.on and (W.stepN or 0) < #STEP then W.stepN = (W.stepN or 0) + 1; add("######## ADIM " .. W.stepN .. " | " .. STEP[W.stepN]); addR(string.format("[%8.3f] ######## ADIM %d", os.clock() - W.t0, W.stepN)) end end)
+        local y = yazi(s, 8, 98, -12, 220, "", 12); y.TextYAlignment = Enum.TextYAlignment.Top
+        CIZ["Kayıt"] = function()
+            bS.Text = W.on and "■ DURDUR VE KAYDET" or "● YENİDEN BAŞLAT"; bS.BackgroundColor3 = W.on and RGB(160, 60, 60) or RGB(45, 130, 70)
+            bK.Text = "Kaydedilen: " .. (W.mine and "BİZİM TEST" or "DİĞER SCRIPT")
+            local n = W.stepN or 0; bN.Text = n == 0 and "Sürüş testi adımları: başlat" or "Adım " .. n .. "/" .. #STEP .. ": " .. STEP[n] .. (n < #STEP and "  (bitti → sonraki)" or "")
+            y.Text = string.format("Kayıt: %s\n%d olay, %d istek satırı, %d nesne, %d işaret\n\nBana gönderilecek dosya: workspace/%s/0_RAPOR.txt\n\nDiğer dosyalar aynı klasörde:\n1_olaylar.txt  her şey sırayla\n2_istekler.txt  bütün istekler, cevaplar, sonuçlar\n3_fizik.csv, 4_olcum.csv, 6_nesneler.csv  sayılar\n\nBu izleyici sadece okur: istek göndermez, hiçbir şeyi değiştirmez.", W.on and string.format("%.0f sn", os.clock() - W.t0) or "durdu", #W.L, #W.R, #K.T, #K.isr, DIR)
+        end
+    end
+    -- ===== kucult / daire =====
+    local D0 = mk("TextButton", {Name = "Daire", Size = UDim2.new(0, 58, 0, 58), Position = UDim2.new(0, math.clamp(UI.ayar.dx or 20, 0, math.max(0, vp.X - 60)), 0, math.clamp(UI.ayar.dy or math.floor(vp.Y / 2), 0, math.max(0, vp.Y - 60))), BackgroundColor3 = RGB(40, 150, 90), Text = "İZ", TextColor3 = YZ, Font = Enum.Font.GothamBold, TextSize = 13, TextWrapped = true, BorderSizePixel = 0, AutoButtonColor = false, Visible = false, Active = true}, gui)
+    yuv(D0, 29); mk("UIStroke", {Color = RGB(255, 255, 255), Thickness = 2, Transparency = 0.35}, D0)
+    UI.kucult = function() P.Visible = false; D0.Visible = true end
+    UI.buyut = function() D0.Visible = false; P.Visible = true; UI.yen = true end
+    bM.MouseButton1Click:Connect(UI.kucult)
+    local bas, boy
+    local function tik(i) local n = i.UserInputType.Name; return n == "MouseButton1" or n == "Touch" end
+    D0.InputBegan:Connect(function(i) if tik(i) then bas = {i.Position.X, i.Position.Y, D0.AbsolutePosition.X, D0.AbsolutePosition.Y} end end)
+    local tut = mk("TextButton", {Size = UDim2.new(0, 18, 0, 18), Position = UDim2.new(1, -18, 1, -18), BackgroundColor3 = RGB(60, 66, 84), Text = "◢", TextColor3 = YZ, Font = Enum.Font.GothamBold, TextSize = 12, BorderSizePixel = 0, ZIndex = 10}, P)
+    tut.InputBegan:Connect(function(i) if tik(i) then boy = {i.Position.X, i.Position.Y, P.AbsoluteSize.X, P.AbsoluteSize.Y}; P.Draggable = false end end)
+    UI.c1 = UIS.InputChanged:Connect(function(i)
+        local n = i.UserInputType.Name; if n ~= "MouseMovement" and n ~= "Touch" then return end
+        if bas then local dx, dy = i.Position.X - bas[1], i.Position.Y - bas[2]; if bas[5] or dx * dx + dy * dy > 36 then bas[5] = true; D0.Position = UDim2.new(0, bas[3] + dx, 0, bas[4] + dy) end end
+        if boy then P.Size = UDim2.new(0, math.clamp(boy[3] + i.Position.X - boy[1], 320, 1000), 0, math.clamp(boy[4] + i.Position.Y - boy[2], 300, 1100)) end
+    end)
+    UI.c2 = UIS.InputEnded:Connect(function(i)
+        if not tik(i) then return end
+        if bas then local s = bas[5]; bas = nil; if s then UI.ayar.dx = D0.AbsolutePosition.X; UI.ayar.dy = D0.AbsolutePosition.Y; kaydet() else UI.buyut() end end
+        if boy then boy = nil; P.Draggable = true; UI.ayar.w = P.AbsoluteSize.X; UI.ayar.h = P.AbsoluteSize.Y; kaydet(); UI.yen = true end
+        if P.Visible and (UI.ayar.x ~= P.AbsolutePosition.X or UI.ayar.y ~= P.AbsolutePosition.Y) then UI.ayar.x = P.AbsolutePosition.X; UI.ayar.y = P.AbsolutePosition.Y; kaydet() end
+    end)
+    UI.ciz = function()
+        local n = X.say["GİDEN"] or 0
+        if D0.Visible then D0.BackgroundColor3 = W.on and RGB(40, 150, 90) or RGB(90, 94, 106); D0.Text = "İZ\n" .. (n >= 1000 and string.format("%.1fk", n / 1000) or n) return end
+        durum.Text = W.on and string.format("● %.0f sn • giden %d • gelen %d", os.clock() - W.t0, n, X.say.GELEN or 0) or "durdu"; durum.TextColor3 = W.on and RGB(140, 220, 150) or SL
+        local c = CIZ[UI.akt]; if c then local ok, e = pcall(c); if not ok and not UI.hata then UI.hata = true; add("ARAYUZ HATASI (" .. tostring(UI.akt) .. "): " .. tostring(e)); durum.Text = "arayüz hatası: " .. tostring(e) end end
+    end
+    bX.MouseButton1Click:Connect(function() W.close() end)
+end
+W.close = function() pcall(W.stop); pcall(function() UI.c1:Disconnect(); UI.c2:Disconnect() end); pcall(function() gui:Destroy() end); GENV.MRLUK_TAKIP = nil end
+UI.EK = IZ
+UI.git(UI.ayar.sekme or "Canlı"); W.start(); UI.ciz()
+task.spawn(function() while gui.Parent do UI.yen = false; UI.ciz(); local t = 0; while t < 0.5 and not UI.yen do task.wait(0.05); t = t + 0.05 end end end)
+note("Kayıt başladı. Kullanacağın scripti şimdi aç.")
