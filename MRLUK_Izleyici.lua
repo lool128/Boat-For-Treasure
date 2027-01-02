@@ -1,4 +1,4 @@
--- MRLUK_Izleyici v2  |  butun izleyiciler tek dosyada (9 tane)
+-- MRLUK_Izleyici v2.1  |  butun izleyiciler tek dosyada (9 tane)
 -- SADECE IZLER: sunucuya istek gondermez, bloga / karaktere / oyuncuya dokunmaz, agdan kod indirmez.
 -- Calistir -> listeden birini sec -> onun kendi penceresi acilir. Kayitlar executor'un workspace klasorune yazilir.
 local IZ = {}
@@ -7136,7 +7136,7 @@ end
 
 -- ################ TAKIP ################
 IZ.takip = function(...)
--- Mr.Luk TAKIP IZLEYICI v4  (MRLUK_TakipIzle.lua)
+-- Mr.Luk TAKIP IZLEYICI v4.1  (MRLUK_TakipIzle.lua)
 -- v4: NESNE HIKAYESI (sectigin her nesnenin istekleri, hareketi, kontrolu, o an sen neredeydin), ISTEK -> SONUC, HARPUN modu, ENVANTER, ISARET (F8)
 --     Gonderilecek tek dosya: 0_RAPOR.txt
 -- Sadece izler: sunucuya istek gondermez, istekleri engellemez ve degistirmez; bloga ve karaktere dokunmaz. Agdan kod indirmez.
@@ -7189,7 +7189,7 @@ local function nameOf(v)
     if not v then return "-" end
     local r, b = folder(), WS:FindFirstChild("Blocks")
     if r and v:IsDescendantOf(r) then local m = modelOf(v); return "kendi blogun " .. m.Name .. (W.K and W.K.by and W.K.by[m] and "(N" .. W.K.by[m].no .. ")" or W.id and W.id[m] and "#" .. W.id[m] or "") .. (m ~= v and "." .. v.Name or "") end
-    if b and v:IsDescendantOf(b) then return "baska oyuncunun blogu (" .. v.Name .. ")" end
+    if b and v ~= b and v:IsDescendantOf(b) then local k = v; while k.Parent and k.Parent ~= b do k = k.Parent end; return (Players:FindFirstChild(k.Name) and "baska oyuncunun blogu (" or "sahipsiz oyun blogu (") .. v.Name .. ")" end
     if v == LP.Character then return "SEN (karakterin)" end
     if LP.Character and v:IsDescendantOf(LP.Character) then return "SEN." .. v.Name end
     if v ~= LP and v:IsDescendantOf(Players) and not v:IsDescendantOf(LP) then return "baska oyuncu" end
@@ -7758,6 +7758,7 @@ local K = {}; W.K = K
 do
     local MAXT, MAXB = 20, 800
     local function now() return os.clock() - W.t0 end
+    local degis
     local function kisa(s, n) s = tostring(s); return #s > n and s:sub(1, n) .. "..." or s end
     local function ppOf(o) return o:IsA("BasePart") and o or o:FindFirstChild("PPart") or o.PrimaryPart or o:FindFirstChildWhichIsA("BasePart", true) end
     local function benim(p) local ok, v = pcall(function() return isnetworkowner(p) end); if ok then return v == true end end
@@ -7799,7 +7800,42 @@ do
             local x = Instance.new("TextLabel"); x.Size = UDim2.new(1, 0, 1, 0); x.BackgroundTransparency = 0.35; x.BackgroundColor3 = Color3.fromRGB(15, 15, 20); x.TextColor3 = Color3.new(1, 1, 1); x.TextSize = 11; x.Font = Enum.Font.GothamBold; x.Text = ""; x.Parent = g; t.tx = x
         end)
         yaz(t, string.format("IZLEME BASLADI | %s | yer %s | boyut %s | sabit %s | kontrol %s | bagli servo/motor %d", nameOf(o), f(p.Position), f(p.Size), tostring(p.Anchored), t.own == nil and "okunamiyor" or t.own and "SENDE" or "sunucuda", servolar(p)), true)
+        if not modelOf(o) then pcall(K.oyunN, t) end
         return t
+    end
+    K.oyunN = function(t)   -- haritadaki nesne
+        local o, p = t.o, t.pp
+        local par, sb, ic = 0, 0, {}
+        local l = o:GetDescendants(); l[#l + 1] = o
+        for _, x in ipairs(l) do
+            if x:IsA("BasePart") then par = par + 1; if x.Anchored then sb = sb + 1 end
+            elseif PROPS[x.ClassName] or x:IsA("ClickDetector") or x:IsA("ProximityPrompt") or x:IsA("ValueBase") or x:IsA("LuaSourceContainer") or x:IsA("TouchTransmitter") or x:IsA("Sound") then ic[x.ClassName] = (ic[x.ClassName] or 0) + 1 end
+        end
+        local z = {}; for k, n in pairs(ic) do z[#z + 1] = n .. " " .. k end; table.sort(z)
+        yaz(t, string.format("OYUN NESNESI | %s | %d parca (%d sabit) | icinde: %s", kisa(nameOf(o), 120), par, sb, #z > 0 and table.concat(z, ", ") or "ozel bir sey yok"))
+        local a = {}; pcall(function() for k, v in pairs(o:GetAttributes()) do a[#a + 1] = k .. "=" .. f(v) end end); if #a > 0 then yaz(t, "OZNITELIKLER | " .. table.concat(a, ", ")) end
+        local function izle(sig, fn) conn(W.bc, sig, function(...) if W.on and not t.bitti and (t.ny or 0) < 1500 then t.ny = (t.ny or 0) + 1; fn(...) end end) end
+        for _, k in ipairs({{"Anchored"}, {"CanCollide"}, {"Size"}, {"Color"}, {"Transparency"}}) do
+            local ok, g = pcall(function() return p:GetPropertyChangedSignal(k[1]) end)
+            if ok and g then local son = -9; izle(g, function() if os.clock() - son < 0.2 then return end son = os.clock()
+                local v = read(p, k[1]); degis(k[1] == "Anchored" and (v and "sabitlendi" or "sabiti ACILDI") or k[1] == "CanCollide" and (v and "carpismasi acildi" or "carpismasi kapandi") or k[1] == "Size" and "boyu degisti" or k[1] == "Color" and "boyandi" or "saydamligi degisti", o, (k[1] == "Size" or k[1] == "Transparency" or k[1] == "Color") and f(v) or nil) end) end
+        end
+        pcall(function() izle(o.AttributeChanged, function(k) yaz(t, "OZNITELIK DEGISTI | " .. k .. " = " .. f(o:GetAttribute(k))) end) end)
+        pcall(function() izle(o.DescendantAdded, function(x) yaz(t, "ICINE EKLENDI | " .. x.ClassName .. " " .. x.Name) end) end)
+        pcall(function() izle(o.DescendantRemoving, function(x) yaz(t, "ICINDEN SILINDI | " .. x.ClassName .. " " .. x.Name) end) end)
+        local nd = 0
+        for _, x in ipairs(l) do
+            if x:IsA("ClickDetector") then izle(x.MouseClick, function(pl) if pl == LP then yaz(t, "SEN TIKLADIN (ClickDetector)", true) end end)
+            elseif x:IsA("ProximityPrompt") then izle(x.Triggered, function(pl) if pl == LP then yaz(t, "SEN KULLANDIN (" .. tostring(x.ActionText) .. ")", true) end end)
+            elseif x:IsA("ValueBase") then pcall(function() izle(x.Changed, function(v) yaz(t, "DEGER | " .. x.Name .. " = " .. f(v)) end) end)
+            elseif x:IsA("BasePart") and nd < 20 then nd = nd + 1; local son = -9
+                izle(x.Touched, function(h)
+                    if os.clock() - son < 1 then return end
+                    local b = LP.Character and h:IsDescendantOf(LP.Character); local m = not b and modelOf(h)
+                    if b or m then son = os.clock(); yaz(t, b and "SEN DOKUNDUN (" .. h.Name .. ")" or "BLOGUN DEGDI: " .. nameOf(h), true) end
+                end)
+            end
+        end
     end
     K.cikar = function(o)
         local t = K.by[o]; if not t then return end
@@ -7812,7 +7848,11 @@ do
         local c = h
         while c and c ~= WS do if c:IsA("Model") and Players:GetPlayerFromCharacter(c) then return nil, "Oyuncular izlenmez" end c = c.Parent end
         if h:IsA("Terrain") then return nil, "Zemin izlenmez" end
-        local b = WS:FindFirstChild("Blocks"); if b and h:IsDescendantOf(b) then return nil, "Ba\u{015F}ka oyuncunun blo\u{011F}u" end
+        local b = WS:FindFirstChild("Blocks")
+        if b and h:IsDescendantOf(b) then   -- sahipsiz blok izlenir; baska oyuncunun klasorundeki izlenmez
+            local k = h; while k.Parent and k.Parent ~= b do k = k.Parent end
+            if Players:FindFirstChild(k.Name) then return nil, "Ba\u{015F}ka oyuncunun blo\u{011F}u" end
+        end
         local md = h:FindFirstAncestorWhichIsA("Model")
         return md and md ~= WS and #md:GetDescendants() <= 200 and md or h
     end
@@ -7828,10 +7868,11 @@ do
         for i = 1, a.n or #a do gez(a[i], 0) end
         return s, l
     end
+    local function sahibi(v) local n = 0; while v and v ~= WS and n < 8 do local t = K.by[v]; if t then return t end v = v.Parent; n = n + 1 end end
     local function izlenen(l)   -- listedeki nesneler ya da onlara bagli servolar icinden izlenenler
         local r = {}
         for _, m in ipairs(l) do
-            local t = K.by[m]; if t then r[t] = true end
+            local t = sahibi(m); if t then r[t] = true end
             if not t and (m.Name == "Servo" or m.Name == "Motor") and #K.T > 0 and #l <= 60 then pcall(function() for _, x in ipairs(m.PPart:GetConnectedParts(true)) do local q = modelOf(x); if q and K.by[q] then r[K.by[q]] = "servosu" end end end) end
         end
         return r
@@ -7841,7 +7882,7 @@ do
         local r = {id = e.id, tool = tool, a = a1, who = who, t = e.t, l = l, c = {}, d = {}, y = {}}
         e.kr = r
         K.RQ[#K.RQ + 1] = r
-        for _, m in ipairs(l) do local q = K.rm[m]; if not q then q = {}; K.rm[m] = q end; table.insert(q, 1, r); q[4] = nil end
+        for _, m in ipairs(l) do local t = sahibi(m); if t then m = t.o end; local q = K.rm[m]; if not q then q = {}; K.rm[m] = q end; table.insert(q, 1, r); q[4] = nil end
         if tool:find("BuildingTool", 1, true) and a1 ~= "" then K.rb[a1] = r end
         for i = 1, math.min(#l, 400) do local m = l[i]; if modelOf(m) == m then local p = m:FindFirstChild("PPart"); if p then r.y[m] = {p.Position, p.Anchored} end end end
         for t, how in pairs(izlenen(l)) do
@@ -7866,7 +7907,7 @@ do
         end
     end
     -- degisiklik -> hangi istek yapti
-    local function degis(tur, m, ek) if W.on and #K.Q < 20000 then K.Q[#K.Q + 1] = {t = os.clock(), k = tur, m = m, n = m.Name, e = ek, i = K.by[m]} end end
+    degis = function(tur, m, ek) if W.on and #K.Q < 20000 then K.Q[#K.Q + 1] = {t = os.clock(), k = tur, m = m, n = m.Name, e = ek, i = K.by[m]} end end
     local UYGUN = {{"sabit", "Anchored"}, {"carpisma", "Collision"}, {"boyu", "Scal"}, {"boyandi", "Paint"}, {"saydam", "Transparency"}, {"silindi", "Delete"}, {"kondu", "Building"}}
     local function uygun(k, r) for _, u in ipairs(UYGUN) do if k:find(u[1], 1, true) then return r.a:find(u[2], 1, true) or r.tool:find(u[2], 1, true) end end end
     local function sebep(c)   -- once bu isi yapan alet, sonra nesnenin adi gecen en yeni istek (30 ms'den yeni istek sonuc vermis olamaz)
@@ -8451,7 +8492,7 @@ W.start = function()
     W.mvt = setmetatable({}, {__mode = "k"}); W.manual = false; W.tsw = nil; W.fsw = nil; W.id0 = 0; W.set = {}; W.wc = {}; W.snapd = {}; W.rq = {}; W.clicks = {}; W.nclick = 0; W.click = nil; W.F = {}; W.fp = nil; W.fdirty = false; W.fine = 0; W.tep = {}; W.dur = {}; W.net = {}; W.rel = setmetatable({}, {__mode = "k"}); W.ndrift = 0; W.mv = nil; W.mass = nil; W.kwait = nil; W.kstop = nil; W.tpos = nil; W.ermax = nil; W.perr = nil; W.other = nil; W.spd = nil; nets = nil; pv = setmetatable({}, {__mode = "k"})
     W.L = {}; W.C = {}; W.req = {}; W.inc = {}; W.keys = {}; W.down = {}; W.S = {}; W.force = {}; W.chg = {}; W.jump = 0; W.nF = 0; W.t0 = os.clock(); W.on = true
     H.buf = {}; H.wb = {}; H.ab = {}; H.on = true; if W.wrOn == nil then W.wrOn = true end H.wr = W.wrOn
-    add("TAKIP IZLEYICI v4 | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | istek kancasi " .. (H.nc and "kuruldu" or "KURULAMADI") .. ", dogrudan cagri " .. tostring(H.nf) .. "/3, yazma kancasi " .. (H.ni and "kuruldu" or "KURULAMADI"))
+    add("TAKIP IZLEYICI v4.1 | " .. os.date("%d.%m.%Y %H:%M:%S") .. " | istek kancasi " .. (H.nc and "kuruldu" or "KURULAMADI") .. ", dogrudan cagri " .. tostring(H.nf) .. "/3, yazma kancasi " .. (H.ni and "kuruldu" or "KURULAMADI"))
     addR("GIDEN / GELEN ISTEKLER | " .. os.date("%d.%m.%Y %H:%M:%S"))
     W.kerr = nil; selftest(); blocks(); local okK, eK = pcall(W.K.basla); if not okK then add("NESNE HATASI: " .. tostring(eK)) end
     player(); conn(W.conns, RunS.Heartbeat, function(dt) local ok, e = pcall(step, dt); if not ok and not W.err then W.err = true; add("OLCUM HATASI: " .. tostring(e)) end end)
@@ -8480,7 +8521,7 @@ local function el(cls, x, y, w, h, txt, col)
     if col then o.BackgroundColor3 = col; Instance.new("UICorner", o).CornerRadius = UDim.new(0, 6) else o.BackgroundTransparency = 1; o.TextXAlignment = Enum.TextXAlignment.Left end
     return o
 end
-el("TextLabel", 10, 6, 180, 20, "Takip izleyici v4")
+el("TextLabel", 10, 6, 180, 20, "Takip izleyici v4.1")
 local bX = el("TextButton", 200, 6, 22, 20, "X", Color3.fromRGB(110, 40, 40))
 local st = el("TextLabel", 10, 28, 212, 34, ""); st.TextSize = 11; st.TextWrapped = true; st.TextColor3 = Color3.fromRGB(170, 200, 170)
 local bB = el("TextButton", 10, 66, 210, 32, "BLOK SE\u{00C7}", Color3.fromRGB(50, 90, 150))
@@ -10743,7 +10784,7 @@ end
 -- ################ MENU ################
 local LISTE = {
     {"tam", "TAM \u{0130}ZLEY\u{0130}C\u{0130} v4.7", "Her \u{015F}ey: istekler, bloklar, servolar, t\u{0131}klamalar. Ne se\u{00E7}ece\u{011F}ini bilmiyorsan bu"},
-    {"takip", "TAK\u{0130}P v4", "Nesne se\u{00E7}: istekleri, hareketi, kontrol\u{00FC}, harpun, servo. Tek rapor"},
+    {"takip", "TAK\u{0130}P v4.1", "Nesne se\u{00E7}: istekleri, hareketi, kontrol\u{00FC}, harpun, servo. Tek rapor"},
     {"efekt", "EFEKT v3", "M\u{0131}knat\u{0131}s, jet, balon, motor... bloklara ne yap\u{0131}yor"},
     {"yapi", "YAPI", "Arsandaki yap\u{0131}y\u{0131} birebir dosyaya kaydeder"},
     {"blok", "BLOK", "Konan, silinen, ta\u{015F}\u{0131}nan bloklar"},
